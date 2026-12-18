@@ -344,10 +344,15 @@ fun PostCard(
                 }
             }
             if (!user?.signature.isNullOrBlank()) {
+                val signatureHtml = remember(user?.signature) { BbCode.signatureHtml(user?.signature) }
                 Spacer(Modifier.height(10.dp))
                 DividerLine(color = tv.border)
                 Spacer(Modifier.height(8.dp))
-                BbCodeView(html = null, bbcode = user?.signature.orEmpty())
+                BbCodeView(
+                    html = signatureHtml,
+                    baseFontSizeSp = 12f,
+                    textColorOverride = tv.dimmed
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),

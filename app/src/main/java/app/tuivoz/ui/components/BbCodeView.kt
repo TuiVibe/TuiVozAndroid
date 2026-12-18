@@ -7,6 +7,7 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.text.Html
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -15,23 +16,41 @@ import android.text.method.LinkMovementMethod
 import android.text.style.URLSpan
 import android.util.Base64
 import android.widget.TextView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -41,10 +60,14 @@ import app.tuivoz.core.Fmt
 import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.typefaceFor
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 private class RemoteDrawable(
@@ -189,8 +212,20 @@ private class TvLinkSpan(url: String, private val color: Int) : URLSpan(url) {
     }
 }
 
+private data class UnfurlData(
+    val url: String,
+    val title: String,
+    val snippet: String,
+    val host: String,
+    val imageUrl: String,
+    val faviconUrl: String
+)
+
 private data class HtmlBlock(
     val textHtml: String? = null,
+    val imageUrl: String = "",
+    val imageHref: String = "",
+    val unfurl: UnfurlData? = null,
     val quoteName: String = "",
     val quoteSourceText: String = "",
     val quoteSourceHref: String = "",
@@ -198,12 +233,60 @@ private data class HtmlBlock(
     val isQuote: Boolean = false
 )
 
+private val unfurlOpenRe = Regex("<div\\b[^>]*\\bclass\\s*=\\s*\"[^\"]*bbCodeBlock--unfurl[^\"]*\"[^>]*>", RegexOption.IGNORE_CASE)
+private val anchorImgRe = Regex("<a\\b([^>]*)>\\s*<img\\b([^>]*)>\\s*</a>", RegexOption.IGNORE_CASE)
+private val imgTagRe = Regex("<img\\b([^>]*)>", RegexOption.IGNORE_CASE)
+private val divTagRe = Regex("(?i)<(/?)div\\b[^>]*>")
+
 private fun indexOfTag(html: String, tag: String, start: Int): Int =
     html.indexOf(tag, start, ignoreCase = true)
 
 private fun attrValue(tag: String, name: String): String {
     val m = Regex("(?i)\\b${Regex.escape(name)}\\s*=\\s*\"([^\"]*)\"").find(tag) ?: return ""
     return Html.fromHtml(m.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString()
+}
+
+private fun findDivElementEnd(html: String, openStart: Int, openEnd: Int): Int {
+    var depth = 1
+    var scan = openEnd
+    while (scan < html.length) {
+        val m = divTagRe.find(html, scan) ?: return -1
+        val closing = m.groupValues[1] == "/"
+        if (closing) {
+            depth--
+            if (depth == 0) return m.range.last + 1
+        } else if (!m.value.trimEnd().endsWith("/>")) {
+            depth++
+        }
+        scan = m.range.last + 1
+    }
+    return -1
+}
+
+private fun parseUnfurl(fragment: String, openTag: String): UnfurlData? {
+    val titleMatch = Regex("(?is)<h3\\b[^>]*contentRow-header[^>]*>[\\s\\S]*?<a\\b([^>]*)>([\\s\\S]*?)</a>").find(fragment)
+        ?: Regex("(?is)<a\\b([^>]*)>([\\s\\S]*?)</a>").find(fragment)
+    val titleHref = titleMatch?.let { attrValue("<a ${it.groupValues[1]}>", "href") }.orEmpty()
+    val title = titleMatch?.let { stripHtmlText(it.groupValues[2]) }.orEmpty()
+    val url = attrValue(openTag, "data-url").ifBlank { titleHref }
+    val snippet = Regex("(?is)<div\\b[^>]*class\\s*=\\s*\"[^\"]*contentRow-snippet[^\"]*\"[^>]*>([\\s\\S]*?)</div>")
+        .find(fragment)?.let { stripHtmlText(it.groupValues[1]) }.orEmpty()
+    val imageUrl = Regex("(?is)<img\\b[^>]*bbCodeBlockUnfurl-image[^>]*>")
+        .find(fragment)?.let { attrValue(it.value, "src") }.orEmpty()
+    val faviconUrl = Regex("(?is)<img\\b[^>]*bbCodeBlockUnfurl-icon[^>]*>")
+        .find(fragment)?.let { attrValue(it.value, "src") }.orEmpty()
+    val host = attrValue(openTag, "data-host").ifBlank {
+        try { Uri.parse(url).host.orEmpty() } catch (_: Exception) { "" }
+    }
+    if (url.isBlank() && title.isBlank() && snippet.isBlank() && imageUrl.isBlank()) return null
+    return UnfurlData(
+        url = url,
+        title = title,
+        snippet = snippet,
+        host = host,
+        imageUrl = imageUrl,
+        faviconUrl = faviconUrl
+    )
 }
 
 private fun stripHtmlText(html: String): String =
@@ -255,15 +338,70 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
         val cleaned = cleanSegment(segment)
         if (cleaned.isNotBlank()) blocks.add(HtmlBlock(textHtml = cleaned))
     }
+    fun addContent(segment: String) {
+        var pos = 0
+        while (pos < segment.length) {
+            val unfurlMatch = unfurlOpenRe.find(segment, pos)
+            val anchorMatch = anchorImgRe.find(segment, pos)
+            val imgMatch = imgTagRe.find(segment, pos)
+            var kind = 0
+            var start = Int.MAX_VALUE
+            if (unfurlMatch != null && unfurlMatch.range.first < start) {
+                kind = 1
+                start = unfurlMatch.range.first
+            }
+            if (anchorMatch != null && anchorMatch.range.first < start) {
+                kind = 2
+                start = anchorMatch.range.first
+            }
+            if (imgMatch != null && imgMatch.range.first < start) {
+                kind = 3
+                start = imgMatch.range.first
+            }
+            if (kind == 0) {
+                addText(segment.substring(pos))
+                break
+            }
+            if (start > pos) addText(segment.substring(pos, start))
+            when (kind) {
+                1 -> {
+                    val m = unfurlMatch!!
+                    val openEnd = m.range.last + 1
+                    val end = findDivElementEnd(segment, start, openEnd)
+                    if (end < 0) {
+                        addText(segment.substring(start))
+                        break
+                    }
+                    val fragment = segment.substring(start, end)
+                    val openTag = segment.substring(start, openEnd)
+                    parseUnfurl(fragment, openTag)?.let { blocks.add(HtmlBlock(unfurl = it)) }
+                    pos = end
+                }
+                2 -> {
+                    val m = anchorMatch!!
+                    val href = attrValue("<a ${m.groupValues[1]}>", "href")
+                    val src = attrValue("<img ${m.groupValues[2]}>", "src")
+                    if (src.isNotBlank()) blocks.add(HtmlBlock(imageUrl = src, imageHref = href))
+                    pos = m.range.last + 1
+                }
+                else -> {
+                    val m = imgMatch!!
+                    val src = attrValue("<img ${m.groupValues[1]}>", "src")
+                    if (src.isNotBlank()) blocks.add(HtmlBlock(imageUrl = src))
+                    pos = m.range.last + 1
+                }
+            }
+        }
+    }
     var pos = 0
     val html = rawHtml
     while (pos < html.length) {
         val open = indexOfTag(html, "<blockquote", pos)
         if (open < 0) {
-            addText(html.substring(pos))
+            addContent(html.substring(pos))
             break
         }
-        addText(html.substring(pos, open))
+        addContent(html.substring(pos, open))
         val openEnd = html.indexOf('>', open)
         if (openEnd < 0) {
             addText(html.substring(open))
@@ -340,12 +478,176 @@ private fun styleLinks(parsed: Spanned, linkColor: Int): Spanned {
     return builder
 }
 
+private fun resolvePostImageUrl(raw: String, apiBase: String): String {
+    val base = apiBase.trimEnd('/')
+    val attach = Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE).find(raw)
+    if (attach != null && !raw.contains("data.voz.vn")) {
+        return "$base/api/attachment-download?id=${attach.groupValues[1]}&name=x"
+    }
+    return raw
+}
+
+@Composable
+private fun PostImageBlock(
+    rawUrl: String,
+    href: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val apiBase = TuiVozApp.graph.api.baseUrl
+    val resolved = remember(rawUrl, apiBase) { resolvePostImageUrl(rawUrl, apiBase) }
+    val finalSrc = remember(resolved, settings.proxyImages, apiBase) {
+        Fmt.imageSrc(apiBase, resolved, settings.proxyImages)
+    }
+    val isData = finalSrc.startsWith("data:image/")
+    val model by produceState<Any?>(initialValue = if (isData) null else finalSrc, finalSrc) {
+        value = if (isData) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val comma = finalSrc.indexOf(',')
+                    val encoded = if (comma >= 0) finalSrc.substring(comma + 1) else ""
+                    ByteBuffer.wrap(Base64.decode(encoded, Base64.DEFAULT))
+                }.getOrNull()
+            }
+        } else {
+            finalSrc
+        }
+    }
+    val ready = model ?: return
+    val widthModifier = if (settings.imageOptimize) Modifier.widthIn(max = 500.dp) else Modifier
+    val baseModifier = modifier.then(widthModifier).fillMaxWidth()
+    val clickModifier = if (href.isNotBlank()) baseModifier.clickable { openUrl(context, href) } else baseModifier
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
+        contentDescription = null,
+        contentScale = ContentScale.FillWidth,
+        modifier = clickModifier
+    ) {
+        val state = painter.state
+        if (state is AsyncImagePainter.State.Success) {
+            val intrinsic = state.painter.intrinsicSize
+            val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                intrinsic.width.isFinite() && intrinsic.height.isFinite()
+            ) intrinsic.width / intrinsic.height else 1.5f
+            Image(
+                painter = state.painter,
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(3.dp))
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnfurlCard(
+    unfurl: UnfurlData,
+    modifier: Modifier = Modifier
+) {
+    val tv = tvColors()
+    val context = LocalContext.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(tv.quoteBg)
+            .border(0.67.dp, tv.border, RoundedCornerShape(4.dp))
+            .padding(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (unfurl.imageUrl.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(tv.surfaceSunken)
+                ) {
+                    TvImage(
+                        url = unfurl.imageUrl,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                if (unfurl.title.isNotBlank()) {
+                    Text(
+                        text = unfurl.title,
+                        color = tv.link,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = unfurl.url.isNotBlank()) {
+                                if (unfurl.url.isNotBlank()) openUrl(context, unfurl.url)
+                            }
+                            .padding(bottom = 4.dp)
+                    )
+                }
+                if (unfurl.snippet.isNotBlank()) {
+                    Text(
+                        text = unfurl.snippet,
+                        color = tv.text,
+                        fontSize = 14.sp,
+                        lineHeight = 19.6f.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 3.5.dp)
+                    )
+                }
+                if (unfurl.host.isNotBlank() || unfurl.faviconUrl.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.padding(top = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (unfurl.faviconUrl.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(tv.surfaceSunken)
+                            ) {
+                                TvImage(
+                                    url = unfurl.faviconUrl,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+                            if (unfurl.host.isNotBlank()) Spacer(Modifier.width(4.dp))
+                        }
+                        if (unfurl.host.isNotBlank()) {
+                            Text(
+                                text = unfurl.host,
+                                color = tv.dimmed,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun HtmlTextView(
     html: String,
     fontSizeSp: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    textColorOverride: Color? = null
 ) {
     val tv = tvColors()
     val context = LocalContext.current
@@ -355,7 +657,7 @@ private fun HtmlTextView(
     val baseTypeface = remember(context, fontName) {
         typefaceFor(context, fontName) ?: Typeface.DEFAULT
     }
-    val textColor = tv.text.toArgb()
+    val textColor = (textColorOverride ?: tv.text).toArgb()
     val linkColor = tv.link.toArgb()
     AndroidView(
         modifier = modifier.fillMaxWidth(),
@@ -398,7 +700,8 @@ private fun QuoteBlock(
     block: HtmlBlock,
     postScale: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    textColorOverride: Color? = null
 ) {
     val tv = tvColors()
     val context = LocalContext.current
@@ -439,7 +742,8 @@ private fun QuoteBlock(
         HtmlBlocksContent(
             html = block.quoteHtml,
             fontSizeSp = 15f * postScale,
-            imageCache = imageCache
+            imageCache = imageCache,
+            textColorOverride = textColorOverride
         )
     }
 }
@@ -449,25 +753,31 @@ private fun HtmlBlocksContent(
     html: String,
     fontSizeSp: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    textColorOverride: Color? = null
 ) {
     val blocks = remember(html) { parseBlocks(html) }
     Column(modifier = modifier.fillMaxWidth()) {
         blocks.forEach { block ->
-            if (block.isQuote) {
-                QuoteBlock(
+            val unfurl = block.unfurl
+            when {
+                unfurl != null -> UnfurlCard(unfurl = unfurl)
+                block.imageUrl.isNotBlank() -> PostImageBlock(
+                    rawUrl = block.imageUrl,
+                    href = block.imageHref
+                )
+                block.isQuote -> QuoteBlock(
                     block = block,
                     postScale = LocalPostScale.current,
-                    imageCache = imageCache
+                    imageCache = imageCache,
+                    textColorOverride = textColorOverride
                 )
-            } else {
-                block.textHtml?.let { text ->
-                    HtmlTextView(
-                        html = text,
-                        fontSizeSp = fontSizeSp,
-                        imageCache = imageCache
-                    )
-                }
+                block.textHtml != null -> HtmlTextView(
+                    html = block.textHtml,
+                    fontSizeSp = fontSizeSp,
+                    imageCache = imageCache,
+                    textColorOverride = textColorOverride
+                )
             }
         }
     }
@@ -477,7 +787,9 @@ private fun HtmlBlocksContent(
 fun BbCodeView(
     html: String?,
     bbcode: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    baseFontSizeSp: Float = 16f,
+    textColorOverride: Color? = null
 ) {
     val postScale = LocalPostScale.current
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -488,8 +800,9 @@ fun BbCodeView(
     }
     HtmlBlocksContent(
         html = sourceHtml,
-        fontSizeSp = 16f * postScale,
+        fontSizeSp = baseFontSizeSp * postScale,
         imageCache = imageCache,
-        modifier = modifier
+        modifier = modifier,
+        textColorOverride = textColorOverride
     )
 }

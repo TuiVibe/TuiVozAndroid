@@ -2,6 +2,174 @@
 package app.tuivoz.bbcode
 
 import app.tuivoz.core.Post
+import java.net.URI
+
+private sealed interface SigNode
+private data class SigText(val text: String) : SigNode
+private data class SigTag(
+    val tag: String,
+    val arg: String,
+    val attrs: String,
+    val children: MutableList<SigNode> = mutableListOf()
+) : SigNode()
+
+private val sigTagRe = Regex("\\[(/?)([a-z*]+)([^\\]]*)\\]", RegexOption.IGNORE_CASE)
+private val sigAtomicTags = setOf("code", "icode", "php", "html", "plain")
+private val sigHexRe = Regex("^#(?:[0-9a-f]{3}|[0-9a-f]{6})$", RegexOption.IGNORE_CASE)
+private val sigNamedColors = mapOf(
+    "red" to "#ff0000", "green" to "#008000", "blue" to "#0000ff", "orange" to "#ff8c00",
+    "yellow" to "#ffff00", "purple" to "#800080", "pink" to "#ffc0cb", "brown" to "#a52a2a",
+    "gray" to "#808080", "grey" to "#808080", "black" to "#000000", "white" to "#ffffff",
+    "teal" to "#008080", "navy" to "#000080", "cyan" to "#00ffff"
+)
+private val sigSizes = mapOf(
+    "1" to "9px", "2" to "10px", "3" to "12px", "4" to "15px",
+    "5" to "18px", "6" to "22px", "7" to "26px"
+)
+private val sigBadUrlChars = Regex("[\\u0000-\\u0020\\[\\]\"<>]")
+
+private fun sigEscape(value: String): String = value
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+    .replace("'", "&#39;")
+
+private fun sigSafeUrl(value: String): String? {
+    val raw = value.trim()
+    if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(raw)) return null
+    if (sigBadUrlChars.containsMatchIn(raw)) return null
+    return try {
+        val uri = URI(raw)
+        if (uri.scheme != "http" && uri.scheme != "https") return null
+        if (uri.userInfo != null) return null
+        raw
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun sigSafeColor(value: String): String? {
+    val raw = value.trim()
+    if (sigHexRe.matches(raw)) return raw.lowercase()
+    return sigNamedColors[raw.lowercase()]
+}
+
+private fun sigSafeSize(value: String): String? {
+    val raw = value.trim().replace(Regex("px$", RegexOption.IGNORE_CASE), "")
+    sigSizes[raw]?.let { return it }
+    val px = raw.toDoubleOrNull() ?: return null
+    return if (px >= 8.0 && px <= 40.0) "${px.toInt()}px" else null
+}
+
+private fun sigSafeFont(value: String): String? {
+    val raw = value.trim().lowercase().replace("\"", "").replace("'", "")
+    return when {
+        raw.contains("be vietnam pro") -> "'Be Vietnam Pro', sans-serif"
+        raw.contains("be vietnam") -> "'Be Vietnam', sans-serif"
+        raw.contains("sf pro display") || raw.contains("sf-pro-display") -> "'SF Pro Display', sans-serif"
+        raw.contains("segoe ui") -> "'Segoe UI', sans-serif"
+        raw.contains("roboto") -> "Roboto, sans-serif"
+        else -> null
+    }
+}
+
+private fun parseSigNodes(source: String): List<SigNode> {
+    val root = SigTag("root", "", "")
+    val stack = mutableListOf(root)
+    var offset = 0
+    for (m in sigTagRe.findAll(source)) {
+        if (m.range.first > offset) {
+            stack.last().children.add(SigText(source.substring(offset, m.range.first)))
+        }
+        offset = m.range.last + 1
+        val closing = m.groupValues[1].isNotEmpty()
+        val tag = m.groupValues[2].lowercase()
+        if (closing) {
+            val index = stack.indexOfLast { it.tag == tag }
+            if (index > 0) {
+                while (stack.size > index) stack.removeAt(stack.lastIndex)
+            } else {
+                stack.last().children.add(SigText(m.value))
+            }
+            continue
+        }
+        if (tag == "*" && stack.last().tag == "*") stack.removeAt(stack.lastIndex)
+        val rawAttrs = m.groupValues[3]
+        val trimmedArg = rawAttrs.trim().replace(Regex("^=\\s*"), "")
+        val arg = if (trimmedArg.length >= 2 &&
+            ((trimmedArg.first() == '"' && trimmedArg.last() == '"') ||
+                (trimmedArg.first() == '\'' && trimmedArg.last() == '\''))
+        ) trimmedArg.substring(1, trimmedArg.length - 1) else trimmedArg
+        val node = SigTag(tag, arg, rawAttrs)
+        stack.last().children.add(node)
+        if (tag == "hr") continue
+        if (tag in sigAtomicTags) {
+            val close = Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE).find(source, offset)
+            if (close != null) {
+                node.children.add(SigText(source.substring(offset, close.range.first)))
+                offset = close.range.last + 1
+                continue
+            }
+        }
+        stack.add(node)
+    }
+    if (offset < source.length) stack.last().children.add(SigText(source.substring(offset)))
+    return root.children
+}
+
+private fun renderSigNodes(nodes: List<SigNode>): String = buildString {
+    for (node in nodes) {
+        when (node) {
+            is SigText -> append(sigEscape(node.text).replace("\n", "<br/>"))
+            is SigTag -> append(renderSigTag(node))
+        }
+    }
+}
+
+private fun renderSigTag(node: SigTag): String {
+    val tag = node.tag
+    if (tag == "*") return "<li>${renderSigNodes(node.children)}</li>"
+    if (tag in sigAtomicTags) {
+        val raw = node.children.joinToString("") { if (it is SigText) it.text else "" }
+        return "<code>${sigEscape(raw)}</code>"
+    }
+    val body = renderSigNodes(node.children)
+    return when (tag) {
+        "b" -> "<b>$body</b>"
+        "i" -> "<i>$body</i>"
+        "u" -> "<u>$body</u>"
+        "s" -> "<s>$body</s>"
+        "hr" -> "<hr/>"
+        "br" -> "<br/>"
+        "left" -> "<div style=\"text-align:left\">$body</div>"
+        "center" -> "<div style=\"text-align:center\">$body</div>"
+        "right" -> "<div style=\"text-align:right\">$body</div>"
+        "list" -> "<ul>$body</ul>"
+        "color" -> sigSafeColor(node.arg)?.let { "<font color=\"$it\">$body</font>" } ?: body
+        "size" -> sigSafeSize(node.arg)?.let { "<span style=\"font-size:$it\">$body</span>" } ?: body
+        "font" -> sigSafeFont(node.arg)?.let { "<span style=\"font-family:$it\">$body</span>" } ?: body
+        "url" -> {
+            val rawText = node.children.joinToString("") { child ->
+                when (child) {
+                    is SigText -> child.text
+                    is SigTag -> "[${child.tag}]"
+                }
+            }.trim()
+            val href = sigSafeUrl(node.arg.ifBlank { rawText })
+            if (href != null) {
+                val label = if (node.arg.isNotBlank()) body else sigEscape(href)
+                "<a href=\"${sigEscape(href)}\">$label</a>"
+            } else body
+        }
+        "img" -> {
+            val srcText = node.children.joinToString("") { if (it is SigText) it.text else "" }.trim()
+            sigSafeUrl(srcText)?.let { "<img src=\"${sigEscape(it)}\" />" } ?: ""
+        }
+        "quote", "spoiler" -> body
+        else -> sigEscape("[${node.tag}${node.attrs}]") + body + sigEscape("[/${node.tag}]")
+    }
+}
 
 object BbCode {
     private val quoteRe = Regex("\\[quote(?:=[^\\]]*)?\\][\\s\\S]*?\\[/quote\\]", RegexOption.IGNORE_CASE)
@@ -49,6 +217,12 @@ object BbCode {
             .toSet()
 
     fun stripQuoted(bbcode: String): String = stripQuotes(bbcode)
+
+    fun signatureHtml(bbcode: String?): String {
+        val source = bbcode.orEmpty().trim()
+        if (source.isEmpty()) return ""
+        return renderSigNodes(parseSigNodes(source))
+    }
 
     fun fallbackHtml(bbcode: String): String {
         val escaped = bbcode
