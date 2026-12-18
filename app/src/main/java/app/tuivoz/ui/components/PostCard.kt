@@ -132,6 +132,7 @@ fun PostCard(
                     text = post.username,
                     color = tv.link,
                     fontSize = (16 * uiScale).sp,
+                    lineHeight = (24 * uiScale).sp,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (settings.bannedUsers == "all" && user?.isBanned == true) TextDecoration.LineThrough else null,
                     maxLines = 2,
@@ -143,6 +144,7 @@ fun PostCard(
                         text = user?.userTitle.orEmpty(),
                         color = tv.text,
                         fontSize = (12 * uiScale).sp,
+                        lineHeight = (18 * uiScale).sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -423,8 +425,22 @@ fun PostCard(
 private fun StatLine(label: String, value: String, uiScale: Float) {
     val tv = tvColors()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = tv.dimmed, fontSize = (11 * uiScale).sp, modifier = Modifier.weight(1f), maxLines = 1)
-        Text(value, color = tv.text, fontSize = (11 * uiScale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            label,
+            color = tv.dimmed,
+            fontSize = (11 * uiScale).sp,
+            lineHeight = (16.5f * uiScale).sp,
+            modifier = Modifier.weight(1f),
+            maxLines = 1
+        )
+        Text(
+            value,
+            color = tv.text,
+            fontSize = (11 * uiScale).sp,
+            lineHeight = (16.5f * uiScale).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 

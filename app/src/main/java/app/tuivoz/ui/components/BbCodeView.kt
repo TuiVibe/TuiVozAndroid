@@ -641,6 +641,13 @@ private fun UnfurlCard(
     }
 }
 
+private fun TextView.applyExactLineHeight(multiplier: Float) {
+    val fm = paint.fontMetrics
+    val base = fm.descent - fm.ascent
+    val desired = textSize * multiplier
+    setLineSpacing((desired - base).coerceAtLeast(0f), 1f)
+}
+
 @Composable
 private fun HtmlTextView(
     html: String,
@@ -665,13 +672,13 @@ private fun HtmlTextView(
             TextView(ctx).apply {
                 setTextColor(textColor)
                 textSize = fontSizeSp
-                setLineSpacing(0f, 1.5f)
                 movementMethod = LinkMovementMethod.getInstance()
                 setLinkTextColor(linkColor)
                 setPadding(0, 0, 0, 0)
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 includeFontPadding = false
                 typeface = baseTypeface
+                applyExactLineHeight(1.5f)
             }
         },
         update = { view ->
@@ -679,6 +686,7 @@ private fun HtmlTextView(
             view.setTextColor(textColor)
             view.textSize = fontSizeSp
             view.setLinkTextColor(linkColor)
+            view.applyExactLineHeight(1.5f)
             fun render() {
                 val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache) {
                     view.post { render() }

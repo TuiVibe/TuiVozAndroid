@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +58,7 @@ import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
@@ -64,8 +68,11 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     val session by graph.appState.session.collectAsState()
     var guestMode by remember { mutableStateOf(true) }
     var loginError by remember { mutableStateOf<String?>(null) }
+    var loginOverlay by remember { mutableStateOf(false) }
+    var accountMenuOpen by remember { mutableStateOf(false) }
     var baseUrlConfigured by remember { mutableStateOf(graph.prefs.hasBaseUrl) }
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Home)) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         graph.appState.refresh(silent = true)
@@ -84,6 +91,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
             if (err == null) {
                 loginError = null
                 guestMode = false
+                loginOverlay = false
                 stack = listOf(Screen.Home)
                 toast(context, "Đăng nhập thành công.")
             } else {
@@ -118,10 +126,11 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
         return
     }
 
-    if (!session.loggedIn && !guestMode) {
+    if ((!session.loggedIn && !guestMode) || loginOverlay) {
         LoginScreen(
             error = loginError ?: session.error?.takeUnless { it.contains("coroutine scope left the composition") },
             onGuest = {
+                loginOverlay = false
                 guestMode = true
                 loginError = null
             },
@@ -211,32 +220,102 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (session.loggedIn && session.me != null) {
-                        val shown = displayUser(session.me!!, settings)
-                        if (settings.anonMode != "hide") {
-                            Avatar(
-                                user = shown,
-                                size = 24.dp,
-                                onClick = if (shown.userId > 0) ({ openUser(shown.userId) }) else null
-                            )
-                            Text(
-                                shown.username,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        val me = session.me!!
+                        val shown = displayUser(me, settings)
+                        Box {
+                            Row(
                                 modifier = Modifier
-                                    .padding(horizontal = 4.dp)
-                                    .clickable(enabled = shown.userId > 0) { openUser(shown.userId) }
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable { accountMenuOpen = true }
+                                    .padding(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Avatar(user = shown, size = 24.dp)
+                                Text(
+                                    shown.username,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 110.dp)
+                                )
+                            }
+                            AccountMenu(
+                                expanded = accountMenuOpen,
+                                onDismiss = { accountMenuOpen = false },
+                                shown = shown,
+                                me = me,
+                                accounts = session.accounts,
+                                onProfile = {
+                                    accountMenuOpen = false
+                                    if (me.userId > 0) openUser(me.userId)
+                                },
+                                onBookmarks = {
+                                    accountMenuOpen = false
+                                    reset(Screen.Bookmarks)
+                                },
+                                onWatched = {
+                                    accountMenuOpen = false
+                                    reset(Screen.Watched)
+                                },
+                                onSettings = {
+                                    accountMenuOpen = false
+                                    reset(Screen.Settings)
+                                },
+                                onSwitch = { acc ->
+                                    accountMenuOpen = false
+                                    scope.launch {
+                                        try {
+                                            graph.appState.switchAccount(acc.userId)
+                                            stack = listOf(Screen.Home)
+                                            toast(context, "Đã chuyển sang ${acc.username}")
+                                        } catch (e: Exception) {
+                                            toast(context, e.message ?: "Chuyển thất bại.")
+                                        }
+                                    }
+                                },
+                                onRemove = { acc ->
+                                    scope.launch {
+                                        graph.appState.logout(acc.userId)
+                                        if (!graph.appState.isLoggedIn) {
+                                            guestMode = true
+                                            loginOverlay = false
+                                            stack = listOf(Screen.Home)
+                                        }
+                                        toast(context, "Đã đăng xuất tài khoản đó")
+                                    }
+                                },
+                                onAdd = {
+                                    accountMenuOpen = false
+                                    loginOverlay = true
+                                },
+                                onLogout = {
+                                    accountMenuOpen = false
+                                    scope.launch {
+                                        graph.appState.logout(me.userId)
+                                        if (!graph.appState.isLoggedIn) {
+                                            guestMode = true
+                                            loginOverlay = false
+                                            stack = listOf(Screen.Home)
+                                            toast(context, "Đã đăng xuất")
+                                        } else {
+                                            toast(context, "Đã đăng xuất — chuyển sang tài khoản còn lại")
+                                        }
+                                    }
+                                }
                             )
                         }
                         HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
                         HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
                         HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
-                        HeaderIcon(R.drawable.ic_settings, 0) { reset(Screen.Settings) }
                     } else {
                         Text(
                             "Đăng nhập",
@@ -251,7 +330,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                         HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
                         HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
                         HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
-                        HeaderIcon(R.drawable.ic_settings, 0) { reset(Screen.Settings) }
                     }
                 }
             }
@@ -481,10 +559,158 @@ private fun Breadcrumbs(
 }
 
 private fun displayUser(me: User, settings: AppSettings): User = when (settings.anonMode) {
+    "hide" -> User(0, "User", emptyMap(), "", 0, 0, 0, false, true, false, "")
     "mimic" -> settings.anonMimic?.let { m ->
         User(m.userId, m.username, m.avatarUrls, "", 0, 0, 0, false, true, false, "")
     } ?: me
     else -> me
+}
+
+@Composable
+private fun AccountMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    shown: User,
+    me: User,
+    accounts: List<User>,
+    onProfile: () -> Unit,
+    onBookmarks: () -> Unit,
+    onWatched: () -> Unit,
+    onSettings: () -> Unit,
+    onSwitch: (User) -> Unit,
+    onRemove: (User) -> Unit,
+    onAdd: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val tv = tvColors()
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier
+            .width(240.dp)
+            .background(tv.contentBg)
+            .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+    ) {
+        Box(Modifier.fillMaxWidth().height(3.dp).background(tv.quoteBorder))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tv.contentBgAlt)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                shown.username,
+                color = tv.link,
+                fontSize = 16.sp,
+                lineHeight = 24.sp
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
+        AccountMenuLink("Hồ sơ", onProfile)
+        AccountMenuLink("Đánh dấu", onBookmarks)
+        AccountMenuLink("Theo dõi", onWatched)
+        AccountMenuLink("Cài đặt", onSettings)
+        if (accounts.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
+                Text(
+                    "CHUYỂN TÀI KHOẢN",
+                    color = tv.dimmed.copy(alpha = 0.7f),
+                    fontSize = 11.sp,
+                    lineHeight = 16.5f.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.44.sp,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp)
+                )
+                accounts.forEach { acc ->
+                    val active = acc.userId == me.userId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !active) { onSwitch(acc) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Avatar(user = acc, size = 26.dp)
+                        Text(
+                            acc.username.ifBlank { "#${acc.userId}" },
+                            color = tv.text,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (active) {
+                            Text(
+                                "✓",
+                                color = tv.link,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .clickable { onRemove(acc) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "×",
+                                    color = tv.text.copy(alpha = 0.55f),
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "+ Thêm tài khoản",
+                    color = tv.link,
+                    fontSize = 13.sp,
+                    lineHeight = 19.5f.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onAdd() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onLogout() }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_logout),
+                contentDescription = null,
+                tint = tv.link,
+                modifier = Modifier.size(16.dp)
+            )
+            Text("Đăng xuất", color = tv.link, fontSize = 14.sp, lineHeight = 21.sp)
+        }
+    }
+}
+
+@Composable
+private fun AccountMenuLink(label: String, onClick: () -> Unit) {
+    val tv = tvColors()
+    Text(
+        label,
+        color = tv.link,
+        fontSize = 14.sp,
+        lineHeight = 21.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    )
 }
 
 @Composable
@@ -498,7 +724,7 @@ private fun HeaderIcon(iconRes: Int, badge: Int, onClick: () -> Unit) {
             painter = painterResource(iconRes),
             contentDescription = null,
             tint = tv.headerFg,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(17.dp)
         )
         if (badge > 0) {
             Box(
