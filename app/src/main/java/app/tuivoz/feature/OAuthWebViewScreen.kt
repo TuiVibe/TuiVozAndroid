@@ -79,7 +79,15 @@ fun OAuthWebViewScreen(
     fun handleOAuth(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         val uri = Uri.parse(raw)
-        if (uri.scheme == "vozma26" && uri.host == "oauth") {
+        val custom = uri.scheme.equals("vozma26", ignoreCase = true) &&
+            uri.host.equals("oauth", ignoreCase = true)
+        val proxyCallback = (uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) &&
+            uri.host.equals(Uri.parse(baseUrl).host, ignoreCase = true) &&
+            uri.path?.trimEnd('/') == "/oauth-callback" &&
+            (!uri.getQueryParameter("code").isNullOrBlank() ||
+                !uri.getQueryParameter("error").isNullOrBlank() ||
+                !uri.getQueryParameter("error_description").isNullOrBlank())
+        if (custom || proxyCallback) {
             if (done.compareAndSet(false, true)) {
                 extractForumCookies()
                 onOAuthUri(uri)

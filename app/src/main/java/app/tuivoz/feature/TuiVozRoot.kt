@@ -73,7 +73,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
 
     LaunchedEffect(oauthUri.value) {
         val uri = oauthUri.value ?: return@LaunchedEffect
-        oauthUri.value = null
         val oauthError = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
         val code = uri.getQueryParameter("code")
         val state = uri.getQueryParameter("state")
@@ -95,6 +94,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
             loginError = "OAuth không trả về code."
             guestMode = false
         }
+        oauthUri.value = null
     }
 
     if (!baseUrlConfigured) {
