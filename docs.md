@@ -150,8 +150,9 @@ Manual service locator shared by app and worker:
 
 - `feature/BaseUrlSetupScreen.kt` — first-run TuiVoz host setup; accepts bare domain or full link, shows normalized origin preview, saves to `Prefs.baseUrl`.
 - `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
-- `feature/LoginScreen.kt` — OAuth login via Custom Tabs (fallback browser intent), guest mode; base URL field is normalized with the same helper.
-- OAuth callback handled by `MainActivity` + `TuiVozRoot` (`vozma26://oauth`).
+- `feature/LoginScreen.kt` — OAuth login via in-app WebView (`OAuthWebViewScreen.kt`), guest mode; base URL field is normalized with the same helper.
+- `feature/OAuthWebViewScreen.kt` — WebView for TuiVoz-hosted OAuth; intercepts `vozma26://oauth` redirects and forwards `xf_*` cookies to the forum proxy.
+- OAuth callback handled by `OAuthWebViewScreen` → `MainActivity`/`TuiVozRoot` (`vozma26://oauth`).
 - `feature/ForumLoginScreen.kt` — WebView opening `<baseUrl>/forum/login/`; extracts `xf_*` cookies from `CookieManager` after page load and stores them for forum proxy endpoints.
 
 ### Forum & threads
@@ -225,7 +226,7 @@ Manual service locator shared by app and worker:
 
 1. `POST /api/v1/auth/pkce` → verifier/challenge/state.
 2. `GET /api/v1/auth/authorize?...` → TuiVoz-hosted URL.
-3. Browser redirects to `vozma26://oauth?code=...&state=...`.
+3. WebView redirects to `vozma26://oauth?code=...&state=...`; app intercepts redirect and exchanges code.
 4. `POST /api/v1/auth/exchange` with code + verifier → token.
 5. Token stored encrypted; `X-Voz-Session` rotations update it.
 

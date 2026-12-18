@@ -121,7 +121,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     if (!session.loggedIn && !guestMode) {
         LoginScreen(
             error = loginError ?: session.error,
-            onGuest = { guestMode = true }
+            onGuest = { guestMode = true },
+            onOAuthUri = { oauthUri.value = it }
         )
         return
     }

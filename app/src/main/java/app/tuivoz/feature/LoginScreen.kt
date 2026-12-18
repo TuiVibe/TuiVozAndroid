@@ -2,7 +2,6 @@
 package app.tuivoz.feature
 
 import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,15 +42,30 @@ import kotlinx.coroutines.launch
 @Composable
 fun LoginScreen(
     error: String?,
-    onGuest: () -> Unit
+    onGuest: () -> Unit,
+    onOAuthUri: (Uri) -> Unit
 ) {
     val tv = tvColors()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val graph = TuiVozApp.graph
     var baseUrl by remember { mutableStateOf(graph.prefs.baseUrl) }
     var busy by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var authUrl by remember { mutableStateOf<String?>(null) }
+
+    val currentAuthUrl = authUrl
+    if (currentAuthUrl != null) {
+        OAuthWebViewScreen(
+            url = currentAuthUrl,
+            baseUrl = graph.prefs.baseUrl.trimEnd('/'),
+            onOAuthUri = { uri ->
+                authUrl = null
+                onOAuthUri(uri)
+            },
+            onClose = { authUrl = null }
+        )
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -110,7 +123,7 @@ fun LoginScreen(
                         )
                     }
                     TvButton(
-                        text = if (busy) "Đang mở trình duyệt…" else "Đăng nhập với voz.vn",
+                        text = if (busy) "Đang mở đăng nhập…" else "Đăng nhập với voz.vn",
                         onClick = {
                             val clean = normalizeTuiVozBaseUrl(baseUrl)
                             if (clean == null) {
@@ -128,15 +141,7 @@ fun LoginScreen(
                                 try {
                                     val url = graph.auth.startLogin()
                                     if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
-                                    try {
-                                        val intent = CustomTabsIntent.Builder()
-                                            .setToolbarColor(android.graphics.Color.parseColor("#363D45"))
-                                            .setShowTitle(true)
-                                            .build()
-                                        intent.launchUrl(context, Uri.parse(url))
-                                    } catch (_: Exception) {
-                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
-                                    }
+                                    authUrl = url
                                 } catch (e: Exception) {
                                     localError = e.message ?: "Không bắt đầu được đăng nhập."
                                 } finally {
@@ -156,7 +161,7 @@ fun LoginScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "Sau khi bấm Authorize, trình duyệt sẽ quay lại ứng dụng qua vozma26://oauth.",
+                "Sau khi bấm Authorize, ứng dụng sẽ tự nhận mã đăng nhập qua vozma26://oauth.",
                 color = tv.chromeDimmed,
                 fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)

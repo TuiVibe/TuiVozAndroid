@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,7 @@ fun ThreadScreen(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
+    val isPhone = LocalConfiguration.current.screenWidthDp <= 620
     val context = LocalContext.current
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
@@ -89,10 +92,17 @@ fun ThreadScreen(
     var thread by remember { mutableStateOf<Thread?>(null) }
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
+    var topPagination by remember { mutableStateOf(Pagination(initialPage, 1, 0, 20)) }
     var page by remember { mutableIntStateOf(initialPage) }
+    var pageRequest by remember { mutableIntStateOf(initialPage) }
+    var postPages by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var loadMoreError by remember { mutableStateOf<String?>(null) }
+    var scrollArmed by remember { mutableStateOf(settings.infiniteScroll == "on") }
+    var userGestured by remember { mutableStateOf(false) }
     var reactions by remember { mutableStateOf<List<Reaction>>(emptyList()) }
 
     var replyText by remember { mutableStateOf("") }
@@ -112,17 +122,78 @@ fun ThreadScreen(
     var showMoveThread by remember { mutableStateOf(false) }
     var showDeleteThread by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val sentinelVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == "infinite-sentinel" }
 
-    LaunchedEffect(threadId, page, reload) {
+    LaunchedEffect(settings.infiniteScroll) {
+        scrollArmed = settings.infiniteScroll == "on"
+    }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) userGestured = true
+    }
+
+    fun reloadCurrent() {
+        pageRequest = page
+        reload++
+    }
+
+    fun goToPage(target: Int) {
+        page = target
+        pageRequest = target
+        reload++
+    }
+
+    fun loadMore(force: Boolean = false) {
+        if (loading || loadingMore || page >= pagination.lastPage) return
+        if (!force && loadMoreError != null) return
+        val next = page + 1
+        loadingMore = true
+        scope.launch {
+            try {
+                val res = graph.api.threadPosts(threadId, next)
+                val list = Post.list(res)
+                val existing = posts.mapTo(HashSet<Long>()) { it.postId }
+                posts = posts + list.filterNot { it.postId in existing }
+                val p = Pagination.from(res.obj("pagination"))
+                val loadedPage = p.currentPage.takeIf { it > 0 } ?: next
+                pagination = p
+                page = if (list.isEmpty()) p.lastPage else loadedPage
+                postPages = postPages + list.associate { it.postId to loadedPage }
+                loadMoreError = null
+                val t = thread
+                if (t != null && session.loggedIn && t.isUnread) {
+                    val cutoff = list.maxOfOrNull { it.postDate } ?: 0L
+                    if (cutoff > 0L) {
+                        try { graph.api.markThreadRead(threadId, cutoff) } catch (_: Exception) { }
+                    }
+                }
+            } catch (e: Exception) {
+                loadMoreError = e.message ?: "Không tải được trang ${next}."
+            } finally {
+                loadingMore = false
+            }
+        }
+    }
+
+    LaunchedEffect(threadId, pageRequest, reload) {
         loading = true
         error = null
+        loadMoreError = null
+        loadingMore = false
+        scrollArmed = settings.infiniteScroll == "on"
+        userGestured = false
         try {
-            val res = graph.api.thread(threadId, page)
+            val res = graph.api.thread(threadId, pageRequest)
             val t = Thread.from(res.obj("thread"))
             thread = t
             val list = Post.list(res)
             posts = list
-            pagination = Pagination.from(res.obj("pagination"))
+            val pg = Pagination.from(res.obj("pagination"))
+            pagination = pg
+            topPagination = pg
+            val loadedPage = pg.currentPage.takeIf { it > 0 } ?: pageRequest
+            page = loadedPage
+            postPages = list.associate { it.postId to loadedPage }
             if (t != null && session.loggedIn) {
                 if (t.isUnread) {
                     val cutoff = list.maxOfOrNull { it.postDate } ?: 0L
@@ -147,11 +218,26 @@ fun ThreadScreen(
         }
     }
 
+    LaunchedEffect(
+        sentinelVisible,
+        scrollArmed,
+        userGestured,
+        settings.infiniteScroll,
+        pagination.lastPage,
+        loadMoreError
+    ) {
+        if (sentinelVisible && userGestured && scrollArmed && settings.infiniteScroll != "off" &&
+            page < pagination.lastPage && loadMoreError == null && !loadingMore
+        ) {
+            loadMore()
+        }
+    }
+
     LaunchedEffect(posts, focusPostId) {
         if (focusPostId == null || posts.isEmpty()) return@LaunchedEffect
         val index = posts.indexOfFirst { it.postId == focusPostId }
         if (index >= 0) {
-            try { listState.animateScrollToItem(index + 3) } catch (_: Exception) { }
+            try { listState.animateScrollToItem(index + 1) } catch (_: Exception) { }
         }
     }
 
@@ -164,7 +250,7 @@ fun ThreadScreen(
                 replyText = ""
                 replyAttachmentKey = null
                 toast(context, "Đã gửi trả lời.")
-                reload++
+                reloadCurrent()
             } catch (e: Exception) {
                 toast(context, e.message ?: "Gửi trả lời thất bại.")
             } finally {
@@ -252,6 +338,7 @@ fun ThreadScreen(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
@@ -259,12 +346,16 @@ fun ThreadScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (loading && posts.isEmpty() && thread == null) item { LoadingBox() }
-        if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
+        if (error != null) item { ErrorBox(error.orEmpty()) { reloadCurrent() } }
 
         val t = thread
         if (t != null) {
             item {
                 val headerFg = if (tv.isDark) tv.text else tv.blockHeaderFg
+                val canModerate = session.loggedIn && t.raw?.let { raw ->
+                    raw.bool("can_edit") || raw.bool("can_lock_unlock") || raw.bool("can_stick_unstick") ||
+                        raw.bool("can_move") || raw.bool("can_soft_delete")
+                } == true
                 Column(Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -280,37 +371,40 @@ fun ThreadScreen(
                             lineHeight = (28.5 * uiScale).sp,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "${Fmt.num(t.replyCount, settings.fullNumbers == "all")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers == "all")} xem",
-                            color = headerFg.copy(alpha = 0.9f),
-                            fontSize = (13 * uiScale).sp,
-                            maxLines = 1
-                        )
-                        ThreadHeaderIcon(
-                            iconRes = if (t.isWatching) R.drawable.ic_eye_on else R.drawable.ic_eye_off,
-                            description = if (t.isWatching) "Bỏ theo dõi chủ đề" else "Theo dõi chủ đề"
-                        ) {
-                            if (!session.loggedIn) toast(context, "Đăng nhập để theo dõi chủ đề.")
-                            else scope.launch {
-                                try {
-                                    graph.api.watchThread(threadId, !t.isWatching)
-                                    thread = t.copy(isWatching = !t.isWatching)
-                                    toast(context, if (!t.isWatching) "Đã theo dõi chủ đề." else "Đã bỏ theo dõi.")
-                                } catch (e: Exception) { toast(context, e.message ?: "Lỗi theo dõi.") }
-                            }
+                        if (!isPhone) {
+                            Text(
+                                text = "${Fmt.num(t.replyCount, settings.fullNumbers == "all")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers == "all")} xem",
+                                color = headerFg.copy(alpha = 0.9f),
+                                fontSize = (13 * uiScale).sp,
+                                maxLines = 1
+                            )
                         }
-                        if (session.loggedIn) {
+                        if (canModerate) {
                             ThreadHeaderIcon(R.drawable.ic_settings, "Công cụ kiểm duyệt") { showThreadMenu = true }
                         }
+                        if (!isPhone) {
+                            ThreadHeaderIcon(
+                                iconRes = if (t.isWatching) R.drawable.ic_eye_on else R.drawable.ic_eye_off,
+                                description = if (t.isWatching) "Bỏ theo dõi chủ đề" else "Theo dõi chủ đề"
+                            ) {
+                                if (!session.loggedIn) toast(context, "Đăng nhập để theo dõi chủ đề.")
+                                else scope.launch {
+                                    try {
+                                        graph.api.watchThread(threadId, !t.isWatching)
+                                        thread = t.copy(isWatching = !t.isWatching)
+                                        toast(context, if (!t.isWatching) "Đã theo dõi chủ đề." else "Đã bỏ theo dõi.")
+                                    } catch (e: Exception) { toast(context, e.message ?: "Lỗi theo dõi.") }
+                                }
+                            }
+                        }
                     }
-                    if (pagination.lastPage > 1) {
-                        PaginationBar(pagination, onPage = { page = it }, compact = true)
+                    if (topPagination.lastPage > 1) {
+                        PaginationBar(topPagination, onPage = { goToPage(it) }, compact = true)
                     }
                 }
             }
 
-            items(posts.size) { index ->
-                val post = posts[index]
+            items(posts, key = { it.postId }) { post ->
                 val filter = FilterEngine.matchingFilter(filters, "posts", t, post, "/t/$threadId")
                 FilteredContent(filter = filter, noun = "bài viết") {
                     if (editingPost?.postId == post.postId) {
@@ -339,7 +433,7 @@ fun ThreadScreen(
                                             editingPost = null
                                             editAttachmentKey = null
                                             toast(context, "Đã lưu bài viết.")
-                                            reload++
+                                            reloadCurrent()
                                         } catch (e: Exception) { toast(context, e.message ?: "Sửa bài thất bại.") }
                                     }
                                 })
@@ -351,6 +445,9 @@ fun ThreadScreen(
                             post = post,
                             reactions = reactions,
                             canWarn = session.me?.raw?.bool("can_warn") == true,
+                            threadId = threadId,
+                            threadTitle = t.title,
+                            threadPage = postPages[post.postId] ?: page,
                             onUserClick = onOpenUser,
                             onQuote = {
                                 val block = BbCode.quoteBlock(post)
@@ -383,13 +480,42 @@ fun ThreadScreen(
                 }
             }
 
-            item {
+            item(key = "pager-bottom") {
                 if (pagination.lastPage > 1) {
-                    PaginationBar(pagination, onPage = { page = it }, compact = true)
+                    PaginationBar(
+                        pagination,
+                        onPage = { goToPage(it) },
+                        compact = true,
+                        showScrollArm = settings.infiniteScroll == "manual" && page < pagination.lastPage,
+                        scrollArmed = scrollArmed,
+                        onScrollArm = {
+                            if (!scrollArmed) {
+                                scrollArmed = true
+                                userGestured = true
+                            }
+                        }
+                    )
                 }
             }
 
-            item {
+            if (pagination.lastPage > 1 && settings.infiniteScroll != "off" &&
+                (page < pagination.lastPage || loadingMore || loadMoreError != null)
+            ) {
+                item(key = "infinite-sentinel") {
+                    InfiniteScrollSentinel(
+                        loading = loadingMore,
+                        error = loadMoreError,
+                        page = page,
+                        lastPage = pagination.lastPage,
+                        onRetry = {
+                            loadMoreError = null
+                            loadMore(force = true)
+                        }
+                    )
+                }
+            }
+
+            item(key = "reply") {
                 if (t.canReply) {
                     if (session.loggedIn) {
                         Column(
@@ -421,6 +547,21 @@ fun ThreadScreen(
             item { EmptyBox("Không tìm thấy chủ đề.") }
         }
     }
+    if (scrollArmed && settings.infiniteScroll != "off" && page < pagination.lastPage) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = 72.dp)
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(tv.blockHeaderBg)
+                .clickable { scrollArmed = false },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("✕", color = tv.onDark, fontSize = 16.sp)
+        }
+    }
+    }
 
     val currentThread = thread
     if (currentThread != null) {
@@ -448,7 +589,7 @@ fun ThreadScreen(
                             graph.api.updateThread(threadId, body)
                             showEditThread = false
                             toast(context, "Đã cập nhật chủ đề.")
-                            reload++
+                            reloadCurrent()
                         } catch (e: Exception) { toast(context, e.message ?: "Cập nhật thất bại.") }
                     }
                 }
@@ -465,7 +606,7 @@ fun ThreadScreen(
                         graph.api.moveThread(threadId, target, alert)
                         showMoveThread = false
                         toast(context, "Đã di chuyển chủ đề.")
-                        reload++
+                        reloadCurrent()
                     } catch (e: Exception) { toast(context, e.message ?: "Di chuyển thất bại.") }
                 }
             }
@@ -531,6 +672,44 @@ fun ThreadScreen(
             loading = reactorLoading,
             onDismiss = { reactorPost = null }
         )
+    }
+}
+
+@Composable
+private fun InfiniteScrollSentinel(
+    loading: Boolean,
+    error: String?,
+    page: Int,
+    lastPage: Int,
+    onRetry: () -> Unit
+) {
+    val tv = tvColors()
+    val uiScale = LocalUiScale.current
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            error != null -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Không tải được trang ${page + 1}. $error",
+                    color = tv.dangerText,
+                    fontSize = (12 * uiScale).sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Thử lại",
+                    color = tv.link,
+                    fontSize = (12 * uiScale).sp,
+                    modifier = Modifier.clickable { onRetry() }.padding(6.dp)
+                )
+            }
+            loading -> Text("Đang tải trang ${page + 1}…", color = tv.chromeDimmed, fontSize = (12 * uiScale).sp)
+            else -> Text("Trang $page / $lastPage", color = tv.chromeDimmed, fontSize = (12 * uiScale).sp)
+        }
     }
 }
 

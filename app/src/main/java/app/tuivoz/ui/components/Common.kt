@@ -261,7 +261,10 @@ fun PaginationBar(
     pagination: Pagination,
     onPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    showScrollArm: Boolean = false,
+    scrollArmed: Boolean = false,
+    onScrollArm: (() -> Unit)? = null
 ) {
     val tv = tvColors()
     if (pagination.lastPage <= 1 && pagination.total == 0) return
@@ -280,6 +283,23 @@ fun PaginationBar(
         }
         if (pagination.currentPage < pagination.lastPage) {
             PageChip("›", onClick = { onPage(pagination.currentPage + 1) })
+        }
+        if (showScrollArm && onScrollArm != null) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (scrollArmed) tv.blockHeaderBg else tv.surfaceAccent)
+                    .clickable(enabled = !scrollArmed) { onScrollArm() }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "⇣",
+                    color = if (scrollArmed) tv.onDark else if (tv.isDark) tv.text else tv.link,
+                    fontSize = uiSp(13),
+                    fontWeight = if (scrollArmed) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
         }
         Spacer(Modifier.weight(1f))
         Text("Trang ${pagination.currentPage} / ${pagination.lastPage}", color = tv.dimmed, fontSize = uiSp(13))

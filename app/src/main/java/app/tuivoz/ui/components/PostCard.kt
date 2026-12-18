@@ -1,8 +1,17 @@
 /** Post card matching TuiVoz web post layout. */
 package app.tuivoz.ui.components
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.Window
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +19,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,16 +29,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,8 +62,16 @@ import app.tuivoz.core.Attachment
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Post
 import app.tuivoz.core.Reaction
+import app.tuivoz.core.vozPostUrl
+import app.tuivoz.core.webPostUrl
 import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalUiScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Composable
 fun PostCard(
@@ -52,6 +79,9 @@ fun PostCard(
     reactions: List<Reaction>,
     modifier: Modifier = Modifier,
     canWarn: Boolean = false,
+    threadId: Long = 0L,
+    threadTitle: String = "",
+    threadPage: Int = 1,
     onUserClick: (Long) -> Unit = {},
     onQuote: () -> Unit = {},
     onReply: () -> Unit = {},
@@ -66,15 +96,22 @@ fun PostCard(
     val tv = tvColors()
     val uiScale = LocalUiScale.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val full = settings.fullNumbers != "off"
     val apiBase = TuiVozApp.graph.api.baseUrl
     val user = post.user
     val actionTint = if (tv.isDark) tv.text else tv.link
+    var postBounds by remember { mutableStateOf(Rect()) }
+    var capturing by remember { mutableStateOf(false) }
+    var screenshotMenu by remember { mutableStateOf(false) }
+    var screenshotBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var postNumberMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords -> postBounds = coords.boundsInWindow() }
             .background(tv.contentBg)
     ) {
         Row(
@@ -132,6 +169,77 @@ fun PostCard(
                 if (post.lastEditDate > 0) {
                     Text("· Đã sửa ${Fmt.fullDate(post.lastEditDate)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                 }
+                if (settings.postScreenshot && !capturing) {
+                    Box {
+                        PostIconAction(R.drawable.ic_camera, "Chụp bài viết", tv.dimmed) {
+                            if (!capturing) {
+                                scope.launch {
+                                    capturing = true
+                                    toast(context, "Đang chụp bài viết…")
+                                    try {
+                                        withFrameNanos { }
+                                        withFrameNanos { }
+                                        val window = context.findActivity()?.window
+                                            ?: throw IllegalStateException("Không chụp được bài viết.")
+                                        val visible = Rect(0, 0, window.decorView.width, window.decorView.height)
+                                        val source = Rect(postBounds)
+                                        if (!source.intersect(visible) || source.width() <= 0 || source.height() <= 0) {
+                                            throw IllegalStateException("Không xác định được vùng bài viết.")
+                                        }
+                                        val bitmap = captureWindowRect(window, source)
+                                        val bytes = try {
+                                            withContext(Dispatchers.IO) { PostScreenshot.encodePng(bitmap) }
+                                        } finally {
+                                            bitmap.recycle()
+                                        }
+                                        if (bytes == null) throw IllegalStateException("Không tạo được ảnh PNG.")
+                                        screenshotBytes = bytes
+                                        screenshotMenu = true
+                                    } catch (e: Exception) {
+                                        toast(context, e.message ?: "Không chụp được bài viết.")
+                                    } finally {
+                                        capturing = false
+                                    }
+                                }
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = screenshotMenu,
+                            onDismissRequest = { screenshotMenu = false },
+                            modifier = Modifier
+                                .background(tv.contentBg)
+                                .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+                        ) {
+                            val bytes = screenshotBytes
+                            PostMenuOption("Sao chép vào bộ nhớ tạm") {
+                                if (bytes != null) {
+                                    val ok = PostScreenshot.copyImage(context, bytes, PostScreenshot.fileName(post.postId))
+                                    toast(context, if (ok) "Đã sao chép ảnh." else "Không sao chép được ảnh.")
+                                    if (ok) screenshotMenu = false
+                                }
+                            }
+                            PostMenuOption("Chia sẻ") {
+                                if (bytes != null) {
+                                    val ok = PostScreenshot.shareImage(
+                                        context,
+                                        bytes,
+                                        PostScreenshot.fileName(post.postId),
+                                        threadTitle
+                                    )
+                                    if (!ok) toast(context, "Không chia sẻ được ảnh.")
+                                    if (ok) screenshotMenu = false
+                                }
+                            }
+                            PostMenuOption("Tải xuống") {
+                                if (bytes != null) {
+                                    val ok = PostScreenshot.downloadImage(context, bytes, PostScreenshot.fileName(post.postId))
+                                    toast(context, if (ok) "Đã lưu ảnh bài viết." else "Không lưu được ảnh.")
+                                    if (ok) screenshotMenu = false
+                                }
+                            }
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
@@ -145,12 +253,39 @@ fun PostCard(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                Text(
-                    text = "#${post.position + 1}",
-                    color = actionTint,
-                    fontSize = (13 * uiScale).sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Box {
+                    Text(
+                        text = "#${post.position + 1}",
+                        color = tv.link,
+                        fontSize = (13 * uiScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .clickable { postNumberMenu = !postNumberMenu }
+                            .padding(horizontal = 3.dp, vertical = 2.dp)
+                    )
+                    DropdownMenu(
+                        expanded = postNumberMenu,
+                        onDismissRequest = { postNumberMenu = false },
+                        modifier = Modifier
+                            .background(tv.contentBg)
+                            .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+                    ) {
+                        val tid = post.threadId.takeIf { it > 0L } ?: threadId
+                        PostMenuOption("Sao chép liên kết voz.vn") {
+                            val url = vozPostUrl(tid, threadTitle, post.postId)
+                            val ok = PostScreenshot.copyText(context, url)
+                            toast(context, if (ok) "Đã sao chép liên kết" else "Không sao chép được liên kết")
+                            if (ok) postNumberMenu = false
+                        }
+                        PostMenuOption("Sao chép liên kết web") {
+                            val url = webPostUrl(apiBase, tid, threadTitle, threadPage, post.postId)
+                            val ok = PostScreenshot.copyText(context, url)
+                            toast(context, if (ok) "Đã sao chép liên kết" else "Không sao chép được liên kết")
+                            if (ok) postNumberMenu = false
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(6.dp))
             BbCodeView(html = post.messageParsed, bbcode = post.message)
@@ -279,6 +414,48 @@ private fun StatLine(label: String, value: String, uiScale: Float) {
         Text(label, color = tv.dimmed, fontSize = (11 * uiScale).sp, modifier = Modifier.weight(1f), maxLines = 1)
         Text(value, color = tv.text, fontSize = (11 * uiScale).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
+private suspend fun captureWindowRect(window: Window, rect: Rect): Bitmap = suspendCancellableCoroutine { cont ->
+    val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+    try {
+        PixelCopy.request(
+            window,
+            rect,
+            bitmap,
+            { result ->
+                if (result == PixelCopy.SUCCESS) {
+                    if (cont.isActive) cont.resume(bitmap) else bitmap.recycle()
+                } else {
+                    bitmap.recycle()
+                    if (cont.isActive) cont.resumeWithException(IllegalStateException("Không chụp được bài viết ($result)."))
+                }
+            },
+            Handler(Looper.getMainLooper())
+        )
+    } catch (e: Exception) {
+        bitmap.recycle()
+        if (cont.isActive) cont.resumeWithException(e)
+    }
+}
+
+@Composable
+private fun PostMenuOption(text: String, onClick: () -> Unit) {
+    val tv = tvColors()
+    DropdownMenuItem(
+        text = { Text(text, color = tv.text, fontSize = (13 * LocalUiScale.current).sp, maxLines = 1) },
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+    )
 }
 
 @Composable
