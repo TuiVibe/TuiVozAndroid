@@ -27,18 +27,19 @@ All TuiVoz web client-side behavior is ported to Kotlin modules: settings, theme
 ```
 app/src/main/java/app/tuivoz/
   MainActivity.kt, TuiVozApp.kt       Compose host, deep link, Application graph, WorkManager
-  core/                               AppGraph, JSON helpers, models, formatters, Prefs, SecureSessionStore, Url normalization
+  core/                               AppGraph, Cookies, Formatters (Fmt), JSON helpers, models, Prefs, SecureSessionStore, Url normalization, WebProfileStore
   data/                               TuiVozApi (all /api/v1 endpoints), AppState, AuthRepository, CatalogRepository, Lookup
   settings/                           AppSettings defaults/normalization, SettingsStore, Theme palettes
   filters/                            Filter models/matching engine (web filters/match.js port), FilterStore
   bbcode/                             BBCode quote/plain/fallback HTML helpers
-  stickers/                           Sticker models/store, Imgur import, pik.vn uploader
-  ui/components/                      Common, Form controls, BbCodeView, RichEditor, EditorPickers, ThreadRow, PostCard
-  feature/                            Screens + navigation: BaseUrlSetup, Home, Forum, Thread (+ dialogs), Compose, Search, Alerts, DM, Lists, User, Settings shell/tabs, ForumLogin, StickerManager
+  stickers/                           Sticker models/store, ImageCodec (decode/compress), Imgur import, pik.vn uploader
+  ui/components/                      Common, Form controls, BbCodeView, Editor, EditorVisual, EditorPickers, MemberCardPopup, ThreadRow, PostCard, PostScreenshot
+  webview/                            BaseWebViewScreen, OAuthWebViewScreen, WebProfiles (per-account/guest isolation)
+  feature/                            Screens + navigation: BaseUrlSetup, Home, Forum, Thread (+ dialogs), Compose, Search, Alerts, DM, Lists, User, Settings shell/tabs, ForumLogin, StickerManagerPanel
   work/                               UnreadPollWorker (alerts/DM polling)
 ```
 
-See [docs.md](./docs.md) for full architecture, data flow, file tree, and build details.
+See [docs.md](./docs.md) for full architecture, data flow, file tree, and build details — including §8 *Coding conventions*: **reuse shared modules instead of re-implementing helpers; keep code short.**
 
 ## GitHub Actions
 

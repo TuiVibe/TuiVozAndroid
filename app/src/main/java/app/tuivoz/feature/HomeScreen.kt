@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +43,7 @@ import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 
 private data class HomeBlock(val title: String?, val nodes: List<Node>)
 
@@ -79,6 +78,8 @@ fun HomeScreen(
         error = null
         try {
             catalog = graph.catalogs.nodes(force = reload > 0)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được danh sách diễn đàn."
         } finally {

@@ -2,7 +2,6 @@
 package app.tuivoz.data
 
 import app.tuivoz.core.Prefs
-import app.tuivoz.core.SecureSessionStore
 import app.tuivoz.core.User
 import app.tuivoz.core.WebProfileStore
 import app.tuivoz.core.bool
@@ -29,7 +28,6 @@ data class SessionState(
 
 class AppState(
     private val api: TuiVozApi,
-    private val secure: SecureSessionStore,
     private val prefs: Prefs,
     private val webProfiles: WebProfileStore
 ) {
@@ -65,6 +63,7 @@ class AppState(
                 if (saved == 0L || accounts.none { it.userId == saved }) {
                     prefs.activeAccountId = accounts.first().userId
                 }
+                applyActiveAccount(prefs.activeAccountId)
             } else {
                 prefs.activeAccountId = 0L
                 prefs.forumCookie = ""
@@ -149,9 +148,13 @@ class AppState(
     }
 
     suspend fun logout(userId: Long? = null) {
-        try { api.logout(userId) } catch (_: Exception) { }
+        try {
+            api.logout(userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { }
         if (userId == null) {
-            secure.setToken(null)
+            api.token = null
             prefs.activeAccountId = 0L
             prefs.forumCookie = ""
             WebProfiles.clearAll()
@@ -163,7 +166,7 @@ class AppState(
                 prefs.forumCookie = ""
             }
             if (api.token.isNullOrBlank()) {
-                secure.setToken(null)
+                api.token = null
                 prefs.activeAccountId = 0L
                 prefs.forumCookie = ""
                 WebProfiles.clearAll()
@@ -202,6 +205,9 @@ class AuthRepository(
         val verifier = pkce.str("verifier")
         val challenge = pkce.str("challenge")
         val state = pkce.str("state")
+        if (verifier.isBlank() || challenge.isBlank() || state.isBlank()) {
+            throw IllegalStateException("Máy chủ không trả về PKCE hợp lệ.")
+        }
         prefs.putString(verifierKey, verifier)
         prefs.putString(stateKey, state)
         val auth = api.authorize(challenge, state, scope)

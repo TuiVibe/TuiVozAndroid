@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.tuivoz.TuiVozApp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -35,23 +36,28 @@ class UnreadPollWorker(appContext: Context, params: WorkerParameters) : Coroutin
                 .putInt("last_unread_conversations", current.unreadConversations)
                 .apply()
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             Result.retry()
         }
     }
 
     private fun notify(title: String, text: String) {
-        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "TuiVoz", NotificationManager.IMPORTANCE_DEFAULT))
+        try {
+            val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(NotificationChannel(CHANNEL, "TuiVoz", NotificationManager.IMPORTANCE_DEFAULT))
+            }
+            val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .build()
+            manager.notify((System.currentTimeMillis() % 100000).toInt(), notification)
+        } catch (_: SecurityException) {
         }
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setAutoCancel(true)
-            .build()
-        manager.notify((System.currentTimeMillis() % 100000).toInt(), notification)
     }
 
     companion object {

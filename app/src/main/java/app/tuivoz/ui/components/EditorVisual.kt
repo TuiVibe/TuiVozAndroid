@@ -3,7 +3,6 @@ package app.tuivoz.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.DashPathEffect
@@ -23,6 +22,7 @@ import android.text.TextWatcher
 import android.text.style.DynamicDrawableSpan
 import android.text.style.ImageSpan
 import android.util.Base64
+import android.util.LruCache
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -56,9 +56,9 @@ import app.tuivoz.core.Fmt
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.settings.typefaceFor
+import app.tuivoz.stickers.ImageCodec
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
@@ -74,7 +74,12 @@ private val visualImageClient: OkHttpClient by lazy {
         .build()
 }
 private val visualMainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
-private val visualBitmapCache = ConcurrentHashMap<String, Bitmap>()
+private val visualBitmapCache: LruCache<String, Bitmap> by lazy {
+    val maxBytes = (Runtime.getRuntime().maxMemory() / 16L).coerceIn(8L * 1024 * 1024, 32L * 1024 * 1024).toInt()
+    object : LruCache<String, Bitmap>(maxBytes) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+}
 
 class VisualEditorController {
     var editText: EditText? = null
@@ -242,8 +247,8 @@ internal class VisualImageDrawable(
     }
 
     private fun load() {
-        val key = if (url.startsWith("data:image/")) url else Fmt.imageSrc(apiBase, url, proxy)
-        val cached = visualBitmapCache[key]
+        val key = if (Fmt.isDataImage(url)) url else Fmt.imageSrc(apiBase, url, proxy)
+        val cached = visualBitmapCache.get(key)
         if (cached != null && !cached.isRecycled) {
             loaded = BitmapDrawable(context.resources, cached)
             updateBounds()
@@ -252,8 +257,7 @@ internal class VisualImageDrawable(
         Thread {
             val bitmap = decodeBitmap(key)
             if (bitmap != null) {
-                if (visualBitmapCache.size > 48) visualBitmapCache.clear()
-                visualBitmapCache[key] = bitmap
+                visualBitmapCache.put(key, bitmap)
                 visualMainHandler.post {
                     loaded = BitmapDrawable(context.resources, bitmap)
                     updateBounds()
@@ -265,9 +269,8 @@ internal class VisualImageDrawable(
 
     private fun decodeBitmap(key: String): Bitmap? {
         val bytes = try {
-            if (url.startsWith("data:image/")) {
-                val encoded = url.substringAfter(",", "")
-                Base64.decode(encoded, Base64.DEFAULT)
+            if (Fmt.isDataImage(url)) {
+                Base64.decode(Fmt.dataImageBase64(url), Base64.DEFAULT)
             } else {
                 val request = Request.Builder().url(key).header("Accept", "image/*").build()
                 visualImageClient.newCall(request).execute().use { response ->
@@ -279,17 +282,7 @@ internal class VisualImageDrawable(
             return null
         } ?: return null
         if (bytes.isEmpty()) return null
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_PREVIEW_DIM) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        } catch (_: Exception) {
-            null
-        }
+        return ImageCodec.decodeScaled(bytes, MAX_PREVIEW_DIM)
     }
 
     override fun draw(canvas: Canvas) {

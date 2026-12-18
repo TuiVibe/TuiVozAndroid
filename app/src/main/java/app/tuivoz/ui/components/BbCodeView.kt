@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -162,10 +161,9 @@ private class HtmlImageGetter(
             (drawable as? RemoteDrawable)?.fit(maxWidth, density)
             return drawable
         }
-        if (raw.startsWith("data:image/")) {
+        if (Fmt.isDataImage(raw)) {
             return try {
-                val data = raw.substringAfter(",")
-                val bytes = Base64.decode(data, Base64.DEFAULT)
+                val bytes = Base64.decode(Fmt.dataImageBase64(raw), Base64.DEFAULT)
                 val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
                 val holder = RemoteDrawable(48, 48)
                 holder.setLoaded(BitmapDrawable(context.resources, bmp))
@@ -174,7 +172,11 @@ private class HtmlImageGetter(
                 holder
             } catch (_: Exception) { null }
         }
-        val resolved = resolveImageUrl(raw, apiBase)
+        val resolved = Fmt.postImageUrl(
+            apiBase,
+            raw,
+            TuiVozApp.graph.settings.settings.value.proxyImages
+        )
         val placeholder = RemoteDrawable(48, 48)
         placeholder.fit(maxWidth, density)
         cache[raw] = placeholder
@@ -196,15 +198,6 @@ private class HtmlImageGetter(
             }
         }
         return placeholder
-    }
-
-    private fun resolveImageUrl(raw: String, apiBase: String): String {
-        val base = apiBase.trimEnd('/')
-        val attach = Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE).find(raw)
-        if (attach != null && !raw.contains("data.voz.vn")) {
-            return "$base/api/attachment-download?id=${attach.groupValues[1]}&name=x"
-        }
-        return Fmt.imageSrc(base, raw, TuiVozApp.graph.settings.settings.value.proxyImages)
     }
 }
 
@@ -265,8 +258,7 @@ private data class BbImageSize(val width: Int?, val height: Int?)
 
 private fun normalizeImgKey(src: String): String {
     val raw = src.trim()
-    val attach = Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE).find(raw)
-    if (attach != null) return "attach:${attach.groupValues[1]}"
+    Fmt.attachmentIdFromUrl(raw)?.let { return "attach:$it" }
     return raw
         .replace(Regex("^https?://voz\\.vn", RegexOption.IGNORE_CASE), "")
         .replace(Regex("[?#].*$"), "")
@@ -803,15 +795,6 @@ private fun styleLinks(parsed: Spanned, linkColor: Int): Spanned {
     return builder
 }
 
-private fun resolvePostImageUrl(raw: String, apiBase: String): String {
-    val base = apiBase.trimEnd('/')
-    val attach = Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE).find(raw)
-    if (attach != null && !raw.contains("data.voz.vn")) {
-        return "$base/api/attachment-download?id=${attach.groupValues[1]}&name=x"
-    }
-    return raw
-}
-
 @Composable
 private fun PostImageBlock(
     rawUrl: String,
@@ -829,18 +812,15 @@ private fun PostImageBlock(
         val available = (config.screenWidthDp - 20).coerceAtLeast(120).dp
         if (settings.imageOptimize) minOf(available, 500.dp) else available
     }
-    val resolved = remember(rawUrl, apiBase) { resolvePostImageUrl(rawUrl, apiBase) }
-    val finalSrc = remember(resolved, settings.proxyImages, apiBase) {
-        Fmt.imageSrc(apiBase, resolved, settings.proxyImages)
+    val finalSrc = remember(rawUrl, settings.proxyImages, apiBase) {
+        Fmt.postImageUrl(apiBase, rawUrl, settings.proxyImages)
     }
-    val isData = finalSrc.startsWith("data:image/")
+    val isData = Fmt.isDataImage(finalSrc)
     val model by produceState<Any?>(initialValue = if (isData) null else finalSrc, finalSrc) {
         value = if (isData) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val comma = finalSrc.indexOf(',')
-                    val encoded = if (comma >= 0) finalSrc.substring(comma + 1) else ""
-                    ByteBuffer.wrap(Base64.decode(encoded, Base64.DEFAULT))
+                    ByteBuffer.wrap(Base64.decode(Fmt.dataImageBase64(finalSrc), Base64.DEFAULT))
                 }.getOrNull()
             }
         } else {

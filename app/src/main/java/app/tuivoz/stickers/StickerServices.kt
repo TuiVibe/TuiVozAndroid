@@ -4,15 +4,13 @@ package app.tuivoz.stickers
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
 import android.net.Uri
 import android.util.Base64
-import android.webkit.MimeTypeMap
 import app.tuivoz.data.TuiVozApi
 import app.tuivoz.core.arr
 import app.tuivoz.core.bool
 import app.tuivoz.core.str
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -20,7 +18,6 @@ import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 object ImgurImport {
     suspend fun fetchAlbumImages(api: TuiVozApi, albumId: String): List<String> {
@@ -37,27 +34,11 @@ object ImgurImport {
     }
 
     private fun stickerDataUrl(bytes: ByteArray): String? {
+        val bitmap = ImageCodec.decodeScaled(bytes, 400) ?: return null
         return try {
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-            val maxDim = max(bmp.width, bmp.height)
-            val targetW: Int
-            val targetH: Int
-            if (maxDim > 400) {
-                val ratio = 400f / maxDim
-                targetW = max(1, (bmp.width * ratio).roundToInt())
-                targetH = max(1, (bmp.height * ratio).roundToInt())
-            } else {
-                targetW = bmp.width
-                targetH = bmp.height
-            }
-            val scaled = if (targetW == bmp.width && targetH == bmp.height) bmp else Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.WEBP, 80, out)
-            if (scaled !== bmp) scaled.recycle()
-            val data = "data:image/webp;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            data.takeIf { it.length <= StickerRules.MAX_BASE64 }
-        } catch (_: Exception) {
-            null
+            ImageCodec.webpDataUrl(bitmap, 80, StickerRules.MAX_BASE64)
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -74,6 +55,8 @@ object ImgurImport {
                             val dl = api.imageDownload(imageUrl)
                             val data = stickerDataUrl(dl.bytes)
                             StickerImage(imageUrl, data)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             StickerImage(imageUrl)
                         }
@@ -104,26 +87,18 @@ object StickerLocal {
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IllegalStateException("Không đọc được tệp")
         if (mime == "image/gif") {
-            return "data:image/gif;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val data = "data:image/gif;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            if (data.length > StickerRules.MAX_BASE64) throw IllegalStateException("Ảnh GIF quá lớn.")
+            return data
         }
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bitmap = ImageCodec.decodeScaled(bytes, maxSize)
             ?: throw IllegalStateException("Không đọc được hình ảnh")
-        val maxDim = max(bmp.width, bmp.height)
-        val scaled = if (maxDim > maxSize) {
-            val ratio = maxSize.toFloat() / maxDim
-            Bitmap.createScaledBitmap(
-                bmp,
-                max(1, (bmp.width * ratio).roundToInt()),
-                max(1, (bmp.height * ratio).roundToInt()),
-                true
-            )
-        } else {
-            bmp
+        return try {
+            ImageCodec.webpDataUrl(bitmap, quality, StickerRules.MAX_BASE64)
+                ?: throw IllegalStateException("Ảnh quá lớn.")
+        } finally {
+            bitmap.recycle()
         }
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.WEBP, quality, out)
-        if (scaled !== bmp) scaled.recycle()
-        return "data:image/webp;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 }
 
@@ -146,28 +121,26 @@ object PikUploader {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Ảnh không hợp lệ.")
         if (max(bounds.outWidth, bounds.outHeight) > ORIGINAL_MAX) throw IllegalStateException("Ảnh vượt quá 16384px.")
-        val sample = if (max(bounds.outWidth, bounds.outHeight) > MAX_SIZE * 2) 2 else 1
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        val bitmap = ImageCodec.decodeScaled(bytes, MAX_SIZE)
             ?: throw IllegalStateException("Không đọc được ảnh.")
-        val scale = minOf(1f, MAX_SIZE.toFloat() / max(decoded.width, decoded.height))
-        val targetW = max(1, (decoded.width * scale).roundToInt())
-        val targetH = max(1, (decoded.height * scale).roundToInt())
-        val bitmap = if (decoded.width == targetW && decoded.height == targetH) decoded else Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
         val mime = resolver.getType(uri).orEmpty()
         val out = ByteArrayOutputStream()
-        val format: String
-        if (mime == "image/png" || mime == "image/webp" || mime == "image/gif") {
-            format = "webp"
-            bitmap.compress(Bitmap.CompressFormat.WEBP, 85, out)
-        } else {
-            format = "jpeg"
-            val flattened = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(flattened)
-            canvas.drawColor(Color.WHITE)
-            canvas.drawBitmap(bitmap, 0f, 0f, null)
-            flattened.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        val format = if (mime == "image/png" || mime == "image/webp" || mime == "image/gif") "webp" else "jpeg"
+        try {
+            if (format == "webp") {
+                bitmap.compress(Bitmap.CompressFormat.WEBP, 85, out)
+            } else {
+                val flattened = ImageCodec.flattenOnWhite(bitmap)
+                try {
+                    flattened.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                } finally {
+                    flattened.recycle()
+                }
+            }
+        } finally {
+            bitmap.recycle()
         }
-        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime).orEmpty().ifBlank { format }
+        val ext = if (format == "jpeg") "jpg" else format
         return Triple(out.toByteArray(), format, "image.$ext")
     }
 

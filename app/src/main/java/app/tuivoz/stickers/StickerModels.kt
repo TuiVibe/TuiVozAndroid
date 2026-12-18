@@ -1,6 +1,7 @@
 /** Sticker models and normalization (ports web lib/stickers.js). */
 package app.tuivoz.stickers
 
+import app.tuivoz.core.Fmt
 import app.tuivoz.core.jsonOf
 import app.tuivoz.core.objList
 import app.tuivoz.core.str
@@ -55,7 +56,7 @@ object StickerRules {
     fun normalizeImage(raw: JSONObject?): StickerImage? {
         if (raw == null) return null
         val url = normalizeUrl(raw.str("url")) ?: return null
-        val base64 = raw.str("base64").takeIf { it.startsWith("data:image/") && it.length <= MAX_BASE64 }
+        val base64 = raw.str("base64").takeIf { Fmt.isDataImage(it) && it.length <= MAX_BASE64 }
         val deleteUrl = raw.str("deleteUrl").takeIf { it.startsWith("https://") }
         return StickerImage(url, base64, deleteUrl)
     }
@@ -100,6 +101,44 @@ object StickerRules {
 
     fun toJson(image: StickerImage): JSONObject =
         jsonOf("url" to image.url, "base64" to image.base64, "deleteUrl" to image.deleteUrl)
+
+    fun parseAlbums(array: JSONArray?, max: Int = MAX_ALBUMS): List<StickerAlbum> {
+        if (array == null) return emptyList()
+        val out = ArrayList<StickerAlbum>()
+        for (i in 0 until array.length()) {
+            normalizeAlbum(array.optJSONObject(i))?.let { out.add(it) }
+            if (out.size >= max) break
+        }
+        return out
+    }
+
+    fun parseImages(array: JSONArray?, max: Int = MAX_RECENT): List<StickerImage> {
+        if (array == null) return emptyList()
+        val out = ArrayList<StickerImage>()
+        for (i in 0 until array.length()) {
+            val item = array.opt(i)
+            val obj = when (item) {
+                is JSONObject -> item
+                is String -> JSONObject().put("url", item)
+                else -> null
+            }
+            normalizeImage(obj)?.let { out.add(it) }
+            if (out.size >= max) break
+        }
+        return out
+    }
+
+    fun albumsToJsonArray(albums: List<StickerAlbum>): JSONArray {
+        val array = JSONArray()
+        albums.forEach { array.put(toJson(it)) }
+        return array
+    }
+
+    fun imagesToJsonArray(images: List<StickerImage>): JSONArray {
+        val array = JSONArray()
+        images.forEach { array.put(toJson(it)) }
+        return array
+    }
 
     fun extractAlbumId(value: String?): String? {
         val match = Regex("imgur\\.com/a/(.+?)(?:[/?#]|$)", RegexOption.IGNORE_CASE).find(value.orEmpty()) ?: return null

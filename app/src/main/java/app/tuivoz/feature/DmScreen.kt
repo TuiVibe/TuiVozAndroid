@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,13 +58,13 @@ import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.RichEditor
-import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvImage
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -92,6 +93,8 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
             val res = graph.api.conversations(page)
             conversations = res.objList("conversations").mapNotNull { Conversation.from(it) }
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được hộp thư."
         } finally {
@@ -225,6 +228,7 @@ fun ConversationScreen(
     val context = LocalContext.current
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
+    val settings by graph.settings.settings.collectAsState()
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var messages by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
@@ -253,6 +257,8 @@ fun ConversationScreen(
                     graph.appState.refreshUnread()
                 } catch (_: Exception) { }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được hội thoại."
         } finally {
@@ -272,7 +278,7 @@ fun ConversationScreen(
             item {
                 Block(
                     title = c.title.ifBlank { "(Không tiêu đề)" },
-                    extra = "${Fmt.num(c.replyCount)} trả lời",
+                    extra = "${Fmt.num(c.replyCount, settings.fullNumbers != "off")} trả lời",
                     headerAction = { TvHeaderButton("Rời hội thoại", onClick = { showLeave = true }, danger = true) }
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {

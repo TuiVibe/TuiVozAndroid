@@ -60,6 +60,14 @@ suspend fun readTextFile(context: Context, uri: Uri): String = withContext(Dispa
         ?: throw IllegalStateException("Không đọc được tệp.")
 }
 
+private suspend fun readPickedTextFile(context: Context, uri: Uri): PickedTextFile = withContext(Dispatchers.IO) {
+    PickedTextFile(
+        uri = uri,
+        name = displayFileName(context, uri),
+        text = readTextFile(context, uri)
+    )
+}
+
 suspend fun writeTextFile(context: Context, uri: Uri, text: String) {
     withContext(Dispatchers.IO) {
         val out = context.contentResolver.openOutputStream(uri)
@@ -144,11 +152,7 @@ fun rememberPickTextFile(
         }
         scope.launch {
             try {
-                val file = PickedTextFile(
-                    uri = uri,
-                    name = displayFileName(context, uri),
-                    text = readTextFile(context, uri)
-                )
+                val file = readPickedTextFile(context, uri)
                 resultState.value(PickTextFilesResult.Success(listOf(file)))
             } catch (e: CancellationException) {
                 throw e
@@ -193,12 +197,12 @@ fun rememberPickTextFiles(
             val files = ArrayList<PickedTextFile>()
             val errors = ArrayList<String>()
             for (uri in uris) {
-                val name = displayFileName(context, uri)
                 try {
-                    files.add(PickedTextFile(uri, name, readTextFile(context, uri)))
+                    files.add(readPickedTextFile(context, uri))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    val name = displayFileName(context, uri)
                     errors.add("$name: ${e.message ?: "Không đọc được tệp."}")
                 }
             }

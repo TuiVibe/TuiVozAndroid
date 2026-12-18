@@ -60,6 +60,7 @@ import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -100,6 +101,8 @@ fun UserProfileScreen(
             val res = graph.api.user(userId)
             val obj = res.obj("user") ?: res
             user = User.from(obj)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được hồ sơ."
         } finally {
@@ -113,6 +116,8 @@ fun UserProfileScreen(
             val res = graph.api.profilePosts(userId, page)
             posts = res.objList("profile_posts").mapNotNull { ProfilePost.from(it) }
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             posts = emptyList()
             wallError = e.message ?: "Không tải được tường nhà."
@@ -147,7 +152,7 @@ fun UserProfileScreen(
                                     Text("Từ $location", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                                 }
                                 if (u.registerDate > 0) {
-                                    Text("Tham gia ${Fmt.joinDate(u.registerDate)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
+                                    Text("Tham gia ${Fmt.shortDate(u.registerDate)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                                 }
                             }
                         }
@@ -362,6 +367,8 @@ fun ProfilePostDetailScreen(
             val list = res.objList("comments").mapNotNull { ProfilePostComment.from(it) }
             comments = list.ifEmpty { p?.latestComments ?: emptyList() }
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được bài tường."
         } finally {

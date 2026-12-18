@@ -41,9 +41,30 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
 
     var onSessionExpired: (() -> Unit)? = null
 
+    @Volatile
+    private var cachedToken: String? = null
+    @Volatile
+    private var tokenLoaded = false
+
     var token: String?
-        get() = secure.getToken()
-        set(value) = secure.setToken(value)
+        get() {
+            if (!tokenLoaded) {
+                synchronized(this) {
+                    if (!tokenLoaded) {
+                        cachedToken = secure.getToken()
+                        tokenLoaded = true
+                    }
+                }
+            }
+            return cachedToken
+        }
+        set(value) {
+            synchronized(this) {
+                cachedToken = value
+                tokenLoaded = true
+            }
+            secure.setToken(value)
+        }
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -65,7 +86,8 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
         builder.header("Accept", "application/json")
         builder.header("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
         builder.header("User-Agent", BROWSER_UA)
-        if (auth) token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
+        val requestToken = token?.takeIf { it.isNotBlank() }
+        if (auth && requestToken != null) builder.header("Authorization", "Bearer $requestToken")
         if (forum) {
             val cookie = prefs.forumCookie.trim()
             if (cookie.isNotEmpty()) builder.header("Cookie", cookie)
@@ -111,7 +133,7 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
                     ?: payload.str("error").takeIf { it.isNotBlank() }
                     ?: "HTTP ${res.code}"
                 val status = err?.int("status")?.takeIf { it > 0 } ?: res.code
-                if (auth && !token.isNullOrBlank() && (status == 401 || code == "account_expired")) {
+                if (auth && !requestToken.isNullOrBlank() && (status == 401 || code == "account_expired")) {
                     onSessionExpired?.invoke()
                 }
                 throw ApiException(code, message, status, err?.obj("details"))
@@ -415,6 +437,8 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
             .build()
         val response = try {
             client.newCall(req).execute()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
         }

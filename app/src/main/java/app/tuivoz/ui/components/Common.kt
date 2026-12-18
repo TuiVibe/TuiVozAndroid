@@ -1,7 +1,9 @@
 /** Shared TuiVoz-styled Compose components. */
 package app.tuivoz.ui.components
 
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -32,7 +34,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +76,47 @@ import kotlinx.coroutines.withContext
 
 fun toast(context: android.content.Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+}
+
+fun openUrl(context: android.content.Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+        toast(context, "Không mở được liên kết.")
+    }
+}
+
+fun parseHexColor(hex: String, fallback: Color): Color = try {
+    Color(android.graphics.Color.parseColor(hex))
+} catch (_: Exception) {
+    fallback
+}
+
+@Composable
+fun ReorderButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 28.dp,
+    fontSize: Int = 14
+) {
+    val tv = tvColors()
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(tv.surface, RoundedCornerShape(3.dp))
+            .border(1.dp, tv.border, RoundedCornerShape(3.dp))
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) tv.text else tv.text.copy(alpha = 0.4f),
+            fontSize = fontSize.sp,
+            lineHeight = fontSize.sp
+        )
+    }
 }
 
 @Composable
@@ -280,14 +322,12 @@ fun TvImage(
         Fmt.imageSrc(apiBase, url, settings.proxyImages)
     }
     if (resolved.isBlank()) return
-    val isData = resolved.startsWith("data:image/")
+    val isData = Fmt.isDataImage(resolved)
     val model by produceState<Any?>(initialValue = if (isData) null else resolved, resolved) {
         value = if (isData) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val comma = resolved.indexOf(',')
-                    val encoded = if (comma >= 0) resolved.substring(comma + 1) else ""
-                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    val bytes = Base64.decode(Fmt.dataImageBase64(resolved), Base64.DEFAULT)
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 }.getOrNull()
             }
@@ -319,7 +359,6 @@ fun PaginationBar(
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val mobile = screenWidthDp <= 620
     val hideFar = screenWidthDp <= 400
-    if (pagination.lastPage <= 1 && pagination.total == 0) return
     if (pagination.lastPage <= 1) return
     val current = pagination.currentPage
     val last = pagination.lastPage
@@ -493,40 +532,6 @@ private fun PageJumpButton(lastPage: Int, mobile: Boolean, onGo: (Int) -> Unit) 
 }
 
 @Composable
-fun TvBadge(text: String, color: Color, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(2.dp),
-        color = color.copy(alpha = 0.15f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
-    ) {
-        Text(text, color = color, fontSize = uiSp(11), modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp), maxLines = 1)
-    }
-}
-
-@Composable
-fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, maxLines: Int = 2) {
-    Text(
-        text = text,
-        color = tvColors().link,
-        fontSize = uiSp(14),
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.clickable { onClick() }
-    )
-}
-
-@Composable
-fun SectionHint(text: String) {
-    Text(text = text, color = tvColors().dimmed, fontSize = uiSp(12), modifier = Modifier.padding(vertical = 4.dp))
-}
-
-@Composable
 fun DividerLine(modifier: Modifier = Modifier, color: Color? = null) {
     Box(modifier.fillMaxWidth().height(1.dp).background(color ?: tvColors().borderFaint))
-}
-
-@Composable
-fun TvSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(modifier = modifier, color = tvColors().contentBg, content = content)
 }

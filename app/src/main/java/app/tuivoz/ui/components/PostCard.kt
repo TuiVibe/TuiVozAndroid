@@ -4,10 +4,8 @@ package app.tuivoz.ui.components
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -15,11 +13,9 @@ import android.view.Window
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -58,13 +53,11 @@ import androidx.compose.ui.unit.sp
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
-import app.tuivoz.core.Attachment
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Post
 import app.tuivoz.core.Reaction
 import app.tuivoz.core.vozPostUrl
 import app.tuivoz.core.webPostUrl
-import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalUiScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -157,7 +150,7 @@ fun PostCard(
                 Column(Modifier.width((104 * uiScale).dp)) {
                     StatLine("Bài viết", Fmt.num(user.messageCount, full), uiScale)
                     StatLine("Điểm", Fmt.num(user.reactionScore, full), uiScale)
-                    if (user.registerDate > 0) StatLine("Tham gia", Fmt.joinDate(user.registerDate), uiScale)
+                    if (user.registerDate > 0) StatLine("Tham gia", Fmt.joinDate(user.registerDate, full), uiScale)
                 }
             }
         }
@@ -165,13 +158,13 @@ fun PostCard(
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = Fmt.fullDate(post.postDate),
+                    text = Fmt.postDate(post.postDate, full),
                     color = tv.dimmed,
                     fontSize = (12 * uiScale).sp,
                     modifier = Modifier.weight(1f)
                 )
                 if (post.lastEditDate > 0) {
-                    Text("· Đã sửa ${Fmt.fullDate(post.lastEditDate)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
+                    Text("· Đã sửa ${Fmt.timeAgo(post.lastEditDate, full)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                 }
                 if (settings.postScreenshot && !capturing) {
                     Box {
@@ -537,43 +530,6 @@ private fun PostIconAction(iconRes: Int, description: String, tint: Color, onCli
             contentDescription = description,
             tint = tint,
             modifier = Modifier.size(15.dp)
-        )
-    }
-}
-@Composable
-private fun ActionText(text: String, onClick: () -> Unit, danger: Boolean = false) {
-    Text(
-        text = text,
-        color = if (danger) tvColors().dangerText else tvColors().dimmed,
-        fontSize = (12 * LocalUiScale.current).sp,
-        modifier = Modifier.clickable { onClick() }.padding(vertical = 2.dp)
-    )
-}
-
-fun openUrl(context: android.content.Context, url: String) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: Exception) {
-        toast(context, "Không mở được liên kết.")
-    }
-}
-
-@Composable
-fun AttachmentThumb(attachment: Attachment, modifier: Modifier = Modifier) {
-    val tv = tvColors()
-    val context = LocalContext.current
-    val apiBase = TuiVozApp.graph.api.baseUrl
-    val url = Fmt.attachmentViewUrl(apiBase, attachment, inline = true)
-    Box(
-        modifier = modifier
-            .background(tv.surfaceRaised, RoundedCornerShape(3.dp))
-            .clickable { openUrl(context, url) }
-    ) {
-        TvImage(
-            url = attachment.thumbnailUrl.takeIf { it.isNotBlank() }?.let { Fmt.avatarUrl(it) } ?: url,
-            contentDescription = attachment.filename,
-            modifier = Modifier.fillMaxWidth().height(120.dp),
-            contentScale = ContentScale.Fit
         )
     }
 }

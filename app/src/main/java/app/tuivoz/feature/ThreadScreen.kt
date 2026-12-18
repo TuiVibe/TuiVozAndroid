@@ -67,6 +67,7 @@ import app.tuivoz.ui.components.RichEditor
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -147,11 +148,14 @@ fun ThreadScreen(
     fun loadMore(force: Boolean = false) {
         if (loading || loadingMore || page >= pagination.lastPage) return
         if (!force && loadMoreError != null) return
-        val next = page + 1
+        val requestPage = page
+        val generation = reload
+        val next = requestPage + 1
         loadingMore = true
         scope.launch {
             try {
                 val res = graph.api.threadPosts(threadId, next)
+                if (page != requestPage || reload != generation) return@launch
                 val list = Post.list(res)
                 val existing = posts.mapTo(HashSet<Long>()) { it.postId }
                 posts = posts + list.filterNot { it.postId in existing }
@@ -168,10 +172,14 @@ fun ThreadScreen(
                         try { graph.api.markThreadRead(threadId, cutoff) } catch (_: Exception) { }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                loadMoreError = e.message ?: "Không tải được trang ${next}."
+                if (page == requestPage && reload == generation) {
+                    loadMoreError = e.message ?: "Không tải được trang ${next}."
+                }
             } finally {
-                loadingMore = false
+                if (reload == generation) loadingMore = false
             }
         }
     }
@@ -212,6 +220,22 @@ fun ThreadScreen(
                     warnings = w.objList("warnings")
                 } catch (_: Exception) { }
             }
+            if (focusPostId != null && pageRequest == 1 && list.none { it.postId == focusPostId } && pg.lastPage > 1) {
+                try {
+                    val postRes = graph.api.post(focusPostId)
+                    val postObj = postRes.obj("post") ?: postRes
+                    val position = postObj.int("position")
+                    val perPage = pg.perPage.takeIf { it > 0 } ?: 20
+                    val targetPage = (position / perPage) + 1
+                    if (targetPage in 2..pg.lastPage) {
+                        page = targetPage
+                        pageRequest = targetPage
+                        reload++
+                    }
+                } catch (_: Exception) { }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được chủ đề."
         } finally {
@@ -240,6 +264,15 @@ fun ThreadScreen(
         if (index >= 0) {
             try { listState.animateScrollToItem(index + 1) } catch (_: Exception) { }
         }
+    }
+
+    fun appendQuote(post: Post) {
+        if (!session.loggedIn) {
+            toast(context, "Đăng nhập để trả lời.")
+            return
+        }
+        val block = BbCode.quoteBlock(post)
+        replyText = if (replyText.isBlank()) "$block\n" else "${replyText.trimEnd()}\n$block\n"
     }
 
     fun sendReply() {
@@ -374,7 +407,7 @@ fun ThreadScreen(
                         )
                         if (!isPhone) {
                             Text(
-                                text = "${Fmt.num(t.replyCount, settings.fullNumbers == "all")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers == "all")} xem",
+                                text = "${Fmt.num(t.replyCount, settings.fullNumbers != "off")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers != "off")} xem",
                                 color = headerFg.copy(alpha = 0.9f),
                                 fontSize = (13 * uiScale).sp,
                                 maxLines = 1
@@ -451,13 +484,8 @@ fun ThreadScreen(
                             threadPage = postPages[post.postId] ?: page,
                             onUserClick = onOpenUser,
                             onOpenConversation = onOpenConversation,
-                            onQuote = {
-                                val block = BbCode.quoteBlock(post)
-                                replyText = if (replyText.isBlank()) "$block\n" else "${replyText.trimEnd()}\n$block\n"
-                            },
-                            onReply = {
-                                if (replyText.isBlank()) replyText = "[QUOTE=\"${post.username}, post: ${post.postId}, member: ${post.userId}\"]\n[/QUOTE]\n"
-                            },
+                            onQuote = { appendQuote(post) },
+                            onReply = { appendQuote(post) },
                             onEdit = if (post.canEdit) ({ editingPost = post; editText = post.message; editAttachmentKey = null }) else null,
                             onDelete = if (post.canSoftDelete) ({
                                 scope.launch {
@@ -518,7 +546,8 @@ fun ThreadScreen(
             }
 
             item(key = "reply") {
-                if (t.canReply) {
+                val hideReply = settings.anonMode == "hide" && settings.anonHideReply
+                if (t.canReply && !hideReply) {
                     if (session.loggedIn) {
                         Column(
                             modifier = Modifier

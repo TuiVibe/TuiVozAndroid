@@ -191,6 +191,16 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     }
 
     val current = stack.last()
+    LaunchedEffect(current, settings.vozSupport, session.loggedIn) {
+        if (settings.vozSupport && session.loggedIn && graph.prefs.forumCookie.isNotBlank()) {
+            try {
+                graph.api.supportBeacon("d")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
     BackHandler(enabled = stack.size > 1) { pop() }
 
     Column(Modifier.fillMaxSize().background(tv.pageBg)) {
@@ -293,6 +303,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                                             graph.appState.switchAccount(acc.userId)
                                             stack = listOf(Screen.Home)
                                             toast(context, "Đã chuyển sang ${acc.username}")
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
                                         } catch (e: Exception) {
                                             toast(context, e.message ?: "Chuyển thất bại.")
                                         }
@@ -407,7 +419,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     isSearchForum = false,
                     onOpenThread = { openThread(it, null) },
                     onOpenUser = openUser,
-                    onCreateThread = { id, title -> push(Screen.ComposeThread(id, title)) },
+                    onOpenConversation = openConversation,
                     onOpenForum = openForum,
                     onOpenSearchForum = openSearchForum
                 )
@@ -416,13 +428,14 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     isSearchForum = true,
                     onOpenThread = { openThread(it, null) },
                     onOpenUser = openUser,
-                    onCreateThread = { id, title -> push(Screen.ComposeThread(id, title)) },
+                    onOpenConversation = openConversation,
                     onOpenForum = openForum,
                     onOpenSearchForum = openSearchForum
                 )
                 is Screen.NewThreads -> NewThreadsScreen(
                     onOpenThread = { openThread(it, null) },
-                    onOpenUser = openUser
+                    onOpenUser = openUser,
+                    onOpenConversation = openConversation
                 )
                 is Screen.ThreadDetail -> ThreadScreen(
                     threadId = screen.threadId,
@@ -468,7 +481,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 )
                 is Screen.Watched -> WatchedScreen(
                     onOpenThread = { openThread(it, null) },
-                    onOpenUser = openUser
+                    onOpenUser = openUser,
+                    onOpenConversation = openConversation
                 )
                 is Screen.UserProfile -> UserProfileScreen(
                     userId = screen.userId,
@@ -489,7 +503,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     }
                 )
                 is Screen.ForumLogin -> ForumLoginScreen(onBack = pop)
-                is Screen.StickerManager -> StickerManagerScreen()
             }
             }
         }
@@ -514,7 +527,6 @@ private fun breadcrumbsFor(screen: Screen): List<String> = when (screen) {
     is Screen.ProfilePostDetail -> listOf("Diễn đàn", "Bài viết")
     is Screen.Settings -> listOf("Diễn đàn", "Cài đặt")
     is Screen.ForumLogin -> listOf("Diễn đàn", "Đăng nhập forum")
-    is Screen.StickerManager -> listOf("Diễn đàn", "Sticker")
 }
 
 @Composable

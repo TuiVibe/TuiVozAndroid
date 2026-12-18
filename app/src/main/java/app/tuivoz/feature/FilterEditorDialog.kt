@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.filters.FilterCondition
@@ -44,6 +43,7 @@ import app.tuivoz.settings.SettingsDefaults
 import app.tuivoz.ui.components.ChoiceChip
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvDropdown
+import app.tuivoz.ui.components.parseHexColor
 import app.tuivoz.ui.components.tvColors
 import app.tuivoz.ui.components.tvFieldColors
 
@@ -179,7 +179,7 @@ fun FilterEditorDialog(
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
-                                    .background(parseColor(preset, tv.navActive), CircleShape)
+                                    .background(parseHexColor(preset, tv.navActive), CircleShape)
                                     .clickable { color = preset }
                             )
                         }
@@ -326,10 +326,4 @@ fun FilterEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Huỷ") } }
     )
-}
-
-private fun parseColor(hex: String, fallback: Color): Color = try {
-    Color(android.graphics.Color.parseColor(hex))
-} catch (_: Exception) {
-    fallback
 }

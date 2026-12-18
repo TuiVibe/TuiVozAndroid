@@ -42,9 +42,9 @@ import app.tuivoz.ui.components.EmptyBox
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
-import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -72,6 +72,8 @@ fun AlertsScreen(
             val res = graph.api.alerts(page)
             alerts = res.objList("alerts").map { Alert.from(it) }
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được thông báo."
         } finally {

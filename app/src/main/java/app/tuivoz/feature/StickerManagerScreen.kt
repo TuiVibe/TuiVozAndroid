@@ -50,7 +50,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.R
-import app.tuivoz.TuiVozApp
 import app.tuivoz.core.AppGraph
 import app.tuivoz.files.PickTextFilesResult
 import app.tuivoz.files.PickedTextFile
@@ -63,6 +62,7 @@ import app.tuivoz.stickers.StickerAlbum
 import app.tuivoz.stickers.StickerImage
 import app.tuivoz.stickers.StickerLocal
 import app.tuivoz.stickers.StickerRules
+import app.tuivoz.ui.components.ReorderButton
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvImage
 import app.tuivoz.ui.components.TvTextField
@@ -76,21 +76,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
-
-@Composable
-fun StickerManagerScreen() {
-    val tv = tvColors()
-    val graph = TuiVozApp.graph
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tv.pageBg)
-            .verticalScroll(rememberScrollState())
-            .padding(12.dp)
-    ) {
-        StickerManagerPanel(graph)
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -904,8 +889,8 @@ private fun StickerAlbumRow(
             modifier = Modifier.width(16.dp)
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            ReorderBox("↑", enabled = index > 0) { onMove(-1) }
-            ReorderBox("↓", enabled = index < lastIndex) { onMove(1) }
+            ReorderButton("↑", enabled = index > 0, onClick = { onMove(-1) }, size = 26.dp, fontSize = 13)
+            ReorderButton("↓", enabled = index < lastIndex, onClick = { onMove(1) }, size = 26.dp, fontSize = 13)
         }
         Box(
             modifier = Modifier
@@ -954,26 +939,6 @@ private fun StickerAlbumRow(
         AlbumIconButton(R.drawable.ic_download, "Xuất album", tv.link, onExport)
         AlbumIconButton(R.drawable.ic_ed_img, "Xem/sửa hình ảnh", tv.link, onEdit)
         AlbumIconButton(R.drawable.ic_delete, "Xoá album", tv.dangerText, onDelete)
-    }
-}
-
-@Composable
-private fun ReorderBox(symbol: String, enabled: Boolean, onClick: () -> Unit) {
-    val tv = tvColors()
-    Box(
-        modifier = Modifier
-            .size(26.dp)
-            .background(tv.surface, RoundedCornerShape(3.dp))
-            .border(1.dp, tv.border, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            symbol,
-            color = if (enabled) tv.text else tv.text.copy(alpha = 0.4f),
-            fontSize = 13.sp,
-            lineHeight = 13.sp
-        )
     }
 }
 
@@ -1149,29 +1114,9 @@ private fun AlbumEditorCell(
             modifier = Modifier.align(Alignment.BottomEnd),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            ImageMoveButton("↑", enabled = index > 0) { onMove(-1) }
-            ImageMoveButton("↓", enabled = index < count - 1) { onMove(1) }
+            ReorderButton("↑", enabled = index > 0, onClick = { onMove(-1) }, size = 22.dp, fontSize = 12)
+            ReorderButton("↓", enabled = index < count - 1, onClick = { onMove(1) }, size = 22.dp, fontSize = 12)
         }
-    }
-}
-
-@Composable
-private fun ImageMoveButton(symbol: String, enabled: Boolean, onClick: () -> Unit) {
-    val tv = tvColors()
-    Box(
-        modifier = Modifier
-            .size(22.dp)
-            .background(tv.surface, RoundedCornerShape(3.dp))
-            .border(1.dp, tv.border, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            symbol,
-            color = if (enabled) tv.text else tv.text.copy(alpha = 0.4f),
-            fontSize = 12.sp,
-            lineHeight = 12.sp
-        )
     }
 }
 
@@ -1187,10 +1132,7 @@ private fun importStickerJson(graph: AppGraph, text: String): String {
     val recentArr = root.optJSONArray("recent") ?: settingsObj?.optJSONArray("recent")
     val addOnly = root.optBoolean("addOnly", false) || settingsObj?.optBoolean("addOnly", false) == true
     if (albumArr != null) {
-        val albums = ArrayList<StickerAlbum>()
-        for (i in 0 until albumArr.length()) {
-            StickerRules.normalizeAlbum(albumArr.optJSONObject(i))?.let { albums.add(it) }
-        }
+        val albums = StickerRules.parseAlbums(albumArr)
         if (addOnly) {
             val names = graph.stickers.albums.value.map { it.name }.toMutableSet()
             var added = 0
@@ -1213,16 +1155,7 @@ private fun importStickerJson(graph: AppGraph, text: String): String {
         graph.stickers.restoreAlbums(albums, addOnly = false)
         var message = "${albums.size} album"
         if (recentArr != null) {
-            val recents = ArrayList<StickerImage>()
-            for (i in 0 until recentArr.length()) {
-                val item = recentArr.opt(i)
-                val obj = when (item) {
-                    is JSONObject -> item
-                    is String -> JSONObject().put("url", item)
-                    else -> null
-                }
-                StickerRules.normalizeImage(obj)?.let { recents.add(it) }
-            }
+            val recents = StickerRules.parseImages(recentArr)
             graph.stickers.restoreRecent(recents, addOnly = false)
             message += " · ${recents.size} gần đây"
         }

@@ -37,6 +37,7 @@ import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -67,6 +68,8 @@ fun ComposeThreadScreen(
                 val id = p.int("prefix_id")
                 if (id > 0) id to p.str("title") else null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) { }
     }
 
@@ -124,6 +127,8 @@ fun ComposeThreadScreen(
                                     val threadId = threadIdFrom(res)
                                     toast(context, "Đã tạo chủ đề.")
                                     if (threadId != null && threadId > 0L) onCreated(threadId) else onBack()
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     toast(context, e.message ?: "Tạo chủ đề thất bại.")
                                 } finally {

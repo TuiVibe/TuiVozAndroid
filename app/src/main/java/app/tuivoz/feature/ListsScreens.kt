@@ -33,6 +33,7 @@ import app.tuivoz.bbcode.BbCode
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Pagination
 import app.tuivoz.core.Post
+import app.tuivoz.core.SearchResultRow
 import app.tuivoz.core.Thread
 import app.tuivoz.core.obj
 import app.tuivoz.core.objList
@@ -48,6 +49,7 @@ import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.ThreadRow
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun BookmarksScreen(
@@ -58,7 +60,7 @@ fun BookmarksScreen(
     val uiScale = LocalUiScale.current
     val graph = TuiVozApp.graph
     val filters by graph.filters.filters.collectAsState()
-    var rows by remember { mutableStateOf<List<Pair<Post, Thread?>>>(emptyList()) }
+    var rows by remember { mutableStateOf<List<SearchResultRow>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
     var page by remember { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
@@ -74,9 +76,11 @@ fun BookmarksScreen(
                 val postObj = item.obj("Post") ?: item.obj("post") ?: item
                 val post = Post.from(postObj) ?: return@mapNotNull null
                 val threadObj = postObj.obj("Thread") ?: postObj.obj("thread") ?: item.obj("Thread")
-                post to Thread.from(threadObj)
+                SearchResultRow(post, Thread.from(threadObj))
             }
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được bài đánh dấu."
         } finally {
@@ -95,9 +99,9 @@ fun BookmarksScreen(
             Block(title = "Bài viết đã đánh dấu", extra = "${Fmt.num(pagination.total)} bài") {
                 Column {
                     if (rows.isEmpty() && !loading) EmptyBox("Chưa đánh dấu bài nào.")
-                    rows.forEachIndexed { index, pair ->
-                        val post = pair.first
-                        val thread = pair.second
+                    rows.forEachIndexed { index, row ->
+                        val post = row.post
+                        val thread = row.thread
                         val filter = FilterEngine.matchingFilter(filters, "posts", thread, post, "/bookmarks")
                         FilteredContent(filter = filter, noun = "bài viết") {
                             Row(
@@ -147,7 +151,11 @@ fun BookmarksScreen(
 }
 
 @Composable
-fun WatchedScreen(onOpenThread: (Long) -> Unit, onOpenUser: (Long) -> Unit) {
+fun WatchedScreen(
+    onOpenThread: (Long) -> Unit,
+    onOpenUser: (Long) -> Unit,
+    onOpenConversation: (Long) -> Unit
+) {
     val tv = tvColors()
     val graph = TuiVozApp.graph
     val filters by graph.filters.filters.collectAsState()
@@ -165,6 +173,8 @@ fun WatchedScreen(onOpenThread: (Long) -> Unit, onOpenUser: (Long) -> Unit) {
             val res = graph.api.watched(page)
             threads = Thread.list(res)
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được chủ đề theo dõi."
         } finally {
@@ -190,7 +200,8 @@ fun WatchedScreen(onOpenThread: (Long) -> Unit, onOpenUser: (Long) -> Unit) {
                                 thread = thread,
                                 showForum = true,
                                 onClick = { onOpenThread(thread.threadId) },
-                                onUserClick = onOpenUser
+                                onUserClick = onOpenUser,
+                                onOpenConversation = onOpenConversation
                             )
                         }
                         if (index != threads.lastIndex) DividerLine()

@@ -15,12 +15,6 @@ fun JSONObject.str(key: String, default: String = ""): String {
     }
 }
 
-fun JSONObject.strOrNull(key: String): String? {
-    if (!has(key) || isNull(key)) return null
-    val value = str(key)
-    return value.ifBlank { null }
-}
-
 fun JSONObject.long(key: String, default: Long = 0L): Long {
     if (!has(key) || isNull(key)) return default
     return when (val value = opt(key)) {
@@ -32,15 +26,6 @@ fun JSONObject.long(key: String, default: Long = 0L): Long {
 }
 
 fun JSONObject.int(key: String, default: Int = 0): Int = long(key, default.toLong()).toInt()
-
-fun JSONObject.double(key: String, default: Double = 0.0): Double {
-    if (!has(key) || isNull(key)) return default
-    return when (val value = opt(key)) {
-        is Number -> value.toDouble()
-        is String -> value.trim().toDoubleOrNull() ?: default
-        else -> default
-    }
-}
 
 fun JSONObject.bool(key: String, default: Boolean = false): Boolean {
     if (!has(key) || isNull(key)) return default
@@ -96,8 +81,6 @@ fun JSONObject.intMap(key: String): Map<String, Int> {
     return out
 }
 
-fun JSONObject.toJsonString(): String = toString()
-
 fun jsonOf(vararg pairs: Pair<String, Any?>): JSONObject {
     val out = JSONObject()
     for ((key, value) in pairs) {
@@ -109,11 +92,5 @@ fun jsonOf(vararg pairs: Pair<String, Any?>): JSONObject {
 fun JSONArray.toJsonObjectList(): List<JSONObject> {
     val out = ArrayList<JSONObject>(length())
     for (i in 0 until length()) optJSONObject(i)?.let { out.add(it) }
-    return out
-}
-
-fun JSONArray.toStringList(): List<String> {
-    val out = ArrayList<String>(length())
-    for (i in 0 until length()) if (!isNull(i)) out.add(optString(i))
     return out
 }

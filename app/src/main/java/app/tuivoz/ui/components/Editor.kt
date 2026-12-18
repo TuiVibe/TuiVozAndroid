@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,12 +55,14 @@ import androidx.core.content.ContextCompat
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
+import app.tuivoz.core.Fmt
 import app.tuivoz.core.int
 import app.tuivoz.core.obj
 import app.tuivoz.core.str
 import app.tuivoz.settings.LocalTuiVozFontFamily
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.stickers.PikUploader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -255,6 +257,8 @@ fun RichEditor(
                             PikUploader.upload(api, bytes, format, filename)
                         }
                         urls.add(uploaded.url)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         toast(context, e.message ?: "Tải ảnh thất bại.")
                     }
@@ -315,6 +319,8 @@ fun RichEditor(
                 attachments.add(UploadedAttachment(id, att.str("filename").ifBlank { filename }, key))
                 insertAtCursor("\n${BbCode.attachmentBbcode(id)}\n")
                 toast(context, "Đã tải lên $filename")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast(context, e.message ?: "Tải tệp thất bại.")
             } finally {
@@ -537,13 +543,12 @@ fun RichEditor(
                 scope.launch {
                     try {
                         var url = image.url
-                        if (url.startsWith("data:image/")) {
-                            val mime = url.substringAfter("data:", "").substringBefore(";")
-                            val bytes = android.util.Base64.decode(url.substringAfter(","), android.util.Base64.DEFAULT)
-                            val format = when {
-                                mime.contains("jpeg") || mime.contains("jpg") -> "jpeg"
-                                mime.contains("png") -> "png"
-                                mime.contains("webp") -> "webp"
+                        if (Fmt.isDataImage(url)) {
+                            val subtype = Fmt.dataImageSubtype(url)
+                            val bytes = Base64.decode(Fmt.dataImageBase64(url), Base64.DEFAULT)
+                            val format = when (subtype) {
+                                "jpeg", "jpg" -> "jpeg"
+                                "png" -> "png"
                                 else -> "webp"
                             }
                             val ext = if (format == "jpeg") "jpg" else format
@@ -556,6 +561,8 @@ fun RichEditor(
                             TuiVozApp.graph.stickers.addRecent(url, image.base64)
                         }
                         insertAtCursor(BbCode.imageBbcode(url, 80))
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         toast(context, e.message ?: "Không chèn được sticker.")
                     }

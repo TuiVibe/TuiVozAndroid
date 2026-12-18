@@ -19,5 +19,4 @@ sealed class Screen {
     data class ProfilePostDetail(val profilePostId: Long) : Screen()
     data object Settings : Screen()
     data object ForumLogin : Screen()
-    data object StickerManager : Screen()
 }

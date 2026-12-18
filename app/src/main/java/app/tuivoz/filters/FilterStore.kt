@@ -17,25 +17,15 @@ class FilterStore(context: Context) {
         val raw = prefs.getString(key)
         if (raw.isBlank()) return emptyList()
         return try {
-            val array = JSONArray(raw)
-            val seen = HashSet<String>()
-            val out = ArrayList<UserFilter>()
-            for (i in 0 until array.length()) {
-                val f = FilterEngine.normalizeFilter(array.optJSONObject(i)) ?: continue
-                if (seen.add(f.id)) out.add(f)
-                if (out.size >= 200) break
-            }
-            out
+            FilterEngine.parseFilters(JSONArray(raw))
         } catch (_: Exception) {
             emptyList()
         }
     }
 
     fun save(list: List<UserFilter>): List<UserFilter> {
-        val clean = list.mapNotNull { FilterEngine.normalizeFilter(FilterEngine.toJson(it)) }.take(200)
-        val array = JSONArray()
-        clean.forEach { array.put(FilterEngine.toJson(it)) }
-        prefs.putString(key, array.toString())
+        val clean = FilterEngine.parseFilters(FilterEngine.filtersToJsonArray(list))
+        prefs.putString(key, FilterEngine.filtersToJsonArray(clean).toString())
         _filters.value = clean
         return clean
     }

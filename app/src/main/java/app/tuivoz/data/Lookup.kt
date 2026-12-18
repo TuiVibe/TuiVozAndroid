@@ -21,6 +21,35 @@ fun searchIdFrom(payload: JSONObject): Long? =
     payload.obj("search")?.str("search_id")?.toLongOrNull()
         ?: payload.str("search_id").toLongOrNull()
 
+sealed interface ProfileInput {
+    data class UserId(val id: Long) : ProfileInput
+    data class Username(val name: String) : ProfileInput
+}
+
+fun parseProfileInput(raw: String): ProfileInput? {
+    val input = raw.trim()
+    if (input.isEmpty()) return null
+    val urlMatch = Regex("members/(?:[^/.\\s]+\\.)?(\\d+)/?(?:\\?|$)").find(input)
+    if (urlMatch != null) return ProfileInput.UserId(urlMatch.groupValues[1].toLongOrNull() ?: return null)
+    val idMatch = Regex("^(\\d+)$").matchEntire(input)
+    if (idMatch != null) return ProfileInput.UserId(idMatch.groupValues[1].toLongOrNull() ?: return null)
+    val name = input.removePrefix("@").trimEnd('/')
+    if (Regex("^[^\\s/.]{2,40}$").matches(name)) return ProfileInput.Username(name)
+    return null
+}
+
+suspend fun TuiVozApi.resolveMimicUser(raw: String): User {
+    val parsed = parseProfileInput(raw)
+        ?: throw IllegalStateException("Link hồ sơ hoặc tên thành viên không hợp lệ.")
+    val userId = when (parsed) {
+        is ProfileInput.UserId -> parsed.id
+        is ProfileInput.Username -> findUserByName(parsed.name).userId
+    }
+    val res = user(userId)
+    return User.from(res.obj("user") ?: res)
+        ?: throw IllegalStateException("Không tìm thấy thành viên.")
+}
+
 fun threadIdFrom(payload: JSONObject): Long? =
     payload.obj("thread")?.str("thread_id")?.toLongOrNull()
         ?: payload.str("thread_id").toLongOrNull()

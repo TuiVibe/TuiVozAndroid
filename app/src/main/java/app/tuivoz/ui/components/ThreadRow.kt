@@ -167,7 +167,7 @@ fun FilteredContent(
     when (filter.action) {
         "delete" -> Unit
         "highlight" -> {
-            val color = try { Color(android.graphics.Color.parseColor(filter.color)) } catch (_: Exception) { Color(0xFFFF6600) }
+            val color = parseHexColor(filter.color, Color(0xFFFF6600))
             Box(modifier.border(1.5.dp, color, RoundedCornerShape(4.dp))) { content() }
         }
         else -> {

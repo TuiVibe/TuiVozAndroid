@@ -3,7 +3,7 @@
 Native Android client for the TuiVoz JSON API (`/api/v1/*`).
 Package: `app.tuivoz`. Built with Kotlin, Jetpack Compose, Material 3, OkHttp, Coil, WorkManager.
 
-The app only talks to the TuiVoz host (default `https://tuivoz.vercel.app`). It never calls `voz.vn` directly; all forum access goes through TuiVoz proxy endpoints.
+The app only talks to the TuiVoz host. It never calls `voz.vn` directly; all forum access goes through TuiVoz proxy endpoints.
 
 ---
 
@@ -34,7 +34,7 @@ MainActivity (Compose host + OAuth deep link)
        └─ TuiVozRoot (session gate, header/nav chrome, screen stack)
             ├─ LoginScreen (web-style OAuth PKCE login / add account)
             ├─ Home / Forum / Thread / Search / Alerts / DM / Lists / User screens
-            └─ Settings / ForumLogin / StickerManager
+            └─ Settings / ForumLogin
 
 TuiVozApp (Application)
   ├─ AppGraph (manual dependency graph)
@@ -152,12 +152,11 @@ Manual service locator shared by app and worker:
 - `files/DeviceFiles.kt` — reusable Android Storage Access Framework module: `rememberSaveTextFile`, `rememberPickTextFile`, `rememberPickTextFiles`, `readTextFile`, `writeTextFile`, `displayFileName`, result types. Used by settings backup/restore and sticker export/import.
 - `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
 - `feature/LoginScreen.kt` — web-style OAuth login screen (no base URL input) via in-app WebView (`webview/OAuthWebViewScreen.kt`), guest mode, and `Thêm tài khoản voz.vn` variant matching TuiVoz web.
-- `webview/WebView.kt` — shared `BaseWebViewScreen` (common WebView settings, toolbar `Đóng`, error retry, WebView history back) and `extractForumCookies()` helper.
+- `webview/WebView.kt` — shared `BaseWebViewScreen` (common WebView settings, toolbar `Đóng`, error retry, WebView history back, per-account/guest profile wiring).
 - `webview/OAuthWebViewScreen.kt` — WebView for TuiVoz-hosted OAuth; intercepts `vozma26://oauth` redirects and saves per-account WebView cookies/localStorage.
-- `webview/ForumWebViewScreen.kt` — in-app WebView for TuiVoz forum pages using the active account's isolated WebView profile.
-- `webview/WebProfiles.kt` — isolates cookies + localStorage per account: clears WebView data before/after sessions, restores account profile, captures profile on page finish/callback, deletes profile on logout.
+- `webview/WebProfiles.kt` — isolates cookies + localStorage per account: clears WebView data before/after sessions, restores account profile, captures profile on page finish/callback, deletes profile on logout; guest forum profile uses slot `0`.
 - OAuth callback handled by `OAuthWebViewScreen` → `MainActivity`/`TuiVozRoot` (`vozma26://oauth`).
-- `feature/ForumLoginScreen.kt` — WebView opening `<baseUrl>/forum/login/`; extracts `xf_*` cookies from `CookieManager` after page load and stores them for forum proxy endpoints.
+- `feature/ForumLoginScreen.kt` — `BaseWebViewScreen` opening `<baseUrl>/forum/login/` with the account (or guest) WebView profile; `WebProfiles` captures `xf_*` cookies for forum proxy endpoints.
 
 ### Forum & threads
 
@@ -197,16 +196,33 @@ Manual service locator shared by app and worker:
   - `AccountSettingsTab` — account switch/logout.
 - `SettingsWidgets.kt` — `SectionTitle`, `OptionRow`, `SettingSwitch`, `SizeSlider`.
 - `feature/FilterEditorDialog.kt` — web filter editor port: scopes, actions, color presets, join modes, conditions, URL rules, validation.
+- `feature/StickerManagerScreen.kt` — `StickerManagerPanel` composable (no route) rendered inside Settings → Sticker; shared `ReorderButton`, shared JSON parse/serialize helpers.
 
 ### UI components
 
-- `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `TvBadge`, `toast`, `tvColors`, `uiSp`.
-- `ui/components/PostCard.kt` — TuiVoz-style post card and shared `openUrl(context, url)` helper.- `ui/components/Form.kt` — shared `tvFieldColors()`, `TvTextField`, `ChoiceChip`, `TvDropdown`.
+- `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `ReorderButton`, `toast`, `openUrl`, `parseHexColor`, `tvColors`, `uiSp`.
+- `ui/components/PostCard.kt` — TuiVoz-style post card (dates/numbers via `Fmt`, images via `Fmt.postImageUrl`).
+- `ui/components/Form.kt` — shared `tvFieldColors()`, `TvTextField`, `ChoiceChip`, `TvDropdown`.
 - `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; sized `[IMG width/size]` image blocks; BBCode fallback from `BbCode.fallbackHtml`.
 - `ui/components/Editor.kt` — BBCode toolbar, gallery image picker (READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE) with pik.vn upload, visual editor mode toggle, attachment picker/upload/delete, smilie/sticker insertion.
 - `ui/components/EditorVisual.kt` — web-style visual editor using Android `EditText` + `ImageSpan`; renders `[IMG]`/sticker inline, selection overlay with dashed border/handles/badge, drag-to-resize and width dialog, source BBCode mode toggle.
 - `ui/components/EditorPickers.kt` — smilie picker dialog (catalog + quick emoji) and sticker picker dialog (recent + albums).
 - `bbcode/BbCode.kt` — quote stripping, quote block, attachment/image BBCode, inline attachment IDs, fallback BBCode → HTML.
+
+### WebView
+
+- `webview/WebView.kt` — `BaseWebViewScreen`: shared toolbar, error/retry row, back handling, WebView recycling. Accepts `profileAccountId` (real account) and `profileGuest` (signed-out forum session).
+- `webview/WebProfiles.kt` — per-account cookie + localStorage isolation with generation guards; guest profile uses slot `0` and writes `prefs.forumCookie`.
+- `webview/OAuthWebViewScreen.kt` — OAuth flow; intercepts `vozma26://oauth` and the HTTPS `/oauth-callback` proxy route.
+
+### Shared helpers (use these instead of re-implementing)
+
+- `core/Cookies.kt` — `parse`, `header`, `forumHeader` (xf_* only).
+- `core/Formatters.kt` — `Fmt` dates (`timeAgo`, `postDate`, `joinDate`, `shortDate`, `fullDate`), numbers (`num`, `groupedVi`), `fileSize`, image URLs (`imageSrc`, `postImageUrl`, `attachmentViewUrl`, `avatarUrl`), data-URL helpers (`isDataImage`, `dataImageBase64`, `dataImageSubtype`).
+- `stickers/ImageCodec.kt` — `decodeScaled`, `compressWebp`, `webpDataUrl`, `flattenOnWhite`.
+- `data/Lookup.kt` — `findUserByName`, `parseProfileInput`, `resolveMimicUser`, search/thread/conversation ID parsing.
+- `core/Json.kt` — `str`, `long`, `int`, `bool`, `obj`, `arr`, `objList`, `strList`, `stringMap`, `intMap`, `jsonOf`.
+- `stickers/StickerModels.kt`, `filters/FilterModels.kt` — JSON parse/serialize helpers used by both stores and backup/restore.
 
 ### Settings / filters / stickers backend ports
 
@@ -289,12 +305,14 @@ TuiVozAndroid/
 │       │   │   └── BbCode.kt
 │       │   ├── core/
 │       │   │   ├── AppGraph.kt
+│       │   │   ├── Cookies.kt
 │       │   │   ├── Formatters.kt
 │       │   │   ├── Json.kt
 │       │   │   ├── Models.kt
 │       │   │   ├── Prefs.kt
 │       │   │   ├── SecureSessionStore.kt
-│       │   │   └── Url.kt
+│       │   │   ├── Url.kt
+│       │   │   └── WebProfileStore.kt
 │       │   ├── data/
 │       │   │   ├── CatalogRepository.kt
 │       │   │   ├── Lookup.kt
@@ -333,6 +351,7 @@ TuiVozAndroid/
 │       │   │   ├── SettingsStore.kt
 │       │   │   └── Theme.kt
 │       │   ├── stickers/
+│       │   │   ├── ImageCodec.kt
 │       │   │   ├── StickerModels.kt
 │       │   │   ├── StickerServices.kt
 │       │   │   └── StickerStore.kt
@@ -341,13 +360,16 @@ TuiVozAndroid/
 │       │   │   ├── Common.kt
 │       │   │   ├── Editor.kt
 │       │   │   ├── EditorPickers.kt
+│       │   │   ├── EditorVisual.kt
 │       │   │   ├── Form.kt
+│       │   │   ├── MemberCardPopup.kt
 │       │   │   ├── PostCard.kt
+│       │   │   ├── PostScreenshot.kt
 │       │   │   └── ThreadRow.kt
 │       │   ├── webview/
 │       │   │   ├── WebView.kt
 │       │   │   ├── OAuthWebViewScreen.kt
-│       │   │   └── ForumWebViewScreen.kt
+│       │   │   └── WebProfiles.kt
 │       │   └── work/
 │       │       └── UnreadPollWorker.kt
 │       └── res/
@@ -405,7 +427,25 @@ Required secrets:
 
 ---
 
-## 8. Verification performed
+## 8. Coding conventions — reuse modules, keep code short
+
+Rule: **do not re-implement what a shared module already does.** Before adding a helper, search `core/`, `stickers/`, `filters/`, `data/`, and `ui/components/` for an existing one.
+
+- One implementation per behavior, in the lowest layer that can serve all callers (`core/` before `feature/`, `data/` before `ui/`).
+- Keep Compose composables thin: parse/format/transform logic belongs in `core`/`data`, not inside `@Composable` bodies.
+- Extract repeated UI patterns into a component in `ui/components` (e.g. `ReorderButton`, `PaginationBar`, `TvImage`) instead of copy-pasting a block per screen.
+- Extract repeated screen scaffolding into a shared wrapper (e.g. `webview/BaseWebViewScreen` for all WebViews) rather than duplicating lifecycle handling.
+- Constants, regexes and URL builders live in one file; never inline the same literal in several modules.
+- Prefer an extension function on the type (`JSONObject.str`, `Fmt.*`) over a new free-standing function with the same body.
+- Delete superseded code in the same change as the replacement — no parallel "old" and "new" implementations.
+- Keep catches short: always rethrow `CancellationException`; do not swallow it in coroutine code.
+- Delete unused imports, parameters, destinations and private helpers immediately; they are not kept "for later".
+
+Quick lookup for existing helpers is in §4 → *Shared helpers*.
+
+---
+
+## 9. Verification performed
 
 Because local Gradle/kotlinc builds are intentionally not run here, the project is checked statically:
 
@@ -427,7 +467,7 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
 
 ---
 
-## 9. Known limitations / notes
+## 10. Known limitations / notes
 
 - No native Web Push: Android uses periodic alerts/DM polling (`UnreadPollWorker`). FCM/Web Push subscription is not implemented.
 - Forum proxy features require logging in through the in-app WebView to capture `xf_*` cookies. Each account has its own WebView cookies + localStorage profile, so adding an account opens a fresh WebView session and signing out removes that account's WebView data.

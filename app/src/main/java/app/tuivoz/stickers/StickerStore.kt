@@ -23,13 +23,7 @@ class StickerStore(context: Context) {
         val raw = prefs.getString(albumsKey)
         if (raw.isBlank()) return emptyList()
         return try {
-            val array = JSONArray(raw)
-            val out = ArrayList<StickerAlbum>()
-            for (i in 0 until array.length()) {
-                StickerRules.normalizeAlbum(array.optJSONObject(i))?.let { out.add(it) }
-                if (out.size >= StickerRules.MAX_ALBUMS) break
-            }
-            out
+            StickerRules.parseAlbums(JSONArray(raw))
         } catch (_: Exception) {
             emptyList()
         }
@@ -39,33 +33,22 @@ class StickerStore(context: Context) {
         val raw = prefs.getString(recentKey)
         if (raw.isBlank()) return emptyList()
         return try {
-            val array = JSONArray(raw)
-            val out = ArrayList<StickerImage>()
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                StickerRules.normalizeImage(item)?.let { out.add(it) }
-                if (out.size >= StickerRules.MAX_RECENT) break
-            }
-            out
+            StickerRules.parseImages(JSONArray(raw))
         } catch (_: Exception) {
             emptyList()
         }
     }
 
     private fun saveAlbums(list: List<StickerAlbum>): List<StickerAlbum> {
-        val clean = list.mapNotNull { StickerRules.normalizeAlbum(StickerRules.toJson(it)) }.take(StickerRules.MAX_ALBUMS)
-        val array = JSONArray()
-        clean.forEach { array.put(StickerRules.toJson(it)) }
-        prefs.putString(albumsKey, array.toString())
+        val clean = StickerRules.parseAlbums(StickerRules.albumsToJsonArray(list))
+        prefs.putString(albumsKey, StickerRules.albumsToJsonArray(clean).toString())
         _albums.value = clean
         return clean
     }
 
     private fun saveRecent(list: List<StickerImage>): List<StickerImage> {
-        val clean = list.mapNotNull { StickerRules.normalizeImage(StickerRules.toJson(it)) }.take(StickerRules.MAX_RECENT)
-        val array = JSONArray()
-        clean.forEach { array.put(StickerRules.toJson(it)) }
-        prefs.putString(recentKey, array.toString())
+        val clean = StickerRules.parseImages(StickerRules.imagesToJsonArray(list))
+        prefs.putString(recentKey, StickerRules.imagesToJsonArray(clean).toString())
         _recent.value = clean
         return clean
     }

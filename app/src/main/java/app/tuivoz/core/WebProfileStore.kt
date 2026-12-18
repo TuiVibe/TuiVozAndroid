@@ -15,7 +15,7 @@ class WebProfileStore(context: Context) {
     private var pending: WebProfile? = null
 
     fun load(accountId: Long): WebProfile? {
-        if (accountId <= 0L) return null
+        if (accountId < 0L) return null
         val raw = prefs.getString(key(accountId), null) ?: return null
         return try {
             val json = JSONObject(raw)
@@ -29,7 +29,7 @@ class WebProfileStore(context: Context) {
     }
 
     fun save(accountId: Long, profile: WebProfile) {
-        if (accountId <= 0L) return
+        if (accountId < 0L) return
         val json = JSONObject()
             .put("cookies", profile.cookies)
             .put("localStorage", profile.localStorage)
@@ -37,7 +37,7 @@ class WebProfileStore(context: Context) {
     }
 
     fun delete(accountId: Long) {
-        if (accountId <= 0L) return
+        if (accountId < 0L) return
         prefs.edit().remove(key(accountId)).apply()
     }
 
@@ -78,14 +78,6 @@ class WebProfileStore(context: Context) {
     companion object {
         private fun key(accountId: Long) = "profile_$accountId"
 
-        fun forumCookieFrom(cookies: String): String {
-            return cookies.split(";").mapNotNull { part ->
-                val idx = part.indexOf('=')
-                if (idx <= 0) return@mapNotNull null
-                val key = part.substring(0, idx).trim()
-                val value = part.substring(idx + 1).trim()
-                if (key.startsWith("xf_") && value.isNotEmpty()) "$key=$value" else null
-            }.joinToString("; ")
-        }
+        fun forumCookieFrom(cookies: String): String = Cookies.forumHeader(cookies)
     }
 }

@@ -56,6 +56,7 @@ fun BaseWebViewScreen(
     onClose: () -> Unit,
     profileBaseUrl: String? = null,
     profileAccountId: Long? = null,
+    profileGuest: Boolean = false,
     createClient: (onError: (String?) -> Unit) -> WebViewClient
 ) {
     val tv = tvColors()
@@ -65,8 +66,8 @@ fun BaseWebViewScreen(
         originOf(profileBaseUrl?.takeIf { it.isNotBlank() } ?: url)
     }
 
-    val webView = remember {
-        WebProfiles.prepare(profileOrigin, profileAccountId)
+    val webView = remember(profileOrigin, profileAccountId, profileGuest) {
+        WebProfiles.prepare(profileOrigin, profileAccountId, profileGuest)
         WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true

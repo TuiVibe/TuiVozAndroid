@@ -41,9 +41,8 @@ import app.tuivoz.ui.components.FilteredContent
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.ThreadRow
-import app.tuivoz.ui.components.TvButton
-import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun ForumScreen(
@@ -51,7 +50,7 @@ fun ForumScreen(
     isSearchForum: Boolean,
     onOpenThread: (Long) -> Unit,
     onOpenUser: (Long) -> Unit,
-    onCreateThread: (Long, String) -> Unit,
+    onOpenConversation: (Long) -> Unit,
     onOpenForum: (Long, String) -> Unit,
     onOpenSearchForum: (Long, String) -> Unit
 ) {
@@ -94,6 +93,8 @@ fun ForumScreen(
                     try { catalog = graph.catalogs.nodes() } catch (_: Exception) { }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được chủ đề."
         } finally {
@@ -159,7 +160,8 @@ fun ForumScreen(
                                     sticky = thread.sticky,
                                     showForum = isSearchForum,
                                     onClick = { onOpenThread(thread.threadId) },
-                                    onUserClick = onOpenUser
+                                    onUserClick = onOpenUser,
+                                    onOpenConversation = onOpenConversation
                                 )
                             }
                             if (index != ordered.lastIndex) DividerLine()
@@ -177,7 +179,8 @@ fun ForumScreen(
 @Composable
 fun NewThreadsScreen(
     onOpenThread: (Long) -> Unit,
-    onOpenUser: (Long) -> Unit
+    onOpenUser: (Long) -> Unit,
+    onOpenConversation: (Long) -> Unit
 ) {
     val tv = tvColors()
     val graph = TuiVozApp.graph
@@ -196,6 +199,8 @@ fun NewThreadsScreen(
             val res = graph.api.threads(page, "post_date")
             threads = Thread.list(res)
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được bài mới."
         } finally {
@@ -221,7 +226,8 @@ fun NewThreadsScreen(
                                 thread = thread,
                                 showForum = true,
                                 onClick = { onOpenThread(thread.threadId) },
-                                onUserClick = onOpenUser
+                                onUserClick = onOpenUser,
+                                onOpenConversation = onOpenConversation
                             )
                         }
                         if (index != threads.lastIndex) DividerLine()

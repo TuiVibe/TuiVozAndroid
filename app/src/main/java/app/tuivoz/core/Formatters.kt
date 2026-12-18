@@ -21,8 +21,13 @@ object Fmt {
         if (diff < 3600) return "${diff / 60} phút trước"
         if (diff < 86400) return "${diff / 3600} giờ trước"
         if (diff < 86400 * 30) return "${diff / 86400} ngày trước"
-        if (diff < 86400 * 365) return "${diff / (86400 * 30)} tháng trước"
-        return "${diff / (86400 * 365)} năm trước"
+        return shortDate(seconds)
+    }
+
+    fun shortDate(seconds: Long): String {
+        if (seconds <= 0L) return ""
+        val fmt = SimpleDateFormat("d/M/yyyy", locale)
+        return fmt.format(Date(unixMillis(seconds)))
     }
 
     fun fullDate(seconds: Long): String {
@@ -31,21 +36,32 @@ object Fmt {
         return fmt.format(Date(unixMillis(seconds)))
     }
 
-    fun joinDate(seconds: Long): String {
+    fun postDate(seconds: Long, full: Boolean = false): String {
         if (seconds <= 0L) return ""
-        val fmt = SimpleDateFormat("MM/yyyy", locale)
+        if (full) return fullDate(seconds)
+        val age = System.currentTimeMillis() - unixMillis(seconds)
+        return if (age < 8L * 24L * 60L * 60L * 1000L) timeAgo(seconds) else fullDate(seconds)
+    }
+
+    fun joinDate(seconds: Long, full: Boolean = false): String {
+        if (seconds <= 0L) return ""
+        val pattern = if (full) "dd/MM/yyyy" else "yyyy"
+        val fmt = SimpleDateFormat(pattern, locale)
         return fmt.format(Date(unixMillis(seconds)))
     }
 
     fun num(value: Int, full: Boolean = false): String {
-        if (full) return String.format(locale, "%,d", value).replace(',', '.')
-        val abs = abs(value)
+        if (full) return String.format(Locale.US, "%,d", value)
+        val abs = abs(value.toLong())
         return when {
-            abs >= 1_000_000 -> String.format(locale, "%.1fM", value / 1_000_000.0).replace(".0M", "M")
-            abs >= 1_000 -> String.format(locale, "%.1fK", value / 1_000.0).replace(".0K", "K")
+            abs >= 1_000_000 -> "${Math.round(value / 1_000_000.0)}M"
+            abs >= 1_000 -> "${Math.round(value / 1_000.0)}K"
             else -> value.toString()
         }
     }
+
+    fun groupedVi(value: Int): String =
+        String.format(locale, "%,d", value).replace(',', '.')
 
     fun fileSize(bytes: Long): String = when {
         bytes >= 1024L * 1024L -> String.format(locale, "%.1f MB", bytes / (1024.0 * 1024.0))
@@ -98,12 +114,28 @@ object Fmt {
         return imageProxyUrl(base, resolved)
     }
 
-    fun forumPath(url: String): String {
-        return try {
-            val uri = Uri.parse(url)
-            uri.path ?: url
-        } catch (_: Exception) {
-            url
+    fun attachmentIdFromUrl(raw: String): Long? =
+        Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE)
+            .find(raw)
+            ?.groupValues
+            ?.get(1)
+            ?.toLongOrNull()
+
+    fun postImageUrl(apiBase: String, raw: String, proxy: Boolean): String {
+        val base = apiBase.trimEnd('/')
+        val attach = attachmentIdFromUrl(raw)
+        if (attach != null && !raw.contains("data.voz.vn", ignoreCase = true)) {
+            return "$base/api/attachment-download?id=$attach&name=x"
         }
+        return imageSrc(base, raw, proxy)
     }
+
+    fun isDataImage(url: String): Boolean = url.startsWith("data:image/", ignoreCase = true)
+
+    /** Base64 payload of a `data:image/...;base64,` URL. */
+    fun dataImageBase64(url: String): String = url.substringAfter(",", "")
+
+    /** MIME subtype of a `data:image/...;base64,` URL (`png`, `jpeg`, `webp`). */
+    fun dataImageSubtype(url: String): String =
+        url.substringAfter("data:image/", "").substringBefore(";").substringBefore(",").lowercase()
 }

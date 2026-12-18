@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,27 +49,6 @@ import app.tuivoz.core.long
 import app.tuivoz.data.conversationIdFrom
 import app.tuivoz.settings.LocalUiScale
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-private fun memberDate(seconds: Long): String {
-    if (seconds <= 0L) return "—"
-    return SimpleDateFormat("d/M/yyyy", Locale("vi", "VN")).format(Date(Fmt.unixMillis(seconds)))
-}
-
-private fun memberTimeAgo(seconds: Long): String {
-    if (seconds <= 0L) return ""
-    val diff = System.currentTimeMillis() - Fmt.unixMillis(seconds)
-    if (diff < 60_000) return "vừa xong"
-    val mins = diff / 60_000
-    if (mins < 60) return "$mins phút trước"
-    val hours = mins / 60
-    if (hours < 24) return "$hours giờ trước"
-    val days = hours / 24
-    if (days < 30) return "$days ngày trước"
-    return memberDate(seconds)
-}
 
 @Composable
 fun MemberCardPopup(
@@ -83,6 +63,7 @@ fun MemberCardPopup(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val graph = TuiVozApp.graph
+    val settings by graph.settings.settings.collectAsState()
     var user by remember(userId) { mutableStateOf(fallbackUser) }
     var loading by remember(userId) { mutableStateOf(fallbackUser == null) }
     var showCompose by remember(userId) { mutableStateOf(false) }
@@ -178,7 +159,7 @@ fun MemberCardPopup(
                                 }
                                 if (display.registerDate > 0) {
                                     Text(
-                                        text = "Tham gia: ${memberDate(display.registerDate)}",
+                                        text = "Tham gia: ${Fmt.shortDate(display.registerDate)}",
                                         color = tv.dimmed,
                                         fontSize = (13 * uiScale).sp,
                                         lineHeight = (19 * uiScale).sp
@@ -187,7 +168,7 @@ fun MemberCardPopup(
                                 val lastActivity = display.raw?.long("last_activity") ?: 0L
                                 if (lastActivity > 0) {
                                     Text(
-                                        text = "Hoạt động: ${memberTimeAgo(lastActivity)}",
+                                        text = "Hoạt động: ${Fmt.timeAgo(lastActivity, settings.fullNumbers != "off")}",
                                         color = tv.dimmed,
                                         fontSize = (13 * uiScale).sp,
                                         lineHeight = (19 * uiScale).sp
@@ -201,9 +182,9 @@ fun MemberCardPopup(
                                 .padding(horizontal = 6.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceAround
                         ) {
-                            MemberStat("Bài viết", Fmt.num(display.messageCount, full = true), uiScale)
-                            MemberStat("Điểm cảm xúc", Fmt.num(display.reactionScore, full = true), uiScale)
-                            MemberStat("Điểm", Fmt.num(display.raw?.int("trophy_points") ?: 0, full = true), uiScale)
+                            MemberStat("Bài viết", Fmt.groupedVi(display.messageCount), uiScale)
+                            MemberStat("Điểm cảm xúc", Fmt.groupedVi(display.reactionScore), uiScale)
+                            MemberStat("Điểm", Fmt.groupedVi(display.raw?.int("trophy_points") ?: 0), uiScale)
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
                         Row(

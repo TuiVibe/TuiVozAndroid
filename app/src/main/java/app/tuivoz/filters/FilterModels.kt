@@ -376,6 +376,24 @@ object FilterEngine {
         )
     }
 
+    fun parseFilters(array: JSONArray?, max: Int = 200): List<UserFilter> {
+        if (array == null) return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<UserFilter>()
+        for (i in 0 until array.length()) {
+            val f = normalizeFilter(array.optJSONObject(i)) ?: continue
+            if (seen.add(f.id)) out.add(f)
+            if (out.size >= max) break
+        }
+        return out
+    }
+
+    fun filtersToJsonArray(filters: List<UserFilter>): JSONArray {
+        val array = JSONArray()
+        filters.forEach { array.put(toJson(it)) }
+        return array
+    }
+
     fun newCondition(scope: String = "posts"): FilterCondition =
         FilterCondition(FilterDefs.fieldsForScope(scope).firstOrNull() ?: "username", "eq", "contains", false, "")
 }

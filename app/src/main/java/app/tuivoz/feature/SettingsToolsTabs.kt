@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
@@ -31,31 +30,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.core.AppGraph
+import app.tuivoz.core.Cookies
 import app.tuivoz.core.str
 import app.tuivoz.filters.FilterDefs
 import app.tuivoz.filters.UserFilter
 import app.tuivoz.ui.components.DividerLine
+import app.tuivoz.ui.components.ReorderButton
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.launch
-
-@Composable
-private fun ReorderButton(text: String, enabled: Boolean, onClick: () -> Unit) {
-    val tv = tvColors()
-    Column(
-        modifier = Modifier
-            .size(28.dp)
-            .background(tv.surface, RoundedCornerShape(3.dp))
-            .border(1.dp, tv.border, RoundedCornerShape(3.dp))
-            .clickable(enabled = enabled) { onClick() },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(text, color = if (enabled) tv.text else tv.dimmed.copy(alpha = 0.4f), fontSize = 14.sp)
-    }
-}
 
 @Composable
 fun ShortcutsSettingsTab(graph: AppGraph) {
@@ -92,9 +77,9 @@ fun ShortcutsSettingsTab(graph: AppGraph) {
                     Text(shortcut.name, color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(shortcut.url, color = tv.dimmed, fontSize = 12.sp)
                 }
-                ReorderButton("↑", index > 0) { graph.settings.moveShortcut(shortcut.id, index - 1) }
+                ReorderButton("↑", enabled = index > 0, onClick = { graph.settings.moveShortcut(shortcut.id, index - 1) })
                 Spacer(Modifier.width(3.dp))
-                ReorderButton("↓", index < settings.navShortcuts.lastIndex) { graph.settings.moveShortcut(shortcut.id, index + 1) }
+                ReorderButton("↓", enabled = index < settings.navShortcuts.lastIndex, onClick = { graph.settings.moveShortcut(shortcut.id, index + 1) })
                 Spacer(Modifier.width(4.dp))
                 Text(
                     "Xoá",
@@ -185,9 +170,9 @@ fun FiltersSettingsTab(graph: AppGraph) {
                         maxLines = 2
                     )
                 }
-                ReorderButton("↑", index > 0) { graph.filters.move(filter.id, index - 1) }
+                ReorderButton("↑", enabled = index > 0, onClick = { graph.filters.move(filter.id, index - 1) })
                 Spacer(Modifier.width(3.dp))
-                ReorderButton("↓", index < filters.lastIndex) { graph.filters.move(filter.id, index + 1) }
+                ReorderButton("↓", enabled = index < filters.lastIndex, onClick = { graph.filters.move(filter.id, index + 1) })
                 Spacer(Modifier.width(4.dp))
                 Text(
                     "Sửa",
@@ -239,7 +224,7 @@ fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
     var forumStatus by remember { mutableStateOf("") }
     SectionTitle("Forum & công cụ hỗ trợ", first = true)
     val cookie = graph.prefs.forumCookie
-    val xfCount = cookie.split(";").count { it.trim().startsWith("xf_") }
+    val xfCount = Cookies.parse(cookie).keys.count { it.startsWith("xf_") }
     HintText(
         if (xfCount > 0) "Đã có $xfCount cookie xf_* cho forum proxy." else "Chưa có cookie forum. Đăng nhập qua WebView /forum/login/."
     )

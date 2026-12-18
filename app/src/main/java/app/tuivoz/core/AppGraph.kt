@@ -18,18 +18,11 @@ class AppGraph(context: Context) {
     val settings = SettingsStore(context)
     val filters = FilterStore(context)
     val stickers = StickerStore(context)
-    val appState = AppState(api, secure, prefs, webProfiles)
+    val appState = AppState(api, prefs, webProfiles)
     val auth = AuthRepository(api, prefs, appState, webProfiles)
     val catalogs = CatalogRepository(api, prefs)
 
     init {
         api.onSessionExpired = { appState.markExpired() }
-    }
-
-    fun forumCookieHeader(): String = prefs.forumCookie
-
-    fun setForumCookies(cookies: Map<String, String>) {
-        val parts = cookies.filterKeys { it.startsWith("xf_") }.map { "${it.key}=${it.value}" }
-        prefs.forumCookie = parts.joinToString("; ")
     }
 }

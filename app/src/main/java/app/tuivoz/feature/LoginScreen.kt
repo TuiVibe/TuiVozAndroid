@@ -232,9 +232,7 @@ fun LoginScreen(
                         LoginStep(
                             number = 3,
                             text = buildAnnotatedString {
-                                append("Sau khi đăng nhập, quay lại đây bấm ")
-                                withStyle(bold) { append("Đăng nhập với voz.vn") }
-                                append(" thêm một lần nữa là xong.")
+                                append("Sau khi bấm Authorize, app tự quay lại và hoàn tất đăng nhập.")
                             },
                             color = tv.text
                         )

@@ -55,6 +55,7 @@ import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -136,6 +137,8 @@ fun SearchScreen(onResults: (Long, String, String) -> Unit) {
                                         searchId = searchIdFrom(created) ?: throw IllegalStateException("Không tạo được tìm kiếm.")
                                         onResults(searchId, kw, "")
                                     }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     error = e.message ?: "Tìm kiếm thất bại."
                                     toast(context, error.orEmpty())
@@ -190,6 +193,8 @@ fun SearchResultsScreen(
                 SearchResultRow(post, thread)
             }
             pagination = Pagination.from(res.obj("pagination"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Không tải được kết quả."
         } finally {

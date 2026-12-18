@@ -39,8 +39,8 @@ import app.tuivoz.stickers.StickerRules
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -142,15 +142,9 @@ private fun buildBackupJson(
 ): String {
     val out = JSONObject()
     out.put("settings", SettingsDefaults.toJson(settings))
-    val fArr = JSONArray()
-    filters.forEach { fArr.put(FilterEngine.toJson(it)) }
-    out.put("filters", fArr)
-    val aArr = JSONArray()
-    albums.forEach { aArr.put(StickerRules.toJson(it)) }
-    out.put("albums", aArr)
-    val rArr = JSONArray()
-    recent.forEach { rArr.put(StickerRules.toJson(it)) }
-    out.put("recent", rArr)
+    out.put("filters", FilterEngine.filtersToJsonArray(filters))
+    out.put("albums", StickerRules.albumsToJsonArray(albums))
+    out.put("recent", StickerRules.imagesToJsonArray(recent))
     return out.toString(2)
 }
 
@@ -164,25 +158,13 @@ private fun restoreBackupJson(graph: AppGraph, text: String) {
     val settingsObj = root.obj("settings") ?: root
     graph.settings.save(SettingsDefaults.fromJson(settingsObj))
     root.optJSONArray("filters")?.let { arr ->
-        val list = ArrayList<UserFilter>()
-        for (i in 0 until arr.length()) {
-            FilterEngine.normalizeFilter(arr.optJSONObject(i))?.let { list.add(it) }
-        }
-        graph.filters.restore(list, addOnly = false)
+        graph.filters.restore(FilterEngine.parseFilters(arr), addOnly = false)
     }
     root.optJSONArray("albums")?.let { arr ->
-        val list = ArrayList<StickerAlbum>()
-        for (i in 0 until arr.length()) {
-            StickerRules.normalizeAlbum(arr.optJSONObject(i))?.let { list.add(it) }
-        }
-        graph.stickers.restoreAlbums(list, addOnly = false)
+        graph.stickers.restoreAlbums(StickerRules.parseAlbums(arr), addOnly = false)
     }
     root.optJSONArray("recent")?.let { arr ->
-        val list = ArrayList<StickerImage>()
-        for (i in 0 until arr.length()) {
-            StickerRules.normalizeImage(arr.optJSONObject(i))?.let { list.add(it) }
-        }
-        graph.stickers.restoreRecent(list, addOnly = false)
+        graph.stickers.restoreRecent(StickerRules.parseImages(arr), addOnly = false)
     }
 }
 
@@ -215,6 +197,8 @@ fun AccountSettingsTab(graph: AppGraph, onLoggedOut: () -> Unit) {
                                 try {
                                     graph.appState.switchAccount(acc.userId)
                                     toast(context, "Đã chuyển sang ${acc.username}")
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) { toast(context, e.message ?: "Chuyển thất bại.") }
                             }
                         }, small = true, primary = false)

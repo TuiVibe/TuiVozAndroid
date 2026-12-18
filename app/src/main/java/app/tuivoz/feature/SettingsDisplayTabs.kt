@@ -1,7 +1,6 @@
 /** Appearance and system settings tabs matching TuiVoz web. */
 package app.tuivoz.feature
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,13 +20,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.core.AppGraph
 import app.tuivoz.core.normalizeTuiVozBaseUrl
-import app.tuivoz.data.findUserByName
+import app.tuivoz.data.resolveMimicUser
 import app.tuivoz.settings.AnonMimic as SettingsAnonMimic
 import app.tuivoz.settings.SettingsDefaults
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -166,14 +166,12 @@ fun SystemSettingsTab(graph: AppGraph) {
             if (input.isBlank()) return@TvButton
             scope.launch {
                 try {
-                    val username = if (input.startsWith("http")) {
-                        Regex("/u/([^/?#]+)").find(input)?.groupValues?.get(1)
-                            ?: throw IllegalStateException("Link hồ sơ không hợp lệ.")
-                    } else input.trimStart('@')
-                    val user = graph.api.findUserByName(username)
+                    val user = graph.api.resolveMimicUser(input)
                     graph.settings.setAnonMimic(SettingsAnonMimic(user.userId, user.username, user.avatarUrls))
                     mimicError = null
                     mimicInput = ""
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     mimicError = e.message ?: "Không đặt được."
                 }
@@ -285,6 +283,15 @@ fun SystemSettingsTab(graph: AppGraph) {
         val clean = normalizeTuiVozBaseUrl(baseUrl)
         if (clean == null) {
             baseUrlError = "Link TuiVoz không hợp lệ."
+        } else if (clean != graph.prefs.baseUrl) {
+            scope.launch {
+                graph.appState.logout(null)
+                graph.prefs.baseUrl = clean
+                graph.catalogs.invalidate()
+                baseUrl = graph.prefs.baseUrl
+                baseUrlError = null
+                toast(context, "Đã lưu máy chủ. Hãy đăng nhập lại.")
+            }
         } else {
             graph.prefs.baseUrl = clean
             graph.catalogs.invalidate()
