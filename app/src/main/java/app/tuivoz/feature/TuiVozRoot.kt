@@ -430,6 +430,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     focusPostId = screen.focusPostId,
                     onBack = pop,
                     onOpenUser = openUser,
+                    onOpenConversation = openConversation,
                     onOpenForum = openForum
                 )
                 is Screen.ComposeThread -> ComposeThreadScreen(

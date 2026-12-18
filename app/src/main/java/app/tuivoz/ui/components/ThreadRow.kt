@@ -44,13 +44,15 @@ fun ThreadRow(
     sticky: Boolean = false,
     showForum: Boolean = false,
     onClick: () -> Unit,
-    onUserClick: (Long) -> Unit = {}
+    onUserClick: (Long) -> Unit = {},
+    onOpenConversation: (Long) -> Unit = {}
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val full = settings.fullNumbers == "all"
     val starter = thread.user
+    var memberTarget by remember { mutableStateOf<Long?>(null) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -62,7 +64,7 @@ fun ThreadRow(
             Avatar(
                 user = starter,
                 size = 36.dp,
-                onClick = if (thread.userId > 0) ({ onUserClick(thread.userId) }) else null
+                onClick = if (thread.userId > 0) ({ memberTarget = thread.userId }) else null
             )
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
@@ -109,7 +111,8 @@ fun ThreadRow(
                         fontSize = (12 * uiScale).sp,
                         textDecoration = if (banned) TextDecoration.LineThrough else null,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(enabled = thread.userId > 0) { memberTarget = thread.userId }
                     )
                     Text(
                         text = buildString {
@@ -128,6 +131,23 @@ fun ThreadRow(
                 }
             }
         }
+    }
+
+    val target = memberTarget
+    if (target != null && target > 0L) {
+        MemberCardPopup(
+            userId = target,
+            fallbackUser = if (thread.userId == target) starter else null,
+            onDismiss = { memberTarget = null },
+            onOpenProfile = { id ->
+                memberTarget = null
+                onUserClick(id)
+            },
+            onOpenConversation = { id ->
+                memberTarget = null
+                onOpenConversation(id)
+            }
+        )
     }
 }
 

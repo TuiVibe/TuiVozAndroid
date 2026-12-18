@@ -77,6 +77,7 @@ fun ThreadScreen(
     focusPostId: Long? = null,
     onBack: () -> Unit,
     onOpenUser: (Long) -> Unit,
+    onOpenConversation: (Long) -> Unit = {},
     onOpenForum: (Long, String) -> Unit
 ) {
     val tv = tvColors()
@@ -449,6 +450,7 @@ fun ThreadScreen(
                             threadTitle = t.title,
                             threadPage = postPages[post.postId] ?: page,
                             onUserClick = onOpenUser,
+                            onOpenConversation = onOpenConversation,
                             onQuote = {
                                 val block = BbCode.quoteBlock(post)
                                 replyText = if (replyText.isBlank()) "$block\n" else "${replyText.trimEnd()}\n$block\n"

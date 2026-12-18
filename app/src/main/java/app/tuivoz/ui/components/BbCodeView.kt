@@ -39,9 +39,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -235,13 +237,19 @@ private data class HtmlBlock(
     val quoteSourceText: String = "",
     val quoteSourceHref: String = "",
     val quoteHtml: String = "",
-    val isQuote: Boolean = false
+    val isQuote: Boolean = false,
+    val spoilerTitle: String = "",
+    val spoilerHtml: String = "",
+    val isSpoiler: Boolean = false
 )
 
 private val unfurlOpenRe = Regex("<div\\b[^>]*\\bclass\\s*=\\s*\"[^\"]*bbCodeBlock--unfurl[^\"]*\"[^>]*>", RegexOption.IGNORE_CASE)
 private val anchorImgRe = Regex("<a\\b([^>]*)>\\s*<img\\b([^>]*)>\\s*</a>", RegexOption.IGNORE_CASE)
 private val imgTagRe = Regex("<img\\b([^>]*)>", RegexOption.IGNORE_CASE)
 private val divTagRe = Regex("(?i)<(/?)div\\b[^>]*>")
+private val spoilerOpenRe = Regex("<details\\b[^>]*\\bclass\\s*=\\s*\"[^\"]*post-spoiler[^\"]*\"[^>]*>", RegexOption.IGNORE_CASE)
+private val detailsTagRe = Regex("(?i)<(/?)details\\b[^>]*>")
+private val summaryTagRe = Regex("(?is)<summary\\b[^>]*>([\\s\\S]*?)</summary>")
 
 private fun indexOfTag(html: String, tag: String, start: Int): Int =
     html.indexOf(tag, start, ignoreCase = true)
@@ -311,6 +319,222 @@ private fun applyBbcodeImageSizes(html: String, bbcode: String): String {
         val close = if (tag.endsWith("/>")) "/>" else ">"
         tag.removeSuffix(close) + extra + close
     }
+}
+
+private sealed interface SpoilerNode
+private data class SpoilerText(val text: String) : SpoilerNode
+private class SpoilerTag(
+    val tag: String,
+    val arg: String,
+    val children: MutableList<SpoilerNode> = mutableListOf()
+) : SpoilerNode
+
+private val spoilerTokenRe = Regex("\\[(\\/?)([a-z*]+)([^\\]]*)\\]", RegexOption.IGNORE_CASE)
+private val spoilerAtomicTags = setOf("code", "icode", "php", "html")
+private val spoilerColorRe = Regex("^(?:#[0-9a-fA-F]{3,8}|rgba?\\([0-9\\s.,%]+\\)|[a-zA-Z]+)$")
+
+private fun spoilerArgument(value: String): String {
+    var v = value.trim()
+    if (v.startsWith("=")) v = v.substring(1).trim()
+    if (v.length >= 2 && ((v.first() == '"' && v.last() == '"') || (v.first() == '\'' && v.last() == '\''))) {
+        v = v.substring(1, v.length - 1)
+    }
+    return v
+}
+
+private fun parseSpoilerTree(source: String): SpoilerTag {
+    val root = SpoilerTag("root", "")
+    val stack = mutableListOf(root)
+    var last = 0
+    var search = 0
+    while (search < source.length) {
+        val match = spoilerTokenRe.find(source, search) ?: break
+        if (match.range.first > last) stack.last().children.add(SpoilerText(source.substring(last, match.range.first)))
+        last = match.range.last + 1
+        search = last
+        val closing = match.groupValues[1].isNotEmpty()
+        val tag = match.groupValues[2].lowercase()
+        if (closing) {
+            val index = stack.indexOfLast { it.tag == tag }
+            if (index > 0) {
+                while (stack.size > index) stack.removeAt(stack.lastIndex)
+            } else {
+                stack.last().children.add(SpoilerText(match.value))
+            }
+            continue
+        }
+        if (tag in spoilerAtomicTags) {
+            val closeRe = Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE)
+            val close = closeRe.find(source, last)
+            if (close != null) {
+                val node = SpoilerTag(tag, "", mutableListOf(SpoilerText(source.substring(last, close.range.first))))
+                stack.last().children.add(node)
+                last = close.range.last + 1
+                search = last
+                continue
+            }
+        }
+        if (tag == "*" && stack.last().tag == "*") stack.removeAt(stack.lastIndex)
+        val node = SpoilerTag(tag, spoilerArgument(match.groupValues[3]))
+        stack.last().children.add(node)
+        stack.add(node)
+    }
+    if (last < source.length) stack.last().children.add(SpoilerText(source.substring(last)))
+    return root
+}
+
+private fun collectSpoilers(node: SpoilerNode, out: MutableList<SpoilerTag>) {
+    if (node !is SpoilerTag) return
+    if (node.tag == "spoiler") {
+        out.add(node)
+        return
+    }
+    node.children.forEach { collectSpoilers(it, out) }
+}
+
+private fun spoilerPlain(node: SpoilerNode): String = when (node) {
+    is SpoilerText -> node.text
+    is SpoilerTag -> node.children.joinToString("") { spoilerPlain(it) }
+}
+
+private fun htmlEscape(value: String): String = value
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+    .replace("'", "&#39;")
+
+private fun spoilerSafeUrl(value: String): String? {
+    val raw = value.trim()
+    if (raw.isEmpty()) return null
+    return try {
+        val uri = if (raw.startsWith("//")) Uri.parse("https:$raw") else Uri.parse(raw)
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == "http" || scheme == "https") uri.toString()
+        else if (scheme == null) {
+            if (raw.startsWith("/")) "https://voz.vn$raw" else "https://voz.vn/$raw"
+        } else null
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun renderSpoilerNode(node: SpoilerNode): String = when (node) {
+    is SpoilerText -> htmlEscape(node.text).replace("\n", "<br />")
+    is SpoilerTag -> renderSpoilerTag(node)
+}
+
+private fun renderSpoilerTag(node: SpoilerTag): String {
+    val tag = node.tag
+    if (tag == "spoiler") {
+        val title = node.arg.ifBlank { "Spoiler" }
+        return buildString {
+            append("<details class=\"post-spoiler\"><summary>")
+            append(htmlEscape(title))
+            append("</summary>")
+            node.children.forEach { append(renderSpoilerNode(it)) }
+            append("</details>")
+        }
+    }
+    if (tag == "img") {
+        val url = spoilerSafeUrl(spoilerPlain(node))
+        return if (url != null) "<img src=\"${htmlEscape(url)}\" alt=\"\" />" else ""
+    }
+    if (tag == "attach") {
+        val id = spoilerPlain(node).trim()
+        return if (Regex("^\\d+$").matches(id)) {
+            "<img src=\"https://voz.vn/attachments/$id/\" alt=\"Ảnh đính kèm\" />"
+        } else ""
+    }
+    if (tag == "embed") {
+        val url = spoilerSafeUrl(spoilerPlain(node).trim())
+        return if (url != null) "<a href=\"${htmlEscape(url)}\">${htmlEscape(url)}</a>" else ""
+    }
+    val mapped = when (tag) {
+        "b" -> "b"
+        "i" -> "i"
+        "u" -> "u"
+        "s" -> "s"
+        "list" -> "ul"
+        "*" -> "li"
+        "quote" -> "blockquote"
+        "code", "php", "html" -> "pre"
+        "icode" -> "code"
+        "url", "user" -> "a"
+        else -> "span"
+    }
+    val attrs = StringBuilder()
+    if (tag == "quote") {
+        val name = node.arg.split(Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE)).firstOrNull().orEmpty()
+        attrs.append(" class=\"xfBb-quote\" data-name=\"${htmlEscape(name)}\"")
+    } else if (tag == "url" || tag == "user") {
+        val href = if (tag == "user" && Regex("^\\d+$").matches(node.arg)) {
+            "/u/${node.arg}/"
+        } else {
+            spoilerSafeUrl(node.arg.ifBlank { spoilerPlain(node) })
+        }
+        if (href != null) attrs.append(" href=\"${htmlEscape(href)}\"")
+    } else if (tag == "color" && spoilerColorRe.matches(node.arg)) {
+        attrs.append(" style=\"color: ${htmlEscape(node.arg)}\"")
+    } else if (tag == "size") {
+        val m = Regex("^(\\d+)(px)?$").matchEntire(node.arg)
+        if (m != null) {
+            val rawSize = m.groupValues[1].toIntOrNull() ?: 0
+            val px = if (m.groupValues[2].isNotEmpty()) rawSize else 8 + rawSize * 2
+            attrs.append(" style=\"font-size: ${px.coerceIn(10, 36)}px\"")
+        }
+    } else if (tag == "center" || tag == "left" || tag == "right") {
+        attrs.append(" style=\"display: block; text-align: $tag\"")
+    }
+    return buildString {
+        append("<").append(mapped).append(attrs).append(">")
+        node.children.forEach { append(renderSpoilerNode(it)) }
+        append("</").append(mapped).append(">")
+    }
+}
+
+private fun restoreSpoilersHtml(html: String, bbcode: String): String {
+    if (!Regex("\\[spoiler[=\\]]", RegexOption.IGNORE_CASE).containsMatchIn(bbcode)) return html
+    val tree = parseSpoilerTree(bbcode)
+    val spoilers = ArrayList<SpoilerTag>()
+    collectSpoilers(tree, spoilers)
+    val placeholderRe = Regex("<div\\b[^>]*>([^<]*)</div>", RegexOption.IGNORE_CASE)
+    val matches = placeholderRe.findAll(html).filter { m ->
+        val text = Html.fromHtml(m.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        text.length < 200 && text.contains("spoiler", ignoreCase = true)
+    }.toList()
+    if (matches.size != spoilers.size) return html
+    val out = StringBuilder(html.length)
+    var last = 0
+    matches.forEachIndexed { index, match ->
+        out.append(html, last, match.range.first)
+        out.append(renderSpoilerNode(spoilers[index]))
+        last = match.range.last + 1
+    }
+    out.append(html, last, html.length)
+    return out.toString()
+}
+
+private fun findDetailsRange(html: String, contentStart: Int): Pair<Int, Int>? {
+    var depth = 1
+    var scan = contentStart
+    var closeStart = -1
+    var closeEnd = -1
+    while (scan < html.length && depth > 0) {
+        val m = detailsTagRe.find(html, scan) ?: break
+        val closing = m.groupValues[1] == "/"
+        if (closing) {
+            depth--
+            if (depth == 0) {
+                closeStart = m.range.first
+                closeEnd = m.range.last + 1
+            }
+        } else if (!m.value.trimEnd().endsWith("/>")) {
+            depth++
+        }
+        scan = m.range.last + 1
+    }
+    return if (closeStart >= 0) closeStart to closeEnd else null
 }
 
 private fun findDivElementEnd(html: String, openStart: Int, openEnd: Int): Int {
@@ -478,18 +702,37 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
     var pos = 0
     val html = rawHtml
     while (pos < html.length) {
-        val open = indexOfTag(html, "<blockquote", pos)
-        if (open < 0) {
+        val quoteOpen = indexOfTag(html, "<blockquote", pos)
+        val spoilerMatch = spoilerOpenRe.find(html, pos)
+        val spoilerStart = spoilerMatch?.range?.first ?: -1
+        val quoteFirst = quoteOpen >= 0 && (spoilerStart < 0 || quoteOpen < spoilerStart)
+        if (!quoteFirst && spoilerStart >= 0) {
+            addContent(html.substring(pos, spoilerStart))
+            val openEnd = spoilerMatch!!.range.last + 1
+            val range = findDetailsRange(html, openEnd)
+            if (range == null) {
+                addText(html.substring(spoilerStart))
+                break
+            }
+            val inner = html.substring(openEnd, range.first)
+            val summary = summaryTagRe.find(inner)
+            val title = if (summary != null) stripHtmlText(summary.groupValues[1]) else "Spoiler"
+            val content = if (summary != null) inner.substring(summary.range.last + 1) else inner
+            blocks.add(HtmlBlock(spoilerTitle = title, spoilerHtml = content, isSpoiler = true))
+            pos = range.second
+            continue
+        }
+        if (quoteOpen < 0) {
             addContent(html.substring(pos))
             break
         }
-        addContent(html.substring(pos, open))
-        val openEnd = html.indexOf('>', open)
+        addContent(html.substring(pos, quoteOpen))
+        val openEnd = html.indexOf('>', quoteOpen)
         if (openEnd < 0) {
-            addText(html.substring(open))
+            addText(html.substring(quoteOpen))
             break
         }
-        val openTag = html.substring(open, openEnd + 1)
+        val openTag = html.substring(quoteOpen, openEnd + 1)
         val name = attrValue(openTag, "data-name")
         var depth = 1
         var scan = openEnd + 1
@@ -515,7 +758,7 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
             }
         }
         if (closeStart < 0) {
-            addText(html.substring(open))
+            addText(html.substring(quoteOpen))
             break
         }
         var content = html.substring(openEnd + 1, closeStart)
@@ -867,19 +1110,81 @@ private fun QuoteBlock(
 }
 
 @Composable
+private fun SpoilerBlock(
+    block: HtmlBlock,
+    fontSizeSp: Float,
+    imageCache: ConcurrentHashMap<String, Drawable>,
+    textColorOverride: Color? = null,
+    indent: Boolean = false
+) {
+    val tv = tvColors()
+    val postScale = LocalPostScale.current
+    var open by remember(block.spoilerTitle, block.spoilerHtml) { mutableStateOf(false) }
+    val title = block.spoilerTitle.ifBlank { "Spoiler" }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (indent) Modifier.padding(start = 10.dp) else Modifier)
+            .padding(top = 4.dp, bottom = if (open) 8.dp else 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(3.dp))
+                .background(tv.quoteBg)
+                .border(1.dp, tv.border, RoundedCornerShape(3.dp))
+                .clickable { open = !open }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (open) "▾" else "▸",
+                color = tv.link,
+                fontSize = (13 * postScale).sp,
+                lineHeight = (18 * postScale).sp
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = title,
+                color = tv.link,
+                fontSize = (13 * postScale).sp,
+                lineHeight = (18 * postScale).sp
+            )
+        }
+        if (open) {
+            Spacer(Modifier.height(10.dp))
+            HtmlBlocksContent(
+                html = block.spoilerHtml,
+                fontSizeSp = fontSizeSp,
+                imageCache = imageCache,
+                textColorOverride = textColorOverride,
+                spoilerIndent = true
+            )
+        }
+    }
+}
+
+@Composable
 private fun HtmlBlocksContent(
     html: String,
     fontSizeSp: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
     modifier: Modifier = Modifier,
     textColorOverride: Color? = null,
-    onImageClick: ((String) -> Unit)? = null
+    onImageClick: ((String) -> Unit)? = null,
+    spoilerIndent: Boolean = false
 ) {
     val blocks = remember(html) { parseBlocks(html) }
     Column(modifier = modifier.fillMaxWidth()) {
         blocks.forEach { block ->
             val unfurl = block.unfurl
             when {
+                block.isSpoiler -> SpoilerBlock(
+                    block = block,
+                    fontSizeSp = fontSizeSp,
+                    imageCache = imageCache,
+                    textColorOverride = textColorOverride,
+                    indent = spoilerIndent
+                )
                 unfurl != null -> UnfurlCard(unfurl = unfurl)
                 block.imageUrl.isNotBlank() -> PostImageBlock(
                     rawUrl = block.imageUrl,
@@ -919,7 +1224,9 @@ fun BbCodeView(
     val imageCache = remember { ConcurrentHashMap<String, Drawable>() }
     val sourceHtml = remember(html, bbcode, apiBase) {
         val raw = html?.takeIf { it.isNotBlank() } ?: BbCode.fallbackHtml(bbcode.orEmpty())
-        applyBbcodeImageSizes(normalizeHtml(raw, apiBase), bbcode.orEmpty())
+        val normalized = normalizeHtml(raw, apiBase)
+        val restored = restoreSpoilersHtml(normalized, bbcode.orEmpty())
+        applyBbcodeImageSizes(restored, bbcode.orEmpty())
     }
     HtmlBlocksContent(
         html = sourceHtml,

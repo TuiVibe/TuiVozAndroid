@@ -83,6 +83,7 @@ fun PostCard(
     threadTitle: String = "",
     threadPage: Int = 1,
     onUserClick: (Long) -> Unit = {},
+    onOpenConversation: (Long) -> Unit = {},
     onQuote: () -> Unit = {},
     onReply: () -> Unit = {},
     onEdit: (() -> Unit)? = null,
@@ -107,6 +108,7 @@ fun PostCard(
     var screenshotMenu by remember { mutableStateOf(false) }
     var screenshotBytes by remember { mutableStateOf<ByteArray?>(null) }
     var postNumberMenu by remember { mutableStateOf(false) }
+    var memberTarget by remember { mutableStateOf<Long?>(null) }
 
     Column(
         modifier = modifier
@@ -124,7 +126,7 @@ fun PostCard(
             Avatar(
                 user = user,
                 size = 48.dp,
-                onClick = if (post.userId > 0) ({ onUserClick(post.userId) }) else null
+                onClick = if (post.userId > 0) ({ memberTarget = post.userId }) else null
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -137,7 +139,7 @@ fun PostCard(
                     textDecoration = if (settings.bannedUsers == "all" && user?.isBanned == true) TextDecoration.LineThrough else null,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = post.userId > 0) { onUserClick(post.userId) }
+                    modifier = Modifier.clickable(enabled = post.userId > 0) { memberTarget = post.userId }
                 )
                 if (!user?.userTitle.isNullOrBlank()) {
                     Text(
@@ -424,6 +426,23 @@ fun PostCard(
                 }
             }
         }
+    }
+
+    val target = memberTarget
+    if (target != null && target > 0L) {
+        MemberCardPopup(
+            userId = target,
+            fallbackUser = if (post.userId == target) user else null,
+            onDismiss = { memberTarget = null },
+            onOpenProfile = { id ->
+                memberTarget = null
+                onUserClick(id)
+            },
+            onOpenConversation = { id ->
+                memberTarget = null
+                onOpenConversation(id)
+            }
+        )
     }
 }
 
