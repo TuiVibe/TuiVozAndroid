@@ -63,7 +63,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 @Composable
-fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
+fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableState<Uri?>) {
     val tv = tvColors()
     val context = LocalContext.current
     val settings by graph.settings.settings.collectAsState()
@@ -214,6 +214,25 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
 
     val currentEntry = stack.last()
     val current = currentEntry.screen
+    LaunchedEffect(deepLink.value, session.loaded, baseUrlConfigured) {
+        val uri = deepLink.value ?: return@LaunchedEffect
+        if (!baseUrlConfigured || !session.loaded) return@LaunchedEffect
+        deepLink.value = null
+        try {
+            when (val target = resolveNavTarget(graph.api, uri.toString())) {
+                is NavTarget.InApp -> reset(target.screen)
+                is NavTarget.External -> openUrl(context, target.url)
+                is NavTarget.Login -> {
+                    loginError = null
+                    if (session.loggedIn) loginOverlay = true else guestMode = false
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            toast(context, e.message ?: "Không mở được liên kết.")
+        }
+    }
     LaunchedEffect(current, settings.vozSupport, session.loggedIn) {
         if (settings.vozSupport && session.loggedIn && graph.prefs.forumCookie.isNotBlank()) {
             try {

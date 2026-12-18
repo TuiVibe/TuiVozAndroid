@@ -35,6 +35,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="vozma26" android:host="oauth" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="voz.vn" android:pathPrefix="/t/" />
+                <data android:scheme="https" android:host="www.voz.vn" android:pathPrefix="/t/" />
+                <data android:scheme="http" android:host="voz.vn" android:pathPrefix="/t/" />
+                <data android:scheme="http" android:host="www.voz.vn" android:pathPrefix="/t/" />
+            </intent-filter>
         </activity>
 
         <provider

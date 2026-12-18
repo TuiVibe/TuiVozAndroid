@@ -52,7 +52,7 @@ TuiVozApp (Application)
 ### Startup flow
 
 1. `TuiVozApp.onCreate()` creates `AppGraph` and schedules `UnreadPollWorker` every 15 minutes with network constraint.
-2. `MainActivity.onCreate()` captures `vozma26://oauth` deep links and requests `POST_NOTIFICATIONS` on Android 13+.
+2. `MainActivity.onCreate()` captures `vozma26://oauth` deep links and `voz.vn/t/...` app links and requests `POST_NOTIFICATIONS` on Android 13+.
 3. `TuiVozRoot` checks `graph.prefs.hasBaseUrl`. On first launch (no saved TuiVoz host), `BaseUrlSetupScreen` asks for the TuiVoz link/domain; `normalizeTuiVozBaseUrl()` strips path/query/fragment to the origin (e.g. `https://tuivoz.vercel.app`) and saves it.
 4. `TuiVozRoot` calls `graph.appState.refresh(silent = true)`.
    - No token → session `loaded = true`, `loggedIn = false` → guest home (unless user opens login).
@@ -65,7 +65,14 @@ TuiVozApp (Application)
 
 ### Navigation
 
-`Screen` sealed class in `feature/Navigation.kt`; `TuiVozRoot` owns a simple back stack (`List<Screen>`). Back button pops; header/nav items reset to root screens. Deep links from custom shortcuts (`/f/...`, `/t/...`, `/s/...`, `/new`, `/search`, `/direct-messages`, `/alerts`, `/bookmarks`, `/watched`, `/cai-dat`) are handled in `openShortcut`.
+`Screen` sealed class in `feature/Navigation.kt`; `TuiVozRoot` owns a simple back stack (`List<Screen>`). Back button pops; header/nav items reset to root screens. Shortcut and deep-link URLs are parsed by `feature/NavLink.kt` (`resolveNavTarget`), which mirrors TuiVoz web routes. Deep links from custom shortcuts (`/f/...`, `/t/...`, `/s/...`, `/new`, `/search`, `/direct-messages`, `/alerts`, `/bookmarks`, `/watched`, `/cai-dat`) are handled in `openShortcut`.
+
+Android app-link deep links (`MainActivity` + manifest intent filter for `voz.vn`/`www.voz.vn` `/t/` URLs) open in-app:
+- Thread post link `https://voz.vn/t/<slug>.<threadId>/post-<postId>` → thread page containing that post, scrolled to the post.
+- Thread link `https://voz.vn/t/<slug>.<threadId>/` → thread page 1 at top.
+- Thread page link `https://voz.vn/t/<slug>.<threadId>/page-<N>/` → thread page `N` at top.
+- `https://voz.vn/t/<slug>.<threadId>/unread` → first unread post via `/unread` resolution.
+The OS shows the standard "open with" chooser because `voz.vn` does not host Digital Asset Links for this app.
 
 ---
 

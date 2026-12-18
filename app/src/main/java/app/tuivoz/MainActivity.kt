@@ -19,6 +19,7 @@ import app.tuivoz.settings.TuiVozTheme
 
 class MainActivity : ComponentActivity() {
     private val oauthUri = mutableStateOf<Uri?>(null)
+    private val deepLink = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         oauthUri.value = oauthFromIntent(intent)
+        deepLink.value = threadLinkFromIntent(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -36,7 +38,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by graph.settings.settings.collectAsState()
             TuiVozTheme(settings) {
-                TuiVozRoot(graph = graph, oauthUri = oauthUri)
+                TuiVozRoot(graph = graph, oauthUri = oauthUri, deepLink = deepLink)
             }
         }
     }
@@ -45,10 +47,19 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         oauthFromIntent(intent)?.let { oauthUri.value = it }
+        threadLinkFromIntent(intent)?.let { deepLink.value = it }
     }
 
     private fun oauthFromIntent(intent: Intent?): Uri? {
         val data = intent?.data ?: return null
         return if (data.scheme == "vozma26" && data.host == "oauth") data else null
+    }
+
+    private fun threadLinkFromIntent(intent: Intent?): Uri? {
+        val data = intent?.data ?: return null
+        if (data.scheme != "http" && data.scheme != "https") return null
+        val host = data.host?.lowercase().orEmpty()
+        if (host != "voz.vn" && host != "www.voz.vn") return null
+        return data
     }
 }
