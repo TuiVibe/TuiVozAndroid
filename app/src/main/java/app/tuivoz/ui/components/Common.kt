@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Button
@@ -31,17 +35,29 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -299,61 +315,180 @@ fun PaginationBar(
     onScrollArm: (() -> Unit)? = null
 ) {
     val tv = tvColors()
+    val scale = LocalUiScale.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val mobile = screenWidthDp <= 620
+    val hideFar = screenWidthDp <= 400
     if (pagination.lastPage <= 1 && pagination.total == 0) return
+    if (pagination.lastPage <= 1) return
+    val current = pagination.currentPage
+    val last = pagination.lastPage
+    val pages = sortedSetOf<Int>()
+    listOf(1, last, current, current - 1, current + 1, current - 2, current + 2)
+        .forEach { if (it in 1..last) pages.add(it) }
+
+    val navPadding = when {
+        compact -> Modifier.padding(vertical = 6.dp)
+        mobile -> Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+        else -> Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+    }
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 10.dp),
+        modifier = modifier.fillMaxWidth().then(navPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        if (pagination.currentPage > 1) {
-            PageChip("‹", onClick = { onPage(pagination.currentPage - 1) })
+        if (current > 1) {
+            PageChip("‹ Trước", onClick = { onPage(current - 1) }, mobile = mobile, bold = true)
         }
-        val start = maxOf(1, pagination.currentPage - 2)
-        val end = minOf(pagination.lastPage, pagination.currentPage + 2)
-        for (p in start..end) {
-            PageChip(p.toString(), active = p == pagination.currentPage, onClick = { onPage(p) })
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            var prev = 0
+            for (n in pages) {
+                if (prev != 0 && n - prev > 1) {
+                    PageJumpButton(lastPage = last, mobile = mobile, onGo = onPage)
+                }
+                val far = n != 1 && n != last && kotlin.math.abs(n - current) > 1
+                if (!far || !hideFar) {
+                    PageChip(n.toString(), active = n == current, onClick = { onPage(n) }, mobile = mobile)
+                }
+                prev = n
+            }
         }
-        if (pagination.currentPage < pagination.lastPage) {
-            PageChip("›", onClick = { onPage(pagination.currentPage + 1) })
+        if (current < last) {
+            PageChip("Sau ›", onClick = { onPage(current + 1) }, mobile = mobile, bold = true)
         }
         if (showScrollArm && onScrollArm != null) {
+            val minSize = if (mobile) 26.dp else 30.dp
+            val hPad = if (mobile) 6.dp else 9.dp
+            val vPad = if (mobile) 4.dp else 5.dp
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(2.dp))
                     .background(if (scrollArmed) tv.blockHeaderBg else tv.surfaceAccent)
                     .clickable(enabled = !scrollArmed) { onScrollArm() }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .defaultMinSize(minWidth = minSize, minHeight = minSize)
+                    .padding(horizontal = hPad, vertical = vPad),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "⇣",
                     color = if (scrollArmed) tv.onDark else if (tv.isDark) tv.text else tv.link,
-                    fontSize = uiSp(13),
+                    fontSize = ((if (mobile) 13f else 14f) * scale).sp,
+                    lineHeight = ((if (mobile) 18.2f else 19.6f) * scale).sp,
                     fontWeight = if (scrollArmed) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
         }
-        Spacer(Modifier.weight(1f))
-        Text("Trang ${pagination.currentPage} / ${pagination.lastPage}", color = tv.dimmed, fontSize = uiSp(13))
     }
 }
 
 @Composable
-private fun PageChip(text: String, active: Boolean = false, onClick: () -> Unit) {
+private fun PageChip(
+    text: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+    mobile: Boolean,
+    bold: Boolean = false
+) {
     val tv = tvColors()
+    val scale = LocalUiScale.current
+    val minSize = if (mobile) 26.dp else 30.dp
+    val hPad = if (mobile) 6.dp else 9.dp
+    val vPad = if (mobile) 4.dp else 5.dp
+    val fontSize = (if (mobile) 13f else 14f) * scale
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(2.dp))
             .background(if (active) tv.blockHeaderBg else tv.surfaceAccent)
             .clickable(enabled = !active) { onClick() }
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .defaultMinSize(minWidth = minSize)
+            .padding(horizontal = hPad, vertical = vPad),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = if (active) tv.onDark else if (tv.isDark) tv.text else tv.link,
-            fontSize = uiSp(13),
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+            fontSize = fontSize.sp,
+            lineHeight = (fontSize * 1.4f).sp,
+            fontWeight = if (active || bold) FontWeight.SemiBold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun PageJumpButton(lastPage: Int, mobile: Boolean, onGo: (Int) -> Unit) {
+    val tv = tvColors()
+    val scale = LocalUiScale.current
+    val minSize = if (mobile) 26.dp else 30.dp
+    val hPad = if (mobile) 6.dp else 9.dp
+    val vPad = if (mobile) 4.dp else 5.dp
+    val fontSize = (if (mobile) 13f else 14f) * scale
+    var editing by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    if (!editing) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(2.dp))
+                .background(tv.surfaceAccent)
+                .clickable { editing = true }
+                .defaultMinSize(minWidth = minSize)
+                .padding(horizontal = hPad, vertical = vPad),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "…",
+                color = if (tv.isDark) tv.text else tv.link,
+                fontSize = fontSize.sp,
+                lineHeight = (fontSize * 1.4f).sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    } else {
+        val focusRequester = remember { FocusRequester() }
+        var hadFocus by remember { mutableStateOf(false) }
+        val go = {
+            val n = text.toIntOrNull()
+            if (n != null) onGo(n.coerceIn(1, lastPage))
+            editing = false
+        }
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        Box(
+            modifier = Modifier
+                .width(62.dp)
+                .height((fontSize * 1.4f + vPad.value * 2f).dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(tv.surface)
+                .border(1.dp, tv.blockHeaderBg, RoundedCornerShape(2.dp))
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it.filter { ch -> ch.isDigit() }.take(7) },
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = tv.text,
+                    fontSize = fontSize.sp,
+                    lineHeight = (fontSize * 1.4f).sp,
+                    textAlign = TextAlign.Center
+                ),
+                cursorBrush = SolidColor(tv.link),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { go() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged {
+                        if (it.isFocused) hadFocus = true
+                        else if (hadFocus) editing = false
+                    }
+            )
+        }
     }
 }
 

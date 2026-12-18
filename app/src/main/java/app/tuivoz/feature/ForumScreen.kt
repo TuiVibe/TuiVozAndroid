@@ -168,7 +168,7 @@ fun ForumScreen(
                 }
             }
             item {
-                PaginationBar(pagination, onPage = { page = it })
+                PaginationBar(pagination, onPage = { page = it }, compact = true)
             }
         }
     }
@@ -229,6 +229,6 @@ fun NewThreadsScreen(
                 }
             }
         }
-        item { PaginationBar(pagination, onPage = { page = it }) }
+        item { PaginationBar(pagination, onPage = { page = it }, compact = true) }
     }
 }

@@ -410,6 +410,7 @@ private class VisualEditText(context: Context) : EditText(context) {
     }
 
     private var selectedSpan: BbImageSpan? = null
+    var suppressTextEvents: Boolean = false
     private var dragSpan: BbImageSpan? = null
     private var dragStartX = 0f
     private var dragStartWidthPx = 0f
@@ -442,11 +443,34 @@ private class VisualEditText(context: Context) : EditText(context) {
         invalidate()
     }
 
+    fun setOverlayScale(scale: Float) {
+        badgeTextPaint.textSize = dp(11f) * scale
+        invalidate()
+    }
+
     fun clearImageSelection() {
         if (selectedSpan != null) {
             selectedSpan = null
             invalidate()
         }
+    }
+
+    fun rebuildTextLayout() {
+        val current = text ?: return
+        val start = selectionStart
+        val end = selectionEnd
+        val copy = SpannableStringBuilder(current)
+        suppressTextEvents = true
+        try {
+            setText(copy)
+            if (start >= 0 && end >= 0) {
+                setSelection(min(start, end).coerceIn(0, copy.length), max(start, end).coerceIn(0, copy.length))
+            }
+        } finally {
+            suppressTextEvents = false
+        }
+        requestLayout()
+        invalidate()
     }
 
     fun clearSelectionIfMissing() {
@@ -479,7 +503,7 @@ private class VisualEditText(context: Context) : EditText(context) {
         val padH = dp(6f)
         val padV = dp(1f)
         val badgeW = badgeTextPaint.measureText(label) + padH * 2
-        val badgeH = (fm.descent - fm.ascent) + padV * 2
+        val badgeH = max(badgeTextPaint.textSize * 1.6f, fm.descent - fm.ascent) + padV * 2
         val right = bounds.right - dp(1f)
         val top = bounds.bottom + dp(2f)
         return RectF(right - badgeW, top, right, top + badgeH)
@@ -525,7 +549,8 @@ private class VisualEditText(context: Context) : EditText(context) {
             if (b != null) {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     val badge = badgeRect(b, span)
-                    if (badge.contains(event.x, event.y)) {
+                    val badgeHit = RectF(badge.left - dp(4f), badge.top - dp(4f), badge.right + dp(4f), badge.bottom + dp(4f))
+                    if (badgeHit.contains(event.x, event.y)) {
                         downX = event.x
                         downY = event.y
                         moved = true
@@ -553,7 +578,6 @@ private class VisualEditText(context: Context) : EditText(context) {
                     val newWidthDp = max(16, (newWidthPx / density).roundToInt())
                     val newHeightDp = max(1, (newWidthDp * activeDrag.aspect).roundToInt())
                     activeDrag.updateSize(newWidthDp, newHeightDp)
-                    requestLayout()
                     invalidate()
                     return true
                 }
@@ -596,12 +620,15 @@ private class VisualEditText(context: Context) : EditText(context) {
             return
         }
         val b = imageBounds(span) ?: return
+        canvas.save()
+        canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawRect(b, dashedPaint)
+        val radius = dp(2f)
         for (left in listOf(true, false)) {
             for (top in listOf(true, false)) {
                 val r = handleRect(b, left, top)
-                canvas.drawRect(r, handlePaint)
-                canvas.drawRect(r, handleBorderPaint)
+                canvas.drawRoundRect(r, radius, radius, handlePaint)
+                canvas.drawRoundRect(r, radius, radius, handleBorderPaint)
             }
         }
         val badge = badgeRect(b, span)
@@ -612,6 +639,7 @@ private class VisualEditText(context: Context) : EditText(context) {
         val padV = dp(1f)
         val ty = badge.top - fm.ascent + padV
         canvas.drawText(label, badge.left + padH, ty, badgeTextPaint)
+        canvas.restore()
     }
 }
 
@@ -669,6 +697,7 @@ fun VisualEditor(
                     textSize = 15f * uiScale
                     typeface = typefaceFor(ctx, fontName) ?: Typeface.DEFAULT
                     setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
+                    setOverlayScale(uiScale)
                     onContentChanged = {
                         val editable = text
                         if (editable != null) emitVisual(editable)
@@ -682,7 +711,7 @@ fun VisualEditor(
                         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                         override fun afterTextChanged(s: Editable?) {
-                            if (state.updating || s == null) return
+                            if (suppressTextEvents || state.updating || s == null) return
                             clearSelectionIfMissing()
                             emitVisual(s)
                         }
@@ -695,6 +724,7 @@ fun VisualEditor(
                 view.textSize = 15f * uiScale
                 view.typeface = typefaceFor(context, fontName) ?: Typeface.DEFAULT
                 view.setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
+                view.setOverlayScale(uiScale)
                 if (state.lastSerialized != bbcode) {
                     state.updating = true
                     view.clearImageSelection()
@@ -703,7 +733,7 @@ fun VisualEditor(
                         bbcode = bbcode,
                         proxy = settings.proxyImages,
                         placeholderColor = tv.surfaceRaised.toArgb(),
-                        onChanged = { view.post { view.requestLayout(); view.invalidate() } }
+                        onChanged = { view.rebuildTextLayout() }
                     )
                     view.setText(spanned)
                     state.lastSerialized = bbcode
