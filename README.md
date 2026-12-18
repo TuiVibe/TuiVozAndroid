@@ -11,7 +11,7 @@ All TuiVoz web client-side behavior is ported to Kotlin modules: settings, theme
 - **Auth**: first-run TuiVoz host setup (domain or full link normalized to origin), OAuth2 + PKCE via TuiVoz-hosted `/api/v1/auth/mobile-login` in an in-app WebView, redirect `vozma26://oauth`, encrypted session token storage (Android Keystore AES/GCM), multi-account switch/logout.
 - **Forum**: node tree, forum/search-forum threads, new threads feed, pagination, create thread, sticky/locked/unread markers.
 - **Thread**: post rendering (HTML + BBCode fallback + smilies/images), reactions with catalog/counts/reactor list, bookmark, report, warn, edit/delete post, quote/reply, watch, mark read, move/update/delete thread, attachments upload/delete/download.
-- **Editor**: BBCode toolbar, gallery image picker + pik.vn upload, auto preview with image resize, smilies catalog + unicode emoji, sticker picker (recent + albums), attachment key/upload flow.
+- **Editor**: visual BBCode editor with inline image/sticker preview + web-style resize overlay, source mode toggle, gallery image picker + pik.vn upload, smilies catalog + unicode emoji, sticker picker (recent + albums), attachment key/upload flow.
 - **Search**: post/thread search, member search, results with pagination.
 - **Alerts & DM**: alerts list/mark read, conversations list/detail/reply/edit/leave/create, polling worker for unread notifications.
 - **Users**: profile header, wall posts, wall comments, create post/comment, DM from profile.

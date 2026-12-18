@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -56,7 +55,6 @@ import androidx.core.content.ContextCompat
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
-import app.tuivoz.bbcode.BbImageTag
 import app.tuivoz.core.int
 import app.tuivoz.core.obj
 import app.tuivoz.core.str
@@ -66,7 +64,6 @@ import app.tuivoz.stickers.PikUploader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 data class UploadedAttachment(
     val attachmentId: Long,
@@ -150,10 +147,8 @@ fun RichEditor(
     val attachments = remember { mutableStateListOf<UploadedAttachment>() }
     var showSmilies by remember { mutableStateOf(false) }
     var showStickers by remember { mutableStateOf(false) }
-    var showPreview by remember { mutableStateOf(value.contains("[IMG", ignoreCase = true)) }
-    var resizeTarget by remember { mutableStateOf<BbImageTag?>(null) }
-    var resizeWidth by remember { mutableStateOf("") }
-    var resizeError by remember { mutableStateOf<String?>(null) }
+    var visualMode by remember { mutableStateOf(true) }
+    val visualController = remember { VisualEditorController() }
     val history = remember { mutableStateListOf(value) }
     var historyPos by remember { mutableStateOf(0) }
 
@@ -195,6 +190,10 @@ fun RichEditor(
     }
 
     fun insertAtCursor(text: String) {
+        if (visualMode && visualController.editText != null) {
+            visualController.insertAtCursor(text)
+            return
+        }
         val start = tfv.selection.start.coerceIn(0, tfv.text.length)
         val end = tfv.selection.end.coerceIn(0, tfv.text.length)
         val next = tfv.text.substring(0, start) + text + tfv.text.substring(end)
@@ -203,6 +202,10 @@ fun RichEditor(
     }
 
     fun wrap(open: String, close: String, hint: String) {
+        if (visualMode && visualController.editText != null) {
+            visualController.wrap(open, close, hint)
+            return
+        }
         val start = tfv.selection.min.coerceIn(0, tfv.text.length)
         val end = tfv.selection.max.coerceIn(0, tfv.text.length)
         val selected = tfv.text.substring(start, end).ifBlank { hint }
@@ -212,6 +215,10 @@ fun RichEditor(
     }
 
     fun clearSelectionFormat() {
+        if (visualMode && visualController.editText != null) {
+            visualController.clearSelectionFormat()
+            return
+        }
         val start = tfv.selection.min.coerceIn(0, tfv.text.length)
         val end = tfv.selection.max.coerceIn(0, tfv.text.length)
         if (start == end) return
@@ -219,6 +226,17 @@ fun RichEditor(
         val clean = selected.replace(Regex("\\[/?[A-Za-z0-9=]+\\]"), "")
         val next = tfv.text.substring(0, start) + clean + tfv.text.substring(end)
         emit(TextFieldValue(next, TextRange(start + clean.length)))
+    }
+
+    visualController.onGetBbcode = { tfv.text }
+    visualController.onReplace = { start, end, replacement, cursorOffset ->
+        val text = tfv.text
+        val safeStart = start.coerceIn(0, text.length)
+        val safeEnd = end.coerceIn(safeStart, text.length)
+        val next = text.substring(0, safeStart) + replacement + text.substring(safeEnd)
+        val caret = cursorOffset.coerceIn(0, next.length)
+        visualController.pendingCursorOffset = caret
+        emit(TextFieldValue(next, TextRange(caret)))
     }
 
     fun uploadImages(uris: List<Uri>) {
@@ -243,7 +261,6 @@ fun RichEditor(
                 }
                 if (urls.isNotEmpty()) {
                     insertAtCursor(urls.joinToString("\n") { BbCode.imageBbcode(it) })
-                    showPreview = true
                 }
             } finally {
                 uploadingImages = false
@@ -356,32 +373,49 @@ fun RichEditor(
                 Spacer(Modifier.weight(1f))
                 EditorToolButton(R.drawable.ic_ed_undo, "Hoàn tác", enabled = historyPos > 0) { undo() }
                 EditorToolButton(R.drawable.ic_ed_redo, "Làm lại", enabled = historyPos < history.lastIndex) { redo() }
-                EditorToolButton(R.drawable.ic_ed_preview, "Xem trước") { showPreview = !showPreview }
-            }
-        }
-        BasicTextField(
-            value = tfv,
-            onValueChange = { emit(it) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = editorMinHeight)
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            textStyle = TextStyle(
-                color = tv.text,
-                fontSize = (15 * uiScale).sp,
-                lineHeight = (22.5 * uiScale).sp,
-                fontFamily = LocalTuiVozFontFamily.current
-            ),
-            cursorBrush = SolidColor(tv.link),
-            decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth()) {
-                    if (tfv.text.isEmpty()) {
-                        Text(placeholder, color = tv.dimmed, fontSize = (15 * uiScale).sp)
-                    }
-                    inner()
+                EditorToolButton(
+                    R.drawable.ic_ed_mode,
+                    if (visualMode) "Chuyển chế độ BBCode" else "Chuyển chế độ soạn thảo"
+                ) {
+                    visualMode = !visualMode
+                    visualController.editText = null
                 }
             }
-        )
+        }
+        if (visualMode) {
+            VisualEditor(
+                bbcode = tfv.text,
+                onValueChange = { code -> emit(TextFieldValue(code, TextRange(code.length))) },
+                controller = visualController,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = placeholder,
+                minHeight = editorMinHeight
+            )
+        } else {
+            BasicTextField(
+                value = tfv,
+                onValueChange = { emit(it) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = editorMinHeight)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                textStyle = TextStyle(
+                    color = tv.text,
+                    fontSize = (15 * uiScale).sp,
+                    lineHeight = (22.5 * uiScale).sp,
+                    fontFamily = LocalTuiVozFontFamily.current
+                ),
+                cursorBrush = SolidColor(tv.link),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth()) {
+                        if (tfv.text.isEmpty()) {
+                            Text(placeholder, color = tv.dimmed, fontSize = (15 * uiScale).sp)
+                        }
+                        inner()
+                    }
+                }
+            )
+        }
         if (attachments.isNotEmpty()) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
                 attachments.forEach { att ->
@@ -487,36 +521,6 @@ fun RichEditor(
                 }
             }
         }
-        if (showPreview) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(tv.editorBg)
-                    .padding(12.dp)
-            ) {
-                BbCodeView(
-                    html = null,
-                    bbcode = tfv.text,
-                    onImageClick = { url ->
-                        val tag = BbCode.imageTags(tfv.text).firstOrNull { it.url == url }
-                        if (tag != null) {
-                            resizeTarget = tag
-                            resizeWidth = (tag.width ?: 200).toString()
-                            resizeError = null
-                        }
-                    }
-                )
-                if (BbCode.imageTags(tfv.text).isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Nhấn vào ảnh để đổi kích thước.",
-                        color = tv.dimmed,
-                        fontSize = (12 * uiScale).sp
-                    )
-                }
-            }
-        }
     }
 
     if (showSmilies) {
@@ -552,88 +556,10 @@ fun RichEditor(
                             TuiVozApp.graph.stickers.addRecent(url, image.base64)
                         }
                         insertAtCursor(BbCode.imageBbcode(url, 80))
-                        showPreview = true
                     } catch (e: Exception) {
                         toast(context, e.message ?: "Không chèn được sticker.")
                     }
                 }
-            }
-        )
-    }
-
-    val pendingResize = resizeTarget
-    if (pendingResize != null) {
-        AlertDialog(
-            onDismissRequest = { resizeTarget = null },
-            title = {
-                Text(
-                    "Đổi kích thước ảnh",
-                    color = tv.text,
-                    fontSize = (18 * uiScale).sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                )
-            },
-            text = {
-                Column(Modifier.fillMaxWidth()) {
-                    TvTextField(
-                        value = resizeWidth,
-                        onValueChange = { value ->
-                            resizeWidth = value.filter { it.isDigit() }.take(4)
-                            resizeError = null
-                        },
-                        label = "Chiều rộng (px)",
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    val error = resizeError
-                    if (!error.isNullOrBlank()) {
-                        Text(
-                            error,
-                            color = tv.dangerText,
-                            fontSize = (12 * uiScale).sp,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TvButton(
-                    text = "Áp dụng",
-                    onClick = {
-                        val width = resizeWidth.toIntOrNull()
-                        if (width == null || width < 16) {
-                            resizeError = "Chiều rộng tối thiểu 16px."
-                        } else {
-                            val currentTag = BbCode.imageTags(tfv.text).firstOrNull { it.url == pendingResize.url }
-                            if (currentTag == null) {
-                                resizeTarget = null
-                            } else {
-                                val replacement = when {
-                                    currentTag.width != null && currentTag.height != null && currentTag.width > 0 -> {
-                                        val height = maxOf(1, (currentTag.height.toFloat() * width / currentTag.width).roundToInt())
-                                        "[IMG size=\"${width}x${height}\"]${currentTag.url}[/IMG]"
-                                    }
-                                    else -> "[IMG width=\"${width}px\"]${currentTag.url}[/IMG]"
-                                }
-                                val text = tfv.text
-                                val start = currentTag.range.first.coerceIn(0, text.length)
-                                val end = (currentTag.range.last + 1).coerceIn(start, text.length)
-                                val next = text.substring(0, start) + replacement + text.substring(end)
-                                emit(TextFieldValue(next, TextRange((start + replacement.length).coerceIn(0, next.length))))
-                                resizeTarget = null
-                            }
-                        }
-                    },
-                    small = true
-                )
-            },
-            dismissButton = {
-                TvButton(
-                    text = "Huỷ",
-                    onClick = { resizeTarget = null },
-                    primary = false,
-                    small = true
-                )
             }
         )
     }
