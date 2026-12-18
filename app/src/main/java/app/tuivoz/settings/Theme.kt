@@ -134,7 +134,7 @@ private val MochaColors = DarkColors.copy(
 val LocalTuiVozColors = staticCompositionLocalOf { LightColors }
 val LocalUiScale = staticCompositionLocalOf { 1f }
 val LocalPostScale = staticCompositionLocalOf { 1f }
-val LocalTuiVozFontFamily = staticCompositionLocalOf { FontFamily.Default }
+val LocalTuiVozFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 val LocalTuiVozFontName = staticCompositionLocalOf { "be-vietnam" }
 
 fun TuiVozColors.toMaterialScheme(): ColorScheme = if (isDark) {
