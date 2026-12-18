@@ -27,10 +27,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -215,7 +215,9 @@ fun PostCard(
                         DropdownMenu(
                             expanded = screenshotMenu,
                             onDismissRequest = { screenshotMenu = false },
+                            contentPadding = PaddingValues(vertical = 4.dp),
                             modifier = Modifier
+                                .widthIn(min = 210.dp)
                                 .background(tv.contentBg)
                                 .border(1.dp, tv.border, RoundedCornerShape(4.dp))
                         ) {
@@ -276,7 +278,9 @@ fun PostCard(
                     DropdownMenu(
                         expanded = postNumberMenu,
                         onDismissRequest = { postNumberMenu = false },
+                        contentPadding = PaddingValues(vertical = 4.dp),
                         modifier = Modifier
+                            .widthIn(min = 210.dp)
                             .background(tv.contentBg)
                             .border(1.dp, tv.border, RoundedCornerShape(4.dp))
                     ) {
@@ -479,11 +483,20 @@ private suspend fun captureWindowRect(window: Window, rect: Rect): Bitmap = susp
 @Composable
 private fun PostMenuOption(text: String, onClick: () -> Unit) {
     val tv = tvColors()
-    DropdownMenuItem(
-        text = { Text(text, color = tv.text, fontSize = (13 * LocalUiScale.current).sp, maxLines = 1) },
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = text,
+            color = tv.text,
+            fontSize = (13 * LocalUiScale.current).sp,
+            lineHeight = (19.5f * LocalUiScale.current).sp,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable

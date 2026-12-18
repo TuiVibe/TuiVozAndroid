@@ -2,6 +2,7 @@
 package app.tuivoz.webview
 
 import android.annotation.SuppressLint
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -93,8 +94,16 @@ fun BaseWebViewScreen(
         webView.loadUrl(url)
     }
 
-    DisposableEffect(Unit) {
-        onDispose { webView.destroy() }
+    DisposableEffect(webView) {
+        onDispose {
+            webView.stopLoading()
+            webView.webViewClient = WebViewClient()
+            webView.loadUrl("about:blank")
+            webView.clearHistory()
+            webView.removeAllViews()
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }
     }
 
     BackHandler {

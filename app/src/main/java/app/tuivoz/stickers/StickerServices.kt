@@ -97,6 +97,36 @@ object ImgurImport {
 
 data class PikUploadResult(val url: String, val deleteUrl: String, val exists: Boolean)
 
+object StickerLocal {
+    fun imageFileToBase64(context: Context, uri: Uri, maxSize: Int = 400, quality: Int = 80): String {
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri).orEmpty()
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("Không đọc được tệp")
+        if (mime == "image/gif") {
+            return "data:image/gif;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        }
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IllegalStateException("Không đọc được hình ảnh")
+        val maxDim = max(bmp.width, bmp.height)
+        val scaled = if (maxDim > maxSize) {
+            val ratio = maxSize.toFloat() / maxDim
+            Bitmap.createScaledBitmap(
+                bmp,
+                max(1, (bmp.width * ratio).roundToInt()),
+                max(1, (bmp.height * ratio).roundToInt()),
+                true
+            )
+        } else {
+            bmp
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.WEBP, quality, out)
+        if (scaled !== bmp) scaled.recycle()
+        return "data:image/webp;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+}
+
 object PikUploader {
     private const val MAX_SIZE = 1920
     private const val ORIGINAL_MAX = 16384

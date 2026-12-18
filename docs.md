@@ -149,6 +149,7 @@ Manual service locator shared by app and worker:
 ### Authentication
 
 - `feature/BaseUrlSetupScreen.kt` — first-run TuiVoz host setup; accepts bare domain or full link, shows normalized origin preview, saves to `Prefs.baseUrl`.
+- `files/DeviceFiles.kt` — reusable Android Storage Access Framework module: `rememberSaveTextFile`, `rememberPickTextFile`, `rememberPickTextFiles`, `readTextFile`, `writeTextFile`, `displayFileName`, result types. Used by settings backup/restore and sticker export/import.
 - `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
 - `feature/LoginScreen.kt` — web-style OAuth login screen (no base URL input) via in-app WebView (`webview/OAuthWebViewScreen.kt`), guest mode, and `Thêm tài khoản voz.vn` variant matching TuiVoz web.
 - `webview/WebView.kt` — shared `BaseWebViewScreen` (common WebView settings, toolbar `Đóng`, error retry, WebView history back) and `extractForumCookies()` helper.
@@ -188,10 +189,10 @@ Manual service locator shared by app and worker:
 - `SettingsToolsTabs.kt`
   - `ShortcutsSettingsTab` — add/reorder/delete nav shortcuts.
   - `FiltersSettingsTab` — filter list, enable/reorder/edit/delete + `FilterEditorDialog`.
-  - `StickersSettingsTab` — sticker counts + open sticker manager.
+  - `StickersSettingsTab` — embeds web-style sticker manager: album rows (preview, badge, checkbox, reorder, rename/edit, export JSON, delete), inline Imgur/local/import forms, recent sticker preview, album editor modal.
   - `ForumSettingsTab` — forum cookie status, keep-alive, session, beacon, SAM telemetry, advanced search link.
 - `SettingsDataTabs.kt`
-  - `BackupSettingsTab` — export/import JSON (settings, filters, albums, recent).
+  - `BackupSettingsTab` — backup/restore JSON via reusable `files/DeviceFiles.kt` picker module, covers settings, filters, albums, recent stickers.
   - `AccountSettingsTab` — account switch/logout.
 - `SettingsWidgets.kt` — `SectionTitle`, `OptionRow`, `SettingSwitch`, `SizeSlider`.
 - `feature/FilterEditorDialog.kt` — web filter editor port: scopes, actions, color presets, join modes, conditions, URL rules, validation.
@@ -214,7 +215,7 @@ Manual service locator shared by app and worker:
 - `filters/FilterStore.kt` — StateFlow-backed filter persistence, add/update/remove/enable/move/restore.
 - `stickers/StickerModels.kt` — sticker image/album models, URL/album normalization, JSON, Imgur album ID parsing.
 - `stickers/StickerStore.kt` — album/recent persistence, reorder, rename, image update, restore.
-- `stickers/StickerServices.kt` — Imgur album import via TuiVoz API; pik.vn image resize/compress/SHA-256/multipart upload.
+- `stickers/StickerServices.kt` — Imgur album import via TuiVoz API; local image-to-base64 (400px WebP, GIF passthrough); pik.vn image resize/compress/SHA-256/multipart upload.
 
 ### Work
 
@@ -251,7 +252,7 @@ Ported from web filter logic:
 
 - Smilies catalog cached from `/api/v1/smilies`; editor inserts first code.
 - Quick emoji row inserts Unicode emoji directly.
-- Stickers: recent + albums stored locally; Imgur album import via `/api/v1/imgur/album/{id}/images`; local image albums upload via `/api/v1/pik/upload` with SHA-256 and multipart.
+- Stickers: recent + albums stored locally; Imgur album import via `/api/v1/imgur/album/{id}/images`; local image albums resized to 400px and stored as base64 (matching web); pik.vn upload used when inserting base64 stickers into posts.
 - Attachments: `POST /api/v1/attachments/key` → upload multipart → insert `[ATTACH]id[/ATTACH]`; delete calls `/api/v1/attachments/{id}?key=...`.
 
 ### Settings & theme
@@ -323,6 +324,8 @@ TuiVozAndroid/
 │       │   ├── filters/
 │       │   │   ├── FilterModels.kt
 │       │   │   └── FilterStore.kt
+│       │   ├── files/
+│       │   │   └── DeviceFiles.kt
 │       │   ├── settings/
 │       │   │   ├── AppSettings.kt
 │       │   │   ├── SettingsStore.kt

@@ -1,10 +1,8 @@
 /** Backup/restore and account/server settings tabs. */
 package app.tuivoz.feature
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,17 +27,24 @@ import app.tuivoz.core.AppGraph
 import app.tuivoz.core.obj
 import app.tuivoz.filters.FilterEngine
 import app.tuivoz.filters.UserFilter
+import app.tuivoz.files.PickTextFilesResult
+import app.tuivoz.files.SaveTextFileResult
+import app.tuivoz.files.rememberPickTextFile
+import app.tuivoz.files.rememberSaveTextFile
+import app.tuivoz.settings.AppSettings
 import app.tuivoz.settings.SettingsDefaults
 import app.tuivoz.stickers.StickerAlbum
+import app.tuivoz.stickers.StickerImage
 import app.tuivoz.stickers.StickerRules
-import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.TvButton
-import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun BackupSettingsTab(graph: AppGraph) {
@@ -49,83 +54,135 @@ fun BackupSettingsTab(graph: AppGraph) {
     val filters by graph.filters.filters.collectAsState()
     val albums by graph.stickers.albums.collectAsState()
     val recent by graph.stickers.recent.collectAsState()
-    var backupText by remember { mutableStateOf("") }
-    var importText by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth()) {
-            Text(
-                "Xuất/nhập JSON gồm settings, bộ lọc, sticker album và phím tắt.",
-                color = tv.dimmed,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.height(8.dp))
-            Row {
-                TvButton("Tạo bản sao lưu", onClick = {
-                    val out = JSONObject()
-                    out.put("settings", SettingsDefaults.toJson(settings))
-                    val fArr = JSONArray()
-                    filters.forEach { fArr.put(FilterEngine.toJson(it)) }
-                    out.put("filters", fArr)
-                    val aArr = JSONArray()
-                    albums.forEach { aArr.put(StickerRules.toJson(it)) }
-                    out.put("albums", aArr)
-                    val rArr = JSONArray()
-                    recent.forEach { rArr.put(StickerRules.toJson(it)) }
-                    out.put("recent", rArr)
-                    backupText = out.toString()
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("tuivoz-backup", backupText))
-                    toast(context, "Đã tạo và copy JSON sao lưu.")
-                }, small = true)
+    var status by remember { mutableStateOf<String?>(null) }
+
+    val saveBackup = rememberSaveTextFile { result ->
+        when (result) {
+            is SaveTextFileResult.Success -> {
+                status = "Đã lưu bản sao lưu."
+                toast(context, "Đã lưu bản sao lưu.")
             }
-            Spacer(Modifier.height(6.dp))
-            TvTextField(
-                value = backupText,
-                onValueChange = { backupText = it },
-                label = "JSON sao lưu",
-                modifier = Modifier.fillMaxWidth(),
-                minHeight = 120.dp
-            )
-            Spacer(Modifier.height(8.dp))
-            TvTextField(
-                value = importText,
-                onValueChange = { importText = it },
-                label = "Dán JSON để phục hồi",
-                modifier = Modifier.fillMaxWidth(),
-                minHeight = 120.dp
-            )
-            Spacer(Modifier.height(6.dp))
-            TvButton("Phục hồi", onClick = {
-                if (importText.isBlank()) return@TvButton
-                try {
-                    val root = JSONObject(importText)
-                    val settingsObj = root.obj("settings") ?: root
-                    graph.settings.save(SettingsDefaults.fromJson(settingsObj))
-                    root.optJSONArray("filters")?.let { arr ->
-                        val list = ArrayList<UserFilter>()
-                        for (i in 0 until arr.length()) {
-                            FilterEngine.normalizeFilter(arr.optJSONObject(i))?.let { list.add(it) }
-                        }
-                        graph.filters.restore(list, addOnly = false)
+            is SaveTextFileResult.Error -> {
+                status = result.message
+                toast(context, result.message)
+            }
+            SaveTextFileResult.Cancelled -> Unit
+        }
+    }
+
+    val openBackup = rememberPickTextFile { result ->
+        when (result) {
+            is PickTextFilesResult.Success -> {
+                val file = result.files.firstOrNull()
+                if (file == null) {
+                    val message = "Không đọc được tệp."
+                    status = message
+                    toast(context, message)
+                } else {
+                    try {
+                        restoreBackupJson(graph, file.text)
+                        status = "Đã phục hồi cài đặt."
+                        toast(context, "Đã phục hồi cài đặt.")
+                    } catch (e: Exception) {
+                        val message = e.message ?: "Tệp JSON không hợp lệ."
+                        status = message
+                        toast(context, message)
                     }
-                    root.optJSONArray("albums")?.let { arr ->
-                        val list = ArrayList<StickerAlbum>()
-                        for (i in 0 until arr.length()) {
-                            StickerRules.normalizeAlbum(arr.optJSONObject(i))?.let { list.add(it) }
-                        }
-                        graph.stickers.restoreAlbums(list, addOnly = false)
-                    }
-                    root.optJSONArray("recent")?.let { arr ->
-                        val list = ArrayList<app.tuivoz.stickers.StickerImage>()
-                        for (i in 0 until arr.length()) {
-                            StickerRules.normalizeImage(arr.optJSONObject(i))?.let { list.add(it) }
-                        }
-                        graph.stickers.restoreRecent(list, addOnly = false)
-                    }
-                    toast(context, "Đã phục hồi cài đặt.")
-                } catch (e: Exception) {
-                    toast(context, e.message ?: "JSON không hợp lệ.")
                 }
-            }, small = true)
+            }
+            is PickTextFilesResult.Error -> {
+                status = result.message
+                toast(context, result.message)
+            }
+            PickTextFilesResult.Cancelled -> Unit
+        }
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            "Sao lưu và phục hồi cài đặt bằng tệp JSON qua trình chọn tệp của Android.",
+            color = tv.dimmed,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TvButton(
+                text = "Sao lưu ra tệp",
+                onClick = {
+                    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                    saveBackup("tuivoz-backup-$stamp.json", buildBackupJson(settings, filters, albums, recent))
+                },
+                small = true
+            )
+            TvButton(
+                text = "Phục hồi từ tệp",
+                onClick = { openBackup() },
+                primary = false,
+                small = true
+            )
+        }
+        status?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = tv.dimmed, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Bản sao lưu gồm settings, bộ lọc, sticker album và sticker gần đây.",
+            color = tv.dimmed,
+            fontSize = 12.sp
+        )
+    }
+}
+
+private fun buildBackupJson(
+    settings: AppSettings,
+    filters: List<UserFilter>,
+    albums: List<StickerAlbum>,
+    recent: List<StickerImage>
+): String {
+    val out = JSONObject()
+    out.put("settings", SettingsDefaults.toJson(settings))
+    val fArr = JSONArray()
+    filters.forEach { fArr.put(FilterEngine.toJson(it)) }
+    out.put("filters", fArr)
+    val aArr = JSONArray()
+    albums.forEach { aArr.put(StickerRules.toJson(it)) }
+    out.put("albums", aArr)
+    val rArr = JSONArray()
+    recent.forEach { rArr.put(StickerRules.toJson(it)) }
+    out.put("recent", rArr)
+    return out.toString(2)
+}
+
+private fun restoreBackupJson(graph: AppGraph, text: String) {
+    if (text.isBlank()) throw IllegalArgumentException("Tệp JSON rỗng.")
+    val root = try {
+        JSONObject(text)
+    } catch (_: Exception) {
+        throw IllegalArgumentException("Tệp JSON không hợp lệ.")
+    }
+    val settingsObj = root.obj("settings") ?: root
+    graph.settings.save(SettingsDefaults.fromJson(settingsObj))
+    root.optJSONArray("filters")?.let { arr ->
+        val list = ArrayList<UserFilter>()
+        for (i in 0 until arr.length()) {
+            FilterEngine.normalizeFilter(arr.optJSONObject(i))?.let { list.add(it) }
+        }
+        graph.filters.restore(list, addOnly = false)
+    }
+    root.optJSONArray("albums")?.let { arr ->
+        val list = ArrayList<StickerAlbum>()
+        for (i in 0 until arr.length()) {
+            StickerRules.normalizeAlbum(arr.optJSONObject(i))?.let { list.add(it) }
+        }
+        graph.stickers.restoreAlbums(list, addOnly = false)
+    }
+    root.optJSONArray("recent")?.let { arr ->
+        val list = ArrayList<StickerImage>()
+        for (i in 0 until arr.length()) {
+            StickerRules.normalizeImage(arr.optJSONObject(i))?.let { list.add(it) }
+        }
+        graph.stickers.restoreRecent(list, addOnly = false)
     }
 }
 

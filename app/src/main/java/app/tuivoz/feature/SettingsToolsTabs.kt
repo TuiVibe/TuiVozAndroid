@@ -227,13 +227,8 @@ fun FiltersSettingsTab(graph: AppGraph) {
 }
 
 @Composable
-fun StickersSettingsTab(graph: AppGraph, onOpenStickerManager: () -> Unit) {
-    val tv = tvColors()
-    val albums by graph.stickers.albums.collectAsState()
-    val recent by graph.stickers.recent.collectAsState()
-    Text("${albums.size} album · ${recent.size} gần đây", color = tv.dimmed, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
-    HintText("Album sticker dùng trong nút Sticker ở thanh công cụ soạn thảo. Thêm album từ imgur (tải ảnh về máy dưới dạng base64) hoặc tạo album từ ảnh tự chọn.")
-    TvButton("Mở quản lý sticker", onClick = onOpenStickerManager, modifier = Modifier.fillMaxWidth())
+fun StickersSettingsTab(graph: AppGraph) {
+    StickerManagerPanel(graph)
 }
 
 @Composable

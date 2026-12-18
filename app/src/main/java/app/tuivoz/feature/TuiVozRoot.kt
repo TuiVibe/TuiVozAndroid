@@ -470,7 +470,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 )
                 is Screen.Settings -> SettingsScreen(
                     onOpenForumLogin = { push(Screen.ForumLogin) },
-                    onOpenStickerManager = { push(Screen.StickerManager) },
                     onLoggedOut = {
                         guestMode = true
                         stack = listOf(Screen.Home)

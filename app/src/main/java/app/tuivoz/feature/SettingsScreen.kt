@@ -44,7 +44,6 @@ private val TABS = listOf(
 @Composable
 fun SettingsScreen(
     onOpenForumLogin: () -> Unit,
-    onOpenStickerManager: () -> Unit,
     onLoggedOut: () -> Unit
 ) {
     val tv = tvColors()
@@ -106,7 +105,7 @@ fun SettingsScreen(
                             "system" -> SystemSettingsTab(graph)
                             "shortcuts" -> ShortcutsSettingsTab(graph)
                             "filters" -> FiltersSettingsTab(graph)
-                            "stickers" -> StickersSettingsTab(graph, onOpenStickerManager)
+                            "stickers" -> StickersSettingsTab(graph)
                             "backup" -> BackupSettingsTab(graph)
                             "forum" -> ForumSettingsTab(graph, onOpenForumLogin)
                             "account" -> AccountSettingsTab(graph, onLoggedOut)
