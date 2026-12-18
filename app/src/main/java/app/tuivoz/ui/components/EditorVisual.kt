@@ -57,7 +57,8 @@ import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.settings.typefaceFor
 import okhttp3.OkHttpClient
-import okhttp3.Requestimport java.util.concurrent.ConcurrentHashMap
+import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min

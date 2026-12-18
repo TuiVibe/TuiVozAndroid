@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -519,7 +520,12 @@ private fun PostImageBlock(
 ) {
     val context = LocalContext.current
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val config = LocalConfiguration.current
     val apiBase = TuiVozApp.graph.api.baseUrl
+    val maxWidthDp = remember(config.screenWidthDp, settings.imageOptimize) {
+        val available = (config.screenWidthDp - 20).coerceAtLeast(120).dp
+        if (settings.imageOptimize) minOf(available, 500.dp) else available
+    }
     val resolved = remember(rawUrl, apiBase) { resolvePostImageUrl(rawUrl, apiBase) }
     val finalSrc = remember(resolved, settings.proxyImages, apiBase) {
         Fmt.imageSrc(apiBase, resolved, settings.proxyImages)
@@ -539,17 +545,15 @@ private fun PostImageBlock(
         }
     }
     val ready = model ?: return
-    val widthModifier = if (settings.imageOptimize) Modifier.widthIn(max = 500.dp) else Modifier
     val widthDp = widthPx?.takeIf { it > 0 }?.dp
     val heightDp = heightPx?.takeIf { it > 0 }?.dp
-    val fixed = widthDp != null || heightDp != null
     val sizeModifier = when {
         widthDp != null && heightDp != null -> Modifier.size(widthDp, heightDp)
         widthDp != null -> Modifier.width(widthDp)
         heightDp != null -> Modifier.height(heightDp)
-        else -> Modifier.fillMaxWidth()
+        else -> Modifier
     }
-    val baseModifier = modifier.then(if (fixed) Modifier else widthModifier).then(sizeModifier)
+    val baseModifier = modifier.then(sizeModifier)
     val clickModifier = when {
         onClick != null -> baseModifier.clickable { onClick() }
         href.isNotBlank() -> baseModifier.clickable { openUrl(context, href) }
@@ -558,7 +562,7 @@ private fun PostImageBlock(
     SubcomposeAsyncImage(
         model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
         contentDescription = null,
-        contentScale = if (fixed) ContentScale.Fit else ContentScale.FillWidth,
+        contentScale = ContentScale.Fit,
         modifier = clickModifier
     ) {
         val state = painter.state
@@ -571,12 +575,17 @@ private fun PostImageBlock(
                 widthDp != null && heightDp != null -> Modifier.fillMaxSize()
                 widthDp != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
                 heightDp != null -> Modifier.fillMaxHeight().aspectRatio(ratio)
-                else -> Modifier.fillMaxWidth().aspectRatio(ratio)
+                else -> {
+                    // Web CSS: natural image pixels as CSS px (dp), capped by available width.
+                    val naturalWidth = intrinsic.width.coerceAtLeast(1f)
+                    val targetWidth = minOf(naturalWidth, maxWidthDp.value).dp
+                    Modifier.width(targetWidth).aspectRatio(ratio)
+                }
             }
             Image(
                 painter = state.painter,
                 contentDescription = null,
-                contentScale = if (fixed) ContentScale.Fit else ContentScale.FillWidth,
+                contentScale = ContentScale.Fit,
                 modifier = imageModifier.clip(RoundedCornerShape(3.dp))
             )
         }
