@@ -76,6 +76,28 @@ object Fmt {
         return "$base/api/image-download?url=${Uri.encode(original)}"
     }
 
+    fun normalizeImageUrl(apiBase: String, raw: String): String {
+        val base = apiBase.trimEnd('/')
+        val value = raw.trim()
+        return when {
+            value.startsWith("//") -> "https:$value"
+            value.startsWith("/api/") || value.startsWith("/forum/") -> base + value
+            value.startsWith("/") -> "https://voz.vn$value"
+            value.startsWith("http://") -> "https://" + value.removePrefix("http://")
+            else -> value
+        }
+    }
+
+    fun imageSrc(apiBase: String, raw: String, proxy: Boolean): String {
+        val resolved = normalizeImageUrl(apiBase, raw)
+        if (!proxy) return resolved
+        if (!resolved.startsWith("https://") && !resolved.startsWith("http://")) return resolved
+        val base = apiBase.trimEnd('/')
+        if (resolved.startsWith("$base/")) return resolved
+        if (resolved.contains("/api/image-download?") || resolved.contains("/api/attachment-download?")) return resolved
+        return imageProxyUrl(base, resolved)
+    }
+
     fun forumPath(url: String): String {
         return try {
             val uri = Uri.parse(url)

@@ -26,6 +26,8 @@ class ApiException(
     val details: JSONObject? = null
 ) : Exception(message)
 
+data class DownloadedImage(val bytes: ByteArray, val contentType: String)
+
 class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -392,6 +394,30 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
     suspend fun douyin(url: String): JSONObject = request("/api/v1/douyin", query = mapOf("url" to url))
     suspend fun oembed(site: String, key: String): JSONObject = request("/api/v1/oembed", query = mapOf("site" to site, "key" to key))
     suspend fun imgurAlbum(albumId: String): JSONObject = request("/api/v1/imgur/album/$albumId/images", auth = false)
+
+    suspend fun imageDownload(original: String): DownloadedImage = withContext(Dispatchers.IO) {
+        val endpoint = (baseUrl.trimEnd('/') + "/api/image-download").toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("url", original)?.build()
+            ?: throw ApiException("bad_base_url", "API base URL không hợp lệ.", 0)
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Accept", "image/*")
+            .header("User-Agent", BROWSER_UA)
+            .build()
+        val response = try {
+            client.newCall(req).execute()
+        } catch (e: Exception) {
+            throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
+        }
+        response.use { res ->
+            val type = res.header("Content-Type").orEmpty()
+            if (!res.isSuccessful || !type.startsWith("image/")) {
+                throw ApiException("image_download_failed", "Không tải được ảnh.", res.code)
+            }
+            val bytes = res.body?.bytes() ?: throw ApiException("image_download_failed", "Ảnh rỗng.", res.code)
+            DownloadedImage(bytes, type)
+        }
+    }
 
     suspend fun pikUpload(bytes: ByteArray, filename: String, hash: String, format: String): JSONObject {
         val multipart = MultipartBody.Builder()

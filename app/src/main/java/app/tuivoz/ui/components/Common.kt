@@ -1,6 +1,7 @@
 /** Shared TuiVoz-styled Compose components. */
 package app.tuivoz.ui.components
 
+import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -29,6 +30,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Pagination
 import app.tuivoz.core.User
@@ -47,6 +53,9 @@ import app.tuivoz.settings.LocalTuiVozColors
 import app.tuivoz.settings.LocalUiScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 
 fun toast(context: android.content.Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -248,8 +257,30 @@ fun TvImage(
     contentScale: ContentScale = ContentScale.Crop
 ) {
     if (url.isNullOrBlank()) return
+    val context = LocalContext.current
+    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val apiBase = TuiVozApp.graph.api.baseUrl
+    val resolved = remember(url, settings.proxyImages, apiBase) {
+        Fmt.imageSrc(apiBase, url, settings.proxyImages)
+    }
+    if (resolved.isBlank()) return
+    val isData = resolved.startsWith("data:image/")
+    val model by produceState<Any?>(initialValue = if (isData) null else resolved, resolved) {
+        value = if (isData) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val comma = resolved.indexOf(',')
+                    val encoded = if (comma >= 0) resolved.substring(comma + 1) else ""
+                    ByteBuffer.wrap(Base64.decode(encoded, Base64.DEFAULT))
+                }.getOrNull()
+            }
+        } else {
+            resolved
+        }
+    }
+    val ready = model ?: return
     AsyncImage(
-        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+        model = ImageRequest.Builder(context).data(ready).crossfade(true).build(),
         contentDescription = contentDescription,
         contentScale = contentScale,
         modifier = modifier

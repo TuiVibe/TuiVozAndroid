@@ -157,14 +157,7 @@ private class HtmlImageGetter(
         if (attach != null && !raw.contains("data.voz.vn")) {
             return "$base/api/attachment-download?id=${attach.groupValues[1]}&name=x"
         }
-        return when {
-            raw.startsWith("//") -> "https:$raw"
-            raw.startsWith("/") -> "https://voz.vn$raw"
-            raw.startsWith("http://") || raw.startsWith("https://") -> {
-                if (TuiVozApp.graph.settings.settings.value.proxyImages) Fmt.imageProxyUrl(base, raw) else raw
-            }
-            else -> raw
-        }
+        return Fmt.imageSrc(base, raw, TuiVozApp.graph.settings.settings.value.proxyImages)
     }
 }
 

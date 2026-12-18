@@ -7,11 +7,15 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
+import android.util.Base64
 import android.webkit.MimeTypeMap
 import app.tuivoz.data.TuiVozApi
 import app.tuivoz.core.arr
 import app.tuivoz.core.bool
 import app.tuivoz.core.str
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.Locale
@@ -32,16 +36,57 @@ object ImgurImport {
         return links
     }
 
+    private fun stickerDataUrl(bytes: ByteArray): String? {
+        return try {
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val maxDim = max(bmp.width, bmp.height)
+            val targetW: Int
+            val targetH: Int
+            if (maxDim > 400) {
+                val ratio = 400f / maxDim
+                targetW = max(1, (bmp.width * ratio).roundToInt())
+                targetH = max(1, (bmp.height * ratio).roundToInt())
+            } else {
+                targetW = bmp.width
+                targetH = bmp.height
+            }
+            val scaled = if (targetW == bmp.width && targetH == bmp.height) bmp else Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.WEBP, 80, out)
+            if (scaled !== bmp) scaled.recycle()
+            val data = "data:image/webp;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            data.takeIf { it.length <= StickerRules.MAX_BASE64 }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun importAlbum(api: TuiVozApi, name: String, link: String): StickerAlbum {
         val albumId = StickerRules.extractAlbumId(link)
             ?: throw IllegalArgumentException("Định dạng URL album imgur không hợp lệ. Ví dụ: https://imgur.com/a/ALBUMID")
         val links = fetchAlbumImages(api, albumId)
-        val images = links.map { StickerImage(it) }
+        val images = ArrayList<StickerImage>()
+        for (batch in links.chunked(5)) {
+            val results = coroutineScope {
+                batch.map { imageUrl ->
+                    async {
+                        try {
+                            val dl = api.imageDownload(imageUrl)
+                            val data = stickerDataUrl(dl.bytes)
+                            StickerImage(imageUrl, data)
+                        } catch (_: Exception) {
+                            StickerImage(imageUrl)
+                        }
+                    }
+                }.awaitAll()
+            }
+            images.addAll(results)
+        }
         return StickerAlbum(
             id = StickerRules.makeId(),
             name = name.trim().take(StickerRules.MAX_NAME).ifBlank { "Imgur $albumId" },
             type = "imgur",
-            preview = images.first().url,
+            preview = images.firstOrNull()?.base64 ?: images.first().url,
             images = images,
             link = link,
             albumId = albumId,

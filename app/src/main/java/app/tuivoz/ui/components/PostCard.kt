@@ -102,7 +102,7 @@ fun PostCard(
     val apiBase = TuiVozApp.graph.api.baseUrl
     val user = post.user
     val actionTint = if (tv.isDark) tv.text else tv.link
-    var postBounds by remember { mutableStateOf(Rect()) }
+    var postBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var screenshotMenu by remember { mutableStateOf(false) }
     var screenshotBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -181,8 +181,15 @@ fun PostCard(
                                         withFrameNanos { }
                                         val window = context.findActivity()?.window
                                             ?: throw IllegalStateException("Không chụp được bài viết.")
+                                        val bounds = postBounds
+                                            ?: throw IllegalStateException("Không xác định được vùng bài viết.")
                                         val visible = Rect(0, 0, window.decorView.width, window.decorView.height)
-                                        val source = Rect(postBounds)
+                                        val source = Rect(
+                                            bounds.left.toInt(),
+                                            bounds.top.toInt(),
+                                            bounds.right.toInt(),
+                                            bounds.bottom.toInt()
+                                        )
                                         if (!source.intersect(visible) || source.width() <= 0 || source.height() <= 0) {
                                             throw IllegalStateException("Không xác định được vùng bài viết.")
                                         }
