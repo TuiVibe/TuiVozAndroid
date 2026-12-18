@@ -253,6 +253,66 @@ private fun attrValue(tag: String, name: String): String {
 
 private fun attrInt(tag: String, name: String): Int? = attrValue(tag, name).toIntOrNull()?.takeIf { it > 0 }
 
+private data class BbImageSize(val width: Int?, val height: Int?)
+
+private fun normalizeImgKey(src: String): String {
+    val raw = src.trim()
+    val attach = Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE).find(raw)
+    if (attach != null) return "attach:${attach.groupValues[1]}"
+    return raw
+        .replace(Regex("^https?://voz\\.vn", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("[?#].*$"), "")
+        .trimEnd('/')
+}
+
+private fun bbcodeImageSizes(bbcode: String): Map<String, BbImageSize> {
+    val sizes = HashMap<String, BbImageSize>()
+    val re = Regex("\\[(IMG|ATTACH)([^\\]]*)\\]([\\s\\S]*?)\\[/\\1\\]", RegexOption.IGNORE_CASE)
+    for (match in re.findAll(bbcode)) {
+        val tag = match.groupValues[1].uppercase()
+        val attrs = match.groupValues[2]
+        val inner = match.groupValues[3].trim()
+        val key = if (tag == "IMG") {
+            normalizeImgKey(inner)
+        } else {
+            val id = inner.filter { it.isDigit() }
+            if (id.isEmpty()) continue
+            "attach:$id"
+        }
+        if (key.isEmpty()) continue
+        val size = Regex("(?i)size\\s*=\\s*\"?(\\d+)\\s*x\\s*(\\d+)\"?").find(attrs)
+        val widthAttr = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)").find(attrs)
+        val heightAttr = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)").find(attrs)
+        val width = size?.groupValues?.get(1)?.toIntOrNull() ?: widthAttr?.groupValues?.get(1)?.toIntOrNull()
+        val height = size?.groupValues?.get(2)?.toIntOrNull() ?: heightAttr?.groupValues?.get(1)?.toIntOrNull()
+        if (width != null && width > 0 || height != null && height > 0) {
+            sizes[key] = BbImageSize(width?.takeIf { it > 0 }, height?.takeIf { it > 0 })
+        }
+    }
+    return sizes
+}
+
+private fun applyBbcodeImageSizes(html: String, bbcode: String): String {
+    if (bbcode.isBlank()) return html
+    val sizes = bbcodeImageSizes(bbcode)
+    if (sizes.isEmpty()) return html
+    return imgTagRe.replace(html) { match ->
+        val tag = match.value
+        val src = attrValue(tag, "src")
+        val spec = sizes[normalizeImgKey(src)] ?: return@replace tag
+        val extra = StringBuilder()
+        if (spec.width != null && attrInt(tag, "data-bb-width") == null && attrInt(tag, "width") == null) {
+            extra.append(" data-bb-width=\"${spec.width}\"")
+        }
+        if (spec.height != null && attrInt(tag, "data-bb-height") == null && attrInt(tag, "height") == null) {
+            extra.append(" data-bb-height=\"${spec.height}\"")
+        }
+        if (extra.isEmpty()) return@replace tag
+        val close = if (tag.endsWith("/>")) "/>" else ">"
+        tag.removeSuffix(close) + extra + close
+    }
+}
+
 private fun findDivElementEnd(html: String, openStart: Int, openEnd: Int): Int {
     var depth = 1
     var scan = openEnd
@@ -393,8 +453,8 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
                         HtmlBlock(
                             imageUrl = src,
                             imageHref = href,
-                            imageWidth = attrInt(imgTag, "data-bb-width"),
-                            imageHeight = attrInt(imgTag, "data-bb-height")
+                            imageWidth = attrInt(imgTag, "data-bb-width") ?: attrInt(imgTag, "width"),
+                            imageHeight = attrInt(imgTag, "data-bb-height") ?: attrInt(imgTag, "height")
                         )
                     )
                     pos = m.range.last + 1
@@ -406,8 +466,8 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
                     if (src.isNotBlank()) blocks.add(
                         HtmlBlock(
                             imageUrl = src,
-                            imageWidth = attrInt(imgTag, "data-bb-width"),
-                            imageHeight = attrInt(imgTag, "data-bb-height")
+                            imageWidth = attrInt(imgTag, "data-bb-width") ?: attrInt(imgTag, "width"),
+                            imageHeight = attrInt(imgTag, "data-bb-height") ?: attrInt(imgTag, "height")
                         )
                     )
                     pos = m.range.last + 1
@@ -548,7 +608,6 @@ private fun PostImageBlock(
     val widthDp = widthPx?.takeIf { it > 0 }?.dp
     val heightDp = heightPx?.takeIf { it > 0 }?.dp
     val sizeModifier = when {
-        widthDp != null && heightDp != null -> Modifier.size(widthDp, heightDp)
         widthDp != null -> Modifier.width(widthDp)
         heightDp != null -> Modifier.height(heightDp)
         else -> Modifier
@@ -572,7 +631,6 @@ private fun PostImageBlock(
                 intrinsic.width.isFinite() && intrinsic.height.isFinite()
             ) intrinsic.width / intrinsic.height else 1.5f
             val imageModifier = when {
-                widthDp != null && heightDp != null -> Modifier.fillMaxSize()
                 widthDp != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
                 heightDp != null -> Modifier.fillMaxHeight().aspectRatio(ratio)
                 else -> {
@@ -861,7 +919,7 @@ fun BbCodeView(
     val imageCache = remember { ConcurrentHashMap<String, Drawable>() }
     val sourceHtml = remember(html, bbcode, apiBase) {
         val raw = html?.takeIf { it.isNotBlank() } ?: BbCode.fallbackHtml(bbcode.orEmpty())
-        normalizeHtml(raw, apiBase)
+        applyBbcodeImageSizes(normalizeHtml(raw, apiBase), bbcode.orEmpty())
     }
     HtmlBlocksContent(
         html = sourceHtml,

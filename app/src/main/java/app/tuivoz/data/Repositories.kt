@@ -56,10 +56,10 @@ class AppState(
             val data = api.authStatus()
             val me = User.from(data.obj("me"))
             val accounts = User.parseList(data)
-            val loggedIn = data.bool("loggedIn", me != null) && me != null
+            val loggedIn = me != null && data.bool("loggedIn", true)
             val expired = !loggedIn && accounts.isNotEmpty()
-            if (loggedIn && me != null) {
-                applyActiveAccount(me.userId)
+            if (loggedIn) {
+                me?.let { applyActiveAccount(it.userId) }
             } else if (expired) {
                 val saved = prefs.activeAccountId
                 if (saved == 0L || accounts.none { it.userId == saved }) {
