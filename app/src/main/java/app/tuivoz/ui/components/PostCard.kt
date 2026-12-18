@@ -215,37 +215,38 @@ fun PostCard(
                         DropdownMenu(
                             expanded = screenshotMenu,
                             onDismissRequest = { screenshotMenu = false },
-                            contentPadding = PaddingValues(vertical = 4.dp),
                             modifier = Modifier
                                 .widthIn(min = 210.dp)
                                 .background(tv.contentBg)
                                 .border(1.dp, tv.border, RoundedCornerShape(4.dp))
                         ) {
-                            val bytes = screenshotBytes
-                            PostMenuOption("Sao chép vào bộ nhớ tạm") {
-                                if (bytes != null) {
-                                    val ok = PostScreenshot.copyImage(context, bytes, PostScreenshot.fileName(post.postId))
-                                    toast(context, if (ok) "Đã sao chép ảnh." else "Không sao chép được ảnh.")
-                                    if (ok) screenshotMenu = false
+                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                val bytes = screenshotBytes
+                                PostMenuOption("Sao chép vào bộ nhớ tạm") {
+                                    if (bytes != null) {
+                                        val ok = PostScreenshot.copyImage(context, bytes, PostScreenshot.fileName(post.postId))
+                                        toast(context, if (ok) "Đã sao chép ảnh." else "Không sao chép được ảnh.")
+                                        if (ok) screenshotMenu = false
+                                    }
                                 }
-                            }
-                            PostMenuOption("Chia sẻ") {
-                                if (bytes != null) {
-                                    val ok = PostScreenshot.shareImage(
-                                        context,
-                                        bytes,
-                                        PostScreenshot.fileName(post.postId),
-                                        threadTitle
-                                    )
-                                    if (!ok) toast(context, "Không chia sẻ được ảnh.")
-                                    if (ok) screenshotMenu = false
+                                PostMenuOption("Chia sẻ") {
+                                    if (bytes != null) {
+                                        val ok = PostScreenshot.shareImage(
+                                            context,
+                                            bytes,
+                                            PostScreenshot.fileName(post.postId),
+                                            threadTitle
+                                        )
+                                        if (!ok) toast(context, "Không chia sẻ được ảnh.")
+                                        if (ok) screenshotMenu = false
+                                    }
                                 }
-                            }
-                            PostMenuOption("Tải xuống") {
-                                if (bytes != null) {
-                                    val ok = PostScreenshot.downloadImage(context, bytes, PostScreenshot.fileName(post.postId))
-                                    toast(context, if (ok) "Đã lưu ảnh bài viết." else "Không lưu được ảnh.")
-                                    if (ok) screenshotMenu = false
+                                PostMenuOption("Tải xuống") {
+                                    if (bytes != null) {
+                                        val ok = PostScreenshot.downloadImage(context, bytes, PostScreenshot.fileName(post.postId))
+                                        toast(context, if (ok) "Đã lưu ảnh bài viết." else "Không lưu được ảnh.")
+                                        if (ok) screenshotMenu = false
+                                    }
                                 }
                             }
                         }
@@ -278,24 +279,25 @@ fun PostCard(
                     DropdownMenu(
                         expanded = postNumberMenu,
                         onDismissRequest = { postNumberMenu = false },
-                        contentPadding = PaddingValues(vertical = 4.dp),
                         modifier = Modifier
                             .widthIn(min = 210.dp)
                             .background(tv.contentBg)
                             .border(1.dp, tv.border, RoundedCornerShape(4.dp))
                     ) {
-                        val tid = post.threadId.takeIf { it > 0L } ?: threadId
-                        PostMenuOption("Sao chép liên kết voz.vn") {
-                            val url = vozPostUrl(tid, threadTitle, post.postId)
-                            val ok = PostScreenshot.copyText(context, url)
-                            toast(context, if (ok) "Đã sao chép liên kết" else "Không sao chép được liên kết")
-                            if (ok) postNumberMenu = false
-                        }
-                        PostMenuOption("Sao chép liên kết web") {
-                            val url = webPostUrl(apiBase, tid, threadTitle, threadPage, post.postId)
-                            val ok = PostScreenshot.copyText(context, url)
-                            toast(context, if (ok) "Đã sao chép liên kết" else "Không sao chép được liên kết")
-                            if (ok) postNumberMenu = false
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            val tid = post.threadId.takeIf { it > 0L } ?: threadId
+                            PostMenuOption("Sao chép liên kết voz.vn") {
+                                val url = vozPostUrl(tid, threadTitle, post.postId)
+                                val ok = PostScreenshot.copyText(context, url)
+                                toast(context, if (ok) "Đã sao chép liên kết" else "Không sao chép được liên kết")
+                                if (ok) postNumberMenu = false
+                            }
+                            PostMenuOption("Sao chép liên kết web") {
+                                val url = webPostUrl(apiBase, tid, threadTitle, threadPage, post.postId)
+                                val ok = PostScreenshot.copyText(context, url)
+                                toast(context, if (ok) "Đã sao chép liên kết" else "Không sao chép được liên kết")
+                                if (ok) postNumberMenu = false
+                            }
                         }
                     }
                 }
