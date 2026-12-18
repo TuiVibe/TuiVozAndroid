@@ -46,8 +46,10 @@ import app.tuivoz.core.Fmt
 import app.tuivoz.core.User
 import app.tuivoz.core.int
 import app.tuivoz.core.long
+import app.tuivoz.core.obj
 import app.tuivoz.data.conversationIdFrom
 import app.tuivoz.settings.LocalUiScale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -77,6 +79,8 @@ fun MemberCardPopup(
             val res = graph.api.user(userId)
             val fetched = User.from(res.obj("user"))
             if (fetched != null) user = fetched
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Keep fallback data already shown.
         } finally {
