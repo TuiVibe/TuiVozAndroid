@@ -2,6 +2,7 @@
 package app.tuivoz.ui.components
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorFilter
@@ -12,6 +13,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.SpannableStringBuilder
@@ -37,7 +40,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,18 +56,24 @@ import app.tuivoz.core.Fmt
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.settings.typefaceFor
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Requestimport java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val PLACEHOLDER_CHAR = '\uFFFC'
+private const val MAX_PREVIEW_DIM = 1280
+
+private val visualImageClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+}
+private val visualMainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+private val visualBitmapCache = ConcurrentHashMap<String, Bitmap>()
 
 class VisualEditorController {
     var editText: EditText? = null
@@ -161,7 +169,6 @@ internal class VisualImageDrawable(
     private val url: String,
     private val apiBase: String,
     private val proxy: Boolean,
-    private val scope: CoroutineScope,
     private val placeholderColor: Int,
     private val onChanged: () -> Unit,
     initialWidthDp: Int?,
@@ -234,41 +241,53 @@ internal class VisualImageDrawable(
     }
 
     private fun load() {
-        if (url.startsWith("data:image/")) {
-            scope.launch {
-                val drawable = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val encoded = url.substringAfter(",")
-                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        bmp?.let { BitmapDrawable(context.resources, it) }
-                    }.getOrNull()
-                }
-                if (drawable != null) {
-                    loaded = drawable
+        val key = if (url.startsWith("data:image/")) url else Fmt.imageSrc(apiBase, url, proxy)
+        val cached = visualBitmapCache[key]
+        if (cached != null && !cached.isRecycled) {
+            loaded = BitmapDrawable(context.resources, cached)
+            updateBounds()
+            return
+        }
+        Thread {
+            val bitmap = decodeBitmap(key)
+            if (bitmap != null) {
+                if (visualBitmapCache.size > 48) visualBitmapCache.clear()
+                visualBitmapCache[key] = bitmap
+                visualMainHandler.post {
+                    loaded = BitmapDrawable(context.resources, bitmap)
                     updateBounds()
                     onChanged()
                 }
             }
-            return
-        }
-        scope.launch {
-            val drawable = withContext(Dispatchers.IO) {
-                try {
-                    val model = Fmt.imageSrc(apiBase, url, proxy)
-                    val request = ImageRequest.Builder(context).data(model).crossfade(false).build()
-                    val result = context.imageLoader.execute(request)
-                    val d = (result as? SuccessResult)?.drawable
-                    d?.constantState?.newDrawable() ?: d
-                } catch (_: Exception) {
-                    null
+        }.start()
+    }
+
+    private fun decodeBitmap(key: String): Bitmap? {
+        val bytes = try {
+            if (url.startsWith("data:image/")) {
+                val encoded = url.substringAfter(",", "")
+                Base64.decode(encoded, Base64.DEFAULT)
+            } else {
+                val request = Request.Builder().url(key).header("Accept", "image/*").build()
+                visualImageClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return null
+                    response.body?.bytes()
                 }
             }
-            if (drawable != null) {
-                loaded = drawable
-                updateBounds()
-                onChanged()
-            }
+        } catch (_: Exception) {
+            return null
+        } ?: return null
+        if (bytes.isEmpty()) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_PREVIEW_DIM) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -336,7 +355,6 @@ private fun buildVisualContent(
     context: Context,
     bbcode: String,
     proxy: Boolean,
-    scope: CoroutineScope,
     placeholderColor: Int,
     onChanged: () -> Unit
 ): SpannableStringBuilder {
@@ -351,7 +369,6 @@ private fun buildVisualContent(
             url = tag.url,
             apiBase = apiBase,
             proxy = proxy,
-            scope = scope,
             placeholderColor = placeholderColor,
             onChanged = onChanged,
             initialWidthDp = tag.width,
@@ -450,8 +467,8 @@ private class VisualEditText(context: Context) : EditText(context) {
         val line = layout.getLineForOffset(start)
         val baseline = layout.getLineBaseline(line) + totalPaddingTop - scrollY
         val left = layout.getPrimaryHorizontal(start) + totalPaddingLeft - scrollX
-        val w = span.imageDrawable.bounds.width().toFloat()
-        val h = span.imageDrawable.bounds.height().toFloat()
+        val w = span.displayWidthDp * density
+        val h = span.displayHeightDp * density
         return RectF(left, baseline - h, left + w, baseline.toFloat())
     }
 
@@ -614,7 +631,6 @@ fun VisualEditor(
 ) {
     val tv = tvColors()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val uiScale = LocalUiScale.current
     val fontName = LocalTuiVozFontName.current
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
@@ -685,7 +701,6 @@ fun VisualEditor(
                         context = context,
                         bbcode = bbcode,
                         proxy = settings.proxyImages,
-                        scope = scope,
                         placeholderColor = tv.surfaceRaised.toArgb(),
                         onChanged = { view.post { view.requestLayout(); view.invalidate() } }
                     )
