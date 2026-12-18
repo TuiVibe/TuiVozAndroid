@@ -215,7 +215,7 @@ class AuthRepository(
         if (verifier.isBlank()) return "Thiếu PKCE verifier — hãy bắt đầu đăng nhập lại."
         return try {
             val data = api.exchange(code, verifier)
-            val userId = data.obj("me")?.int("user_id") ?: 0
+            val userId = (data.obj("me")?.int("user_id") ?: 0).toLong()
             if (userId > 0) {
                 webProfiles.commitPending(userId)
                 prefs.activeAccountId = userId
