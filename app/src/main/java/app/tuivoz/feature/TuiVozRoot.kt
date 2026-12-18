@@ -127,14 +127,25 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     }
 
     if ((!session.loggedIn && !guestMode) || loginOverlay) {
+        val addingAccount = loginOverlay && session.loggedIn
         LoginScreen(
             error = loginError ?: session.error?.takeUnless { it.contains("coroutine scope left the composition") },
+            addingAccount = addingAccount,
+            currentUsername = session.me?.username,
             onGuest = {
                 loginOverlay = false
-                guestMode = true
+                if (!session.loggedIn) guestMode = true
                 loginError = null
             },
-            onOAuthUri = { oauthUri.value = it }
+            onOAuthUri = { oauthUri.value = it },
+            onLoginSuccess = {
+                loginError = null
+                guestMode = false
+                loginOverlay = false
+                stack = listOf(Screen.Home)
+                toast(context, "Đăng nhập thành công.")
+            },
+            onClearError = { loginError = null }
         )
         return
     }
@@ -295,6 +306,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                                 },
                                 onAdd = {
                                     accountMenuOpen = false
+                                    loginError = null
                                     loginOverlay = true
                                 },
                                 onLogout = {

@@ -32,7 +32,7 @@ gradle assembleRelease -PversionName=1.0.0 -PversionCode=1 \
 MainActivity (Compose host + OAuth deep link)
   └─ TuiVozTheme (settings)
        └─ TuiVozRoot (session gate, header/nav chrome, screen stack)
-            ├─ LoginScreen (OAuth PKCE + base URL)
+            ├─ LoginScreen (web-style OAuth PKCE login / add account)
             ├─ Home / Forum / Thread / Search / Alerts / DM / Lists / User screens
             └─ Settings / ForumLogin / StickerManager
 
@@ -55,9 +55,9 @@ TuiVozApp (Application)
 2. `MainActivity.onCreate()` captures `vozma26://oauth` deep links and requests `POST_NOTIFICATIONS` on Android 13+.
 3. `TuiVozRoot` checks `graph.prefs.hasBaseUrl`. On first launch (no saved TuiVoz host), `BaseUrlSetupScreen` asks for the TuiVoz link/domain; `normalizeTuiVozBaseUrl()` strips path/query/fragment to the origin (e.g. `https://tuivoz.vercel.app`) and saves it.
 4. `TuiVozRoot` calls `graph.appState.refresh(silent = true)`.
-   - No token → session `loaded = true`, `loggedIn = false` → `LoginScreen`.
+   - No token → session `loaded = true`, `loggedIn = false` → guest home (unless user opens login).
    - Token exists → `GET /api/v1/auth/status` fills `me`, `accounts`, then `refreshUnread()`.
-5. Guest mode bypasses login; login-only screens prompt for login.
+5. Guest mode bypasses login; login-only screens prompt for login. `LoginScreen` matches TuiVoz web: block header, numbered OAuth steps, primary button, error box, collapsible `Cách cũ` manual code fallback; when opened from the account menu it renders the web `Thêm tài khoản voz.vn` variant.
 6. Settings are applied by `TuiVozTheme` via `CompositionLocal`s:
    - `LocalTuiVozColors`
    - `LocalUiScale` (`uiSize / 100f`)
@@ -75,7 +75,7 @@ TuiVozApp (Application)
 
 Thin OkHttp client for all `/api/v1/*` endpoints exposed by TuiVoz. Responsibilities:
 
-- Base URL from `Prefs.baseUrl`, configurable in login/settings.
+- Base URL from `Prefs.baseUrl`, configured in first-run setup or Settings → Hệ thống (not on login screen).
 - Headers: `Accept: application/json`, Vietnamese `Accept-Language`, browser `User-Agent`.
 - Auth: `Authorization: Bearer <token>` when `auth = true`.
 - Token rotation: reads `X-Voz-Session` response header and updates secure token.
@@ -150,7 +150,7 @@ Manual service locator shared by app and worker:
 
 - `feature/BaseUrlSetupScreen.kt` — first-run TuiVoz host setup; accepts bare domain or full link, shows normalized origin preview, saves to `Prefs.baseUrl`.
 - `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
-- `feature/LoginScreen.kt` — OAuth login via in-app WebView (`OAuthWebViewScreen.kt`), guest mode; base URL field is normalized with the same helper.
+- `feature/LoginScreen.kt` — web-style OAuth login screen (no base URL input) via in-app WebView (`OAuthWebViewScreen.kt`), guest mode, and `Thêm tài khoản voz.vn` variant matching TuiVoz web; includes collapsible `Cách cũ` manual code exchange.
 - `feature/OAuthWebViewScreen.kt` — WebView for TuiVoz-hosted OAuth; intercepts `vozma26://oauth` redirects and forwards `xf_*` cookies to the forum proxy.
 - OAuth callback handled by `OAuthWebViewScreen` → `MainActivity`/`TuiVozRoot` (`vozma26://oauth`).
 - `feature/ForumLoginScreen.kt` — WebView opening `<baseUrl>/forum/login/`; extracts `xf_*` cookies from `CookieManager` after page load and stores them for forum proxy endpoints.

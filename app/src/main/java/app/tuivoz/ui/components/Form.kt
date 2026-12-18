@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,10 +55,13 @@ fun TvTextField(
     label: String? = null,
     placeholder: String? = null,
     singleLine: Boolean = false,
-    minHeight: Dp? = null
+    minHeight: Dp? = null,
+    monospace: Boolean = false
 ) {
     val tv = tvColors()
     val fontFamily = LocalTuiVozFontFamily.current
+    val fieldFontFamily = if (monospace) FontFamily.Monospace else fontFamily
+    val fieldFontSize = if (monospace) 13.sp else 15.sp
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Column(modifier) {
@@ -74,7 +78,7 @@ fun TvTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
-            textStyle = TextStyle(color = tv.text, fontSize = 15.sp, fontFamily = fontFamily),
+            textStyle = TextStyle(color = tv.text, fontSize = fieldFontSize, fontFamily = fieldFontFamily),
             cursorBrush = SolidColor(tv.link),
             interactionSource = interaction,
             modifier = Modifier
@@ -86,7 +90,7 @@ fun TvTextField(
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth()) {
                     if (value.isEmpty() && placeholder != null) {
-                        Text(placeholder, color = tv.dimmed, fontSize = 15.sp)
+                        Text(placeholder, color = tv.dimmed, fontSize = fieldFontSize, fontFamily = fieldFontFamily)
                     }
                     inner()
                 }
