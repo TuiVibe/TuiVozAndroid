@@ -43,6 +43,7 @@ import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.TvButton
+import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.launch
 
@@ -120,8 +121,8 @@ fun AlertsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && alerts.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
@@ -131,7 +132,7 @@ fun AlertsScreen(
                 extra = Fmt.num(pagination.total),
                 headerAction = {
                     if (alerts.any { it.isUnread }) {
-                        TvButton("Đọc tất cả", onClick = {
+                        TvHeaderButton("Đọc tất cả", onClick = {
                             scope.launch {
                                 val unread = alerts.filter { it.isUnread }
                                 unread.forEach { alert ->
@@ -140,7 +141,7 @@ fun AlertsScreen(
                                 alerts = alerts.map { it.copy(readDate = System.currentTimeMillis() / 1000L) }
                                 graph.appState.refreshUnread()
                             }
-                        }, small = true, primary = false)
+                        })
                     }
                 }
             ) {

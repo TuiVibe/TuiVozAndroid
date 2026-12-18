@@ -72,8 +72,8 @@ fun ComposeThreadScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Block(title = "Tạo chủ đề mới", extra = forumTitle.ifBlank { "Diễn đàn #$nodeId" }) {

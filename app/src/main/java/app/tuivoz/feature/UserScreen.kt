@@ -56,6 +56,7 @@ import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.TvButton
+import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
@@ -123,8 +124,8 @@ fun UserProfileScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && user == null) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
@@ -180,7 +181,7 @@ fun UserProfileScreen(
                     extra = "${Fmt.num(pagination.total)} bài",
                     headerAction = {
                         if (session.loggedIn) {
-                            TvButton("Đăng bài", onClick = { showComposePost = true }, small = true)
+                            TvHeaderButton("Đăng bài", onClick = { showComposePost = true })
                         }
                     }
                 ) {
@@ -370,8 +371,8 @@ fun ProfilePostDetailScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && post == null) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }

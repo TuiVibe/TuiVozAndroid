@@ -1,21 +1,26 @@
-/** Reusable settings row/widget composables. */
+/** Reusable settings row/widget composables matching TuiVoz web. */
 package app.tuivoz.feature
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,13 +28,41 @@ import app.tuivoz.settings.SettingsDefaults
 import app.tuivoz.ui.components.tvColors
 
 @Composable
-fun SectionTitle(text: String) {
+fun SectionTitle(text: String, first: Boolean = false) {
     Text(
         text = text,
         color = tvColors().text,
         fontSize = 15.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = if (first) 0.dp else 16.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+fun HintText(text: String) {
+    Text(
+        text = text,
+        color = tvColors().dimmed,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier.padding(bottom = 10.dp)
+    )
+}
+
+@Composable
+fun WarnNote(text: String) {
+    val tv = tvColors()
+    Text(
+        text = text,
+        color = tv.text,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .background(Color(0x1FD9A300), RoundedCornerShape(3.dp))
+            .border(1.dp, Color(0x33D9A300), RoundedCornerShape(3.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     )
 }
 
@@ -39,39 +72,92 @@ fun OptionRow(label: String, selected: Boolean, desc: String? = null, onClick: (
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .background(if (selected) tv.surfaceAccent else tv.surfaceCode, RoundedCornerShape(3.dp))
+            .padding(vertical = 4.dp)
+            .background(tv.surface, RoundedCornerShape(4.dp))
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) tv.link else tv.border, RoundedCornerShape(4.dp))
             .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Text(if (selected) "●" else "○", color = if (selected) tv.navActive else tv.dimmed, fontSize = 13.sp, modifier = Modifier.width(18.dp))
+        Box(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(16.dp)
+                .border(1.5.dp, if (selected) tv.link else tv.dimmed, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Box(Modifier.size(8.dp).background(tv.link, CircleShape))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, color = tv.text, fontSize = 14.sp)
-            if (!desc.isNullOrBlank()) Text(desc, color = tv.dimmed, fontSize = 11.sp)
+            Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (!desc.isNullOrBlank()) {
+                Text(
+                    desc,
+                    color = tv.dimmed,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SettingSwitch(label: String, checked: Boolean, desc: String? = null, onChange: (Boolean) -> Unit) {
     val tv = tvColors()
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(tv.surface, RoundedCornerShape(4.dp))
+            .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = tv.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Column(Modifier.weight(1f)) {
+            Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (!desc.isNullOrBlank()) {
+                Text(
+                    desc,
+                    color = tv.dimmed,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .background(if (checked) tv.link else tv.surface, RoundedCornerShape(2.dp))
+                .border(1.5.dp, if (checked) tv.link else tv.dimmed, RoundedCornerShape(2.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (checked) Text("✓", color = tv.surface, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 @Composable
 fun SizeSlider(label: String, value: Int, hint: String, onChange: (Int) -> Unit) {
     val tv = tvColors()
-    Column(Modifier.padding(vertical = 4.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(tv.surface, RoundedCornerShape(4.dp))
+            .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = tv.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Text("$value%", color = tv.navActive, fontSize = 13.sp)
+            Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("$value%", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         Slider(
             value = value.toFloat(),
@@ -79,11 +165,11 @@ fun SizeSlider(label: String, value: Int, hint: String, onChange: (Int) -> Unit)
             valueRange = SettingsDefaults.FONT_SCALE_MIN.toFloat()..SettingsDefaults.FONT_SCALE_MAX.toFloat(),
             steps = ((SettingsDefaults.FONT_SCALE_MAX - SettingsDefaults.FONT_SCALE_MIN) / SettingsDefaults.FONT_SCALE_STEP) - 1,
             colors = SliderDefaults.colors(
-                thumbColor = tv.navActive,
-                activeTrackColor = tv.navActive,
+                thumbColor = tv.link,
+                activeTrackColor = tv.link,
                 inactiveTrackColor = tv.border
             )
         )
-        Text(hint, color = tv.dimmed, fontSize = 11.sp)
+        Text(hint, color = tv.dimmed, fontSize = 12.sp, lineHeight = 18.sp)
     }
 }

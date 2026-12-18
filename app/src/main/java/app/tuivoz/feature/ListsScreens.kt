@@ -86,8 +86,8 @@ fun BookmarksScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && rows.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
@@ -174,8 +174,8 @@ fun WatchedScreen(onOpenThread: (Long) -> Unit, onOpenUser: (Long) -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && threads.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }

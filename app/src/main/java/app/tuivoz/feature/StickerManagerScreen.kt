@@ -52,6 +52,7 @@ import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.EmptyBox
 import app.tuivoz.ui.components.TvButton
+import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvImage
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.toast
@@ -131,8 +132,8 @@ fun StickerManagerScreen() {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Block(title = "Quản lý sticker", extra = "${albums.size} album · ${recent.size} gần đây") {
@@ -208,7 +209,7 @@ fun StickerManagerScreen() {
         item {
             Block(title = "Sticker gần đây", headerAction = {
                 if (recent.isNotEmpty()) {
-                    TvButton("Xoá hết", onClick = { graph.stickers.clearRecent() }, primary = false, small = true, danger = true)
+                    TvHeaderButton("Xoá hết", onClick = { graph.stickers.clearRecent() }, danger = true)
                 }
             }) {
                 if (recent.isEmpty()) {

@@ -255,6 +255,10 @@ Ported from web filter logic:
 
 Defaults mirror TuiVoz web: theme modes, fonts, 80–200% scales in 5% steps, infinite scroll, data saving, banned user mode, full numbers, feature toggles, anonymous mode/mimic, shortcuts, filters, stickers. Settings persist locally only.
 
+Mobile chrome mirrors TuiVoz web: edge-to-edge with status/navigation bar insets, web SVG `voz-lockup` logo, merged-shortcuts mode hides logo + nav bar (shortcuts inline in header), non-merged mode shows logo + 36dp nav bar with 3dp orange active underline, breadcrumb row above full-bleed blocks (14dp block gap, no mobile radius), outline node/header icons (`ic_comments`, `ic_search`, `ic_bell`, `ic_mail`, `ic_settings`), node rows without stats/description on phones, and stacked mobile post cards (avatar/name header above content).
+
+Thread list/thread/editor/settings match TuiVoz web markup: orange breadcrumb `Tạo chủ đề mới` CTA, web thread row statuses (sticky/locked), transparent thread header on page background, compact pageNav, post action bar (report/edit/delete/reply/quote icons + reaction name/count), web-style quick-reply/edit editor toolbar (Font Awesome vectors from `editorTools.js`), attach/submit footer row, settings note/tabbed block with web tabs, radio option cards, toggle cards, size sliders, and form inputs. Launcher icon uses TuiVoz `voz-icon-512.png` on `#23497C` adaptive background; header logo uses the web `voz-lockup.svg` paths.
+
 Fonts in the web app use WOFF2; Android uses system sans-serif fallbacks because those font files are not bundled as Android resources.
 
 ---
@@ -335,7 +339,14 @@ TuiVozAndroid/
 │       │   └── work/
 │       │       └── UnreadPollWorker.kt
 │       └── res/
-│           ├── drawable/ic_launcher_foreground.xml
+│           ├── drawable/
+│           │   ├── ic_bell.xml
+│           │   ├── ic_comments.xml
+│           │   ├── ic_launcher_foreground.xml
+│           │   ├── ic_mail.xml
+│           │   ├── ic_search.xml
+│           │   ├── ic_settings.xml
+│           │   └── voz_lockup.xml
 │           ├── mipmap-anydpi-v26/
 │           │   ├── ic_launcher.xml
 │           │   └── ic_launcher_round.xml

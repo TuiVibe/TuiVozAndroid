@@ -15,8 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,10 +28,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Node
@@ -41,6 +45,21 @@ import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.tvColors
+
+private data class HomeBlock(val title: String?, val nodes: List<Node>)
+
+private fun buildHomeBlocks(catalog: NodeCatalog): List<HomeBlock> {
+    val out = ArrayList<HomeBlock>()
+    fun addCategory(node: Node) {
+        val kids = catalog.children(node.nodeId)
+        out.add(HomeBlock(node.title, kids.filterNot { it.isCategory }))
+        kids.filter { it.isCategory }.forEach { addCategory(it) }
+    }
+    catalog.children(0L).forEach { node ->
+        if (node.isCategory) addCategory(node) else out.add(HomeBlock(null, listOf(node)))
+    }
+    return out
+}
 
 @Composable
 fun HomeScreen(
@@ -71,81 +90,23 @@ fun HomeScreen(
         loading && catalog == null -> LoadingBox(Modifier.fillMaxSize())
         error != null && catalog == null -> ErrorBox(error.orEmpty(), Modifier.fillMaxSize()) { reload++ }
         catalog != null -> {
-            val cat = catalog!!
+            val blocks = buildHomeBlocks(catalog!!)
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().background(tv.pageBg),
-                contentPadding = PaddingValues(bottom = 80.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(bottom = 40.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
-                    Block(title = "Diễn đàn", extra = "TuiVoz") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Chọn diễn đàn để xem chủ đề. Kéo để làm mới hoặc dùng thanh điều hướng phía trên.",
-                                color = tv.dimmed,
-                                fontSize = (13 * uiScale).sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                "Làm mới",
-                                color = tv.link,
-                                fontSize = (13 * uiScale).sp,
-                                modifier = Modifier.clickable { reload++ }.padding(6.dp)
-                            )
+                items(blocks.size) { index ->
+                    val block = blocks[index]
+                    Block(title = block.title) {
+                        Column {
+                            block.nodes.forEachIndexed { rowIndex, node ->
+                                NodeRow(node, onOpenForum, onOpenSearchForum)
+                                if (rowIndex != block.nodes.lastIndex) DividerLine(color = tv.border)
+                            }
                         }
                     }
-                }
-                val roots = cat.children(0L)
-                items(roots.size) { index ->
-                    val node = roots[index]
-                    if (node.isCategory) {
-                        CategoryBlock(node, cat, onOpenForum, onOpenSearchForum)
-                    } else {
-                        Block {
-                            NodeRow(node, emptyList(), onOpenForum, onOpenSearchForum)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryBlock(
-    node: Node,
-    catalog: NodeCatalog,
-    onOpenForum: (Long, String) -> Unit,
-    onOpenSearchForum: (Long, String) -> Unit
-) {
-    val tv = tvColors()
-    val uiScale = LocalUiScale.current
-    val kids = catalog.children(node.nodeId)
-    val direct = kids.filterNot { it.isCategory }
-    val nested = kids.filter { it.isCategory }
-    Block(title = node.title) {
-        Column {
-            direct.forEachIndexed { index, child ->
-                NodeRow(child, catalog.children(child.nodeId).filterNot { it.isCategory }, onOpenForum, onOpenSearchForum)
-                if (index != direct.lastIndex) DividerLine()
-            }
-            nested.forEach { cat ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tv.contentBgAlt)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(cat.title, color = tv.text, fontSize = (15 * uiScale).sp, fontWeight = FontWeight.Medium)
-                }
-                val nestedKids = catalog.children(cat.nodeId).filterNot { it.isCategory }
-                nestedKids.forEachIndexed { index, child ->
-                    NodeRow(child, catalog.children(child.nodeId).filterNot { it.isCategory }, onOpenForum, onOpenSearchForum)
-                    if (index != nestedKids.lastIndex) DividerLine()
                 }
             }
         }
@@ -155,7 +116,6 @@ private fun CategoryBlock(
 @Composable
 private fun NodeRow(
     node: Node,
-    subForums: List<Node>,
     onOpenForum: (Long, String) -> Unit,
     onOpenSearchForum: (Long, String) -> Unit
 ) {
@@ -167,74 +127,72 @@ private fun NodeRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
             .clickable { open() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(10.dp)
     ) {
-        Row(verticalAlignment = Alignment.Top) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(tv.blockHeaderBg, CircleShape),
-                contentAlignment = Alignment.Center
+                modifier = Modifier.width(46.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    if (node.isSearchForum) "🔍" else "💬",
-                    fontSize = (16 * uiScale).sp,
-                    color = tv.onDark
+                Icon(
+                    painter = painterResource(if (node.isSearchForum) R.drawable.ic_search else R.drawable.ic_comments),
+                    contentDescription = null,
+                    tint = if (node.isUnread) Color(0xFFFFBA8C) else tv.nodeIcon,
+                    modifier = Modifier.size(36.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    node.title,
-                    color = if (tv.isDark) tv.text else tv.link,
-                    fontSize = (17 * uiScale).sp,
-                    fontWeight = FontWeight.Medium
-                )
-                if (node.description.isNotBlank()) {
-                    Text(
-                        node.description,
-                        color = tv.dimmed,
-                        fontSize = (13 * uiScale).sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (subForums.isNotEmpty()) {
-                    Text(
-                        "Diễn đàn con: " + subForums.joinToString(" · ") { it.title },
-                        color = tv.dimmed,
-                        fontSize = (12 * uiScale).sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text("Chủ đề  ${Fmt.num(node.discussionCount)}", color = tv.text, fontSize = (12 * uiScale).sp)
-                Text("Bài viết  ${Fmt.num(node.messageCount)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
-            }
+            Text(
+                node.title,
+                color = if (tv.isDark) tv.text else tv.link,
+                fontSize = (16 * uiScale).sp,
+                lineHeight = (21.6 * uiScale).sp,
+                fontWeight = if (node.isUnread) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
         if (node.lastThreadId > 0L) {
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 46.dp, top = 4.dp)
+            ) {
                 Text(
-                    "Mới: ${node.lastThreadTitle}",
-                    color = tv.link,
-                    fontSize = (12 * uiScale).sp,
+                    node.lastThreadTitle,
+                    color = if (tv.isDark) tv.text else tv.link,
+                    fontSize = (14 * uiScale).sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    " · ${Fmt.timeAgo(node.lastPostDate)} · ${node.lastPostUsername}",
-                    color = tv.dimmed,
-                    fontSize = (11 * uiScale).sp,
-                    maxLines = 1
-                )
+                Row {
+                    Text(
+                        Fmt.timeAgo(node.lastPostDate),
+                        color = tv.dimmed,
+                        fontSize = (13 * uiScale).sp,
+                        maxLines = 1
+                    )
+                    if (node.lastPostUsername.isNotBlank()) {
+                        Text(" · ", color = tv.dimmed, fontSize = (13 * uiScale).sp)
+                        Text(
+                            node.lastPostUsername,
+                            color = tv.dimmed,
+                            fontSize = (13 * uiScale).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
+        } else {
+            Text(
+                "Chưa có bài viết",
+                color = tv.dimmed,
+                fontSize = (13 * uiScale).sp,
+                modifier = Modifier.padding(start = 46.dp, top = 4.dp)
+            )
         }
     }
 }

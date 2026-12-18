@@ -4,16 +4,21 @@ package app.tuivoz.feature
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,9 +31,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
 import app.tuivoz.core.Fmt
@@ -246,8 +255,8 @@ fun ThreadScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (loading && posts.isEmpty() && thread == null) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
@@ -255,53 +264,47 @@ fun ThreadScreen(
         val t = thread
         if (t != null) {
             item {
-                Block(
-                    title = (if (t.prefixTitle.isNotBlank()) "[${t.prefixTitle}] " else "") + t.title,
-                    extra = "${Fmt.num(t.replyCount, settings.fullNumbers == "all")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers == "all")} xem",
-                    headerAction = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (t.isWatching) "👁" else "👁‍🗨",
-                                fontSize = (18 * uiScale).sp,
-                                modifier = Modifier
-                                    .clickable {
-                                        if (!session.loggedIn) toast(context, "Đăng nhập để theo dõi chủ đề.")
-                                        else scope.launch {
-                                            try {
-                                                graph.api.watchThread(threadId, !t.isWatching)
-                                                thread = t.copy(isWatching = !t.isWatching)
-                                                toast(context, if (!t.isWatching) "Đã theo dõi chủ đề." else "Đã bỏ theo dõi.")
-                                            } catch (e: Exception) { toast(context, e.message ?: "Lỗi theo dõi.") }
-                                        }
-                                    }
-                                    .padding(4.dp)
-                            )
-                            if (session.loggedIn) {
-                                TvButton("⋯", onClick = { showThreadMenu = true }, primary = false, small = true)
+                val headerFg = if (tv.isDark) tv.text else tv.blockHeaderFg
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = (if (t.prefixTitle.isNotBlank()) "[${t.prefixTitle}] " else "") + t.title,
+                            color = headerFg,
+                            fontSize = (19 * uiScale).sp,
+                            lineHeight = (28.5 * uiScale).sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${Fmt.num(t.replyCount, settings.fullNumbers == "all")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers == "all")} xem",
+                            color = headerFg.copy(alpha = 0.9f),
+                            fontSize = (13 * uiScale).sp,
+                            maxLines = 1
+                        )
+                        ThreadHeaderIcon(
+                            iconRes = if (t.isWatching) R.drawable.ic_eye_on else R.drawable.ic_eye_off,
+                            description = if (t.isWatching) "Bỏ theo dõi chủ đề" else "Theo dõi chủ đề"
+                        ) {
+                            if (!session.loggedIn) toast(context, "Đăng nhập để theo dõi chủ đề.")
+                            else scope.launch {
+                                try {
+                                    graph.api.watchThread(threadId, !t.isWatching)
+                                    thread = t.copy(isWatching = !t.isWatching)
+                                    toast(context, if (!t.isWatching) "Đã theo dõi chủ đề." else "Đã bỏ theo dõi.")
+                                } catch (e: Exception) { toast(context, e.message ?: "Lỗi theo dõi.") }
                             }
+                        }
+                        if (session.loggedIn) {
+                            ThreadHeaderIcon(R.drawable.ic_settings, "Công cụ kiểm duyệt") { showThreadMenu = true }
                         }
                     }
-                ) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (t.nodeId > 0) {
-                                Text(
-                                    text = t.forumTitle.ifBlank { "Diễn đàn" },
-                                    color = tv.link,
-                                    fontSize = (13 * uiScale).sp,
-                                    modifier = Modifier.clickable { onOpenForum(t.nodeId, t.forumTitle) }
-                                )
-                                Text(" · ", color = tv.dimmed, fontSize = (13 * uiScale).sp)
-                            }
-                            Text(
-                                text = "${t.username} · ${Fmt.timeAgo(t.postDate, settings.fullNumbers == "all")}",
-                                color = tv.dimmed,
-                                fontSize = (13 * uiScale).sp
-                            )
-                        }
-                        if (pagination.lastPage > 1) {
-                            PaginationBar(pagination, onPage = { page = it })
-                        }
+                    if (pagination.lastPage > 1) {
+                        PaginationBar(pagination, onPage = { page = it }, compact = true)
                     }
                 }
             }
@@ -311,33 +314,36 @@ fun ThreadScreen(
                 val filter = FilterEngine.matchingFilter(filters, "posts", t, post, "/t/$threadId")
                 FilteredContent(filter = filter, noun = "bài viết") {
                     if (editingPost?.postId == post.postId) {
-                        Block(title = "Sửa bài viết") {
-                            Column(Modifier.padding(10.dp)) {
-                                RichEditor(
-                                    value = editText,
-                                    onValueChange = { editText = it },
-                                    placeholder = "Nội dung bài viết (BBCode)…",
-                                    attachmentContext = mapOf("post_id" to post.postId),
-                                    onAttachmentKeyChange = { editAttachmentKey = it },
-                                    minLines = 5,
-                                    showAttach = true
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TvButton("Lưu thay đổi", onClick = {
-                                        scope.launch {
-                                            try {
-                                                val extra = editAttachmentKey?.let { key -> JSONObject().put("attachment_key", key) }
-                                                graph.api.editPost(post.postId, editText, extra)
-                                                editingPost = null
-                                                editAttachmentKey = null
-                                                toast(context, "Đã lưu bài viết.")
-                                                reload++
-                                            } catch (e: Exception) { toast(context, e.message ?: "Sửa bài thất bại.") }
-                                        }
-                                    }, small = true)
-                                    TvButton("Huỷ", onClick = { editingPost = null }, primary = false, small = true)
-                                }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tv.contentBg)
+                                .padding(10.dp)
+                        ) {
+                            RichEditor(
+                                value = editText,
+                                onValueChange = { editText = it },
+                                placeholder = "Nội dung bài viết (BBCode)…",
+                                attachmentContext = mapOf("post_id" to post.postId),
+                                onAttachmentKeyChange = { editAttachmentKey = it },
+                                minLines = 5,
+                                showAttach = true
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TvButton("Lưu thay đổi", onClick = {
+                                    scope.launch {
+                                        try {
+                                            val extra = editAttachmentKey?.let { key -> JSONObject().put("attachment_key", key) }
+                                            graph.api.editPost(post.postId, editText, extra)
+                                            editingPost = null
+                                            editAttachmentKey = null
+                                            toast(context, "Đã lưu bài viết.")
+                                            reload++
+                                        } catch (e: Exception) { toast(context, e.message ?: "Sửa bài thất bại.") }
+                                    }
+                                })
+                                TvButton("Huỷ", onClick = { editingPost = null }, primary = false)
                             }
                         }
                     } else {
@@ -379,32 +385,33 @@ fun ThreadScreen(
 
             item {
                 if (pagination.lastPage > 1) {
-                    Block {
-                        PaginationBar(pagination, onPage = { page = it })
-                    }
+                    PaginationBar(pagination, onPage = { page = it }, compact = true)
                 }
             }
 
             item {
                 if (t.canReply) {
                     if (session.loggedIn) {
-                        Block(title = "Trả lời") {
-                            Column(Modifier.padding(10.dp)) {
-                                RichEditor(
-                                    value = replyText,
-                                    onValueChange = { replyText = it },
-                                    placeholder = "Nội dung trả lời (BBCode)…",
-                                    attachmentContext = mapOf("thread_id" to threadId),
-                                    onAttachmentKeyChange = { replyAttachmentKey = it },
-                                    onSubmit = { sendReply() },
-                                    submitLabel = "Gửi trả lời",
-                                    sending = sending,
-                                    minLines = 4
-                                )
-                            }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tv.contentBg)
+                                .padding(10.dp)
+                        ) {
+                            RichEditor(
+                                value = replyText,
+                                onValueChange = { replyText = it },
+                                placeholder = "Nội dung trả lời (BBCode)…",
+                                attachmentContext = mapOf("thread_id" to threadId),
+                                onAttachmentKeyChange = { replyAttachmentKey = it },
+                                onSubmit = { sendReply() },
+                                submitLabel = "Gửi trả lời",
+                                sending = sending,
+                                minLines = 4
+                            )
                         }
                     } else {
-                        Block(title = "Trả lời") {
+                        Block {
                             EmptyBox("Đăng nhập để trả lời chủ đề.")
                         }
                     }
@@ -523,6 +530,26 @@ fun ThreadScreen(
             users = reactorUsers,
             loading = reactorLoading,
             onDismiss = { reactorPost = null }
+        )
+    }
+}
+
+@Composable
+private fun ThreadHeaderIcon(iconRes: Int, description: String, onClick: () -> Unit) {
+    val tv = tvColors()
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = description,
+            tint = if (tv.isDark) tv.text else tv.blockHeaderFg,
+            modifier = Modifier.size(15.dp)
         )
     }
 }

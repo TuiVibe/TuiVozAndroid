@@ -3,9 +3,12 @@ package app.tuivoz.feature
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,10 +16,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,11 +37,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.R
 import app.tuivoz.core.AppGraph
 import app.tuivoz.core.User
 import app.tuivoz.settings.AppSettings
@@ -95,7 +109,10 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     }
 
     if (!session.loaded) {
-        Box(Modifier.fillMaxSize().background(tv.pageBg), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().background(tv.pageBg).statusBarsPadding().navigationBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
             LoadingBox()
         }
         return
@@ -148,30 +165,39 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     BackHandler(enabled = stack.size > 1) { pop() }
 
     Column(Modifier.fillMaxSize().background(tv.pageBg)) {
-        Column(Modifier.fillMaxWidth().background(tv.headerBg)) {
+        Column(Modifier.fillMaxWidth().background(tv.headerBg).statusBarsPadding()) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(
-                    modifier = Modifier.clickable { reset(Screen.Home) }.padding(end = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("VOZ", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    Box(Modifier.width(30.dp).height(2.dp).background(tv.navActive))
+                if (!settings.mergeShortcuts) {
+                    Image(
+                        painter = painterResource(R.drawable.voz_lockup),
+                        contentDescription = "VOZ",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .width(51.dp)
+                            .height(26.dp)
+                            .clickable { reset(Screen.Home) }
+                    )
                 }
                 if (settings.mergeShortcuts && settings.navShortcuts.isNotEmpty()) {
                     Row(
-                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         settings.navShortcuts.forEach { sc ->
                             Text(
                                 sc.name,
-                                color = tv.headerFg,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clickable { openShortcut(sc.url) }.padding(horizontal = 6.dp, vertical = 5.dp),
+                                color = tv.navFg,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable { openShortcut(sc.url) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                                 maxLines = 1
                             )
                         }
@@ -179,65 +205,62 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
-                if (session.loggedIn && session.me != null) {
-                    val shown = displayUser(session.me!!, settings)
-                    if (settings.anonMode != "hide") {
-                        Avatar(
-                            user = shown,
-                            size = 24.dp,
-                            onClick = if (shown.userId > 0) ({ openUser(shown.userId) }) else null
-                        )
-                        Text(
-                            shown.username,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .clickable(enabled = shown.userId > 0) { openUser(shown.userId) }
-                        )
-                    }
-                    HeaderIcon("🔔", session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
-                    HeaderIcon("✉", session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
-                    HeaderIcon("⚙", 0) { reset(Screen.Settings) }
-                } else {
-                    Text(
-                        "Đăng nhập",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { guestMode = false }.padding(6.dp)
-                    )
-                }
-            }
-            if (!settings.mergeShortcuts && settings.navShortcuts.isNotEmpty()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tv.headerBg)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    settings.navShortcuts.forEach { sc ->
+                    if (session.loggedIn && session.me != null) {
+                        val shown = displayUser(session.me!!, settings)
+                        if (settings.anonMode != "hide") {
+                            Avatar(
+                                user = shown,
+                                size = 24.dp,
+                                onClick = if (shown.userId > 0) ({ openUser(shown.userId) }) else null
+                            )
+                            Text(
+                                shown.username,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .clickable(enabled = shown.userId > 0) { openUser(shown.userId) }
+                            )
+                        }
+                        HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
+                        HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
+                        HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
+                        HeaderIcon(R.drawable.ic_settings, 0) { reset(Screen.Settings) }
+                    } else {
                         Text(
-                            sc.name,
-                            color = tv.headerFg,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.clickable { openShortcut(sc.url) }.padding(horizontal = 6.dp, vertical = 4.dp),
-                            maxLines = 1
+                            "Đăng nhập",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(tv.blockHeaderBg)
+                                .clickable { guestMode = false }
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
                         )
+                        HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
+                        HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
+                        HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
+                        HeaderIcon(R.drawable.ic_settings, 0) { reset(Screen.Settings) }
                     }
                 }
             }
+        }
+        if (!settings.mergeShortcuts) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(tv.navBg)
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 val inForum = current is Screen.Home || current is Screen.Forum || current is Screen.SearchForum ||
                     current is Screen.NewThreads || current is Screen.ThreadDetail || current is Screen.ComposeThread
@@ -249,10 +272,33 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 NavItem("Đánh dấu", current is Screen.Bookmarks) { requireLoginOrReset(Screen.Bookmarks) }
                 NavItem("Theo dõi", current is Screen.Watched) { requireLoginOrReset(Screen.Watched) }
                 NavItem("Cài đặt", current is Screen.Settings) { reset(Screen.Settings) }
+                settings.navShortcuts.forEach { sc ->
+                    NavItem(sc.name, false) { openShortcut(sc.url) }
+                }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().background(tv.pageBg).padding(6.dp)) {
-            when (val screen = current) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(tv.pageBg)
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            val crumbAction: (() -> Unit)? = when (current) {
+                is Screen.Forum -> ({ push(Screen.ComposeThread(current.nodeId, current.title)) })
+                is Screen.SearchForum -> ({ push(Screen.ComposeThread(current.nodeId, current.title)) })
+                else -> null
+            }
+            Breadcrumbs(
+                items = breadcrumbsFor(current),
+                merged = settings.mergeShortcuts,
+                onHome = { reset(Screen.Home) },
+                actionLabel = if (crumbAction != null) "Tạo chủ đề mới" else null,
+                onAction = crumbAction
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (val screen = current) {
                 is Screen.Home -> HomeScreen(
                     onOpenForum = openForum,
                     onOpenSearchForum = openSearchForum
@@ -346,6 +392,86 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 is Screen.ForumLogin -> ForumLoginScreen(onBack = pop)
                 is Screen.StickerManager -> StickerManagerScreen()
             }
+            }
+        }
+    }
+}
+
+private fun breadcrumbsFor(screen: Screen): List<String> = when (screen) {
+    is Screen.Home -> listOf("Diễn đàn")
+    is Screen.Forum -> listOf("Diễn đàn", screen.title.ifBlank { "Diễn đàn" })
+    is Screen.SearchForum -> listOf("Diễn đàn", screen.title.ifBlank { "Diễn đàn" })
+    is Screen.NewThreads -> listOf("Diễn đàn", "Bài mới")
+    is Screen.ThreadDetail -> listOf("Diễn đàn", "Chủ đề")
+    is Screen.ComposeThread -> listOf("Diễn đàn", "Tạo chủ đề")
+    is Screen.Search -> listOf("Diễn đàn", "Tìm kiếm")
+    is Screen.SearchResults -> listOf("Diễn đàn", "Tìm kiếm")
+    is Screen.Alerts -> listOf("Diễn đàn", "Thông báo")
+    is Screen.Dms -> listOf("Diễn đàn", "Hộp thư")
+    is Screen.ConversationDetail -> listOf("Diễn đàn", "Hộp thư")
+    is Screen.Bookmarks -> listOf("Diễn đàn", "Đánh dấu")
+    is Screen.Watched -> listOf("Diễn đàn", "Theo dõi")
+    is Screen.UserProfile -> listOf("Diễn đàn", "Thành viên")
+    is Screen.ProfilePostDetail -> listOf("Diễn đàn", "Bài viết")
+    is Screen.Settings -> listOf("Diễn đàn", "Cài đặt")
+    is Screen.ForumLogin -> listOf("Diễn đàn", "Đăng nhập forum")
+    is Screen.StickerManager -> listOf("Diễn đàn", "Sticker")
+}
+
+@Composable
+private fun Breadcrumbs(
+    items: List<String>,
+    merged: Boolean,
+    onHome: () -> Unit,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    val tv = tvColors()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = if (merged) 0.dp else 14.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { index, label ->
+                if (index > 0) {
+                    Text(" › ", color = tv.chromeDimmed, fontSize = 14.sp, lineHeight = if (merged) 15.sp else 21.sp)
+                }
+                Text(
+                    label,
+                    color = tv.navFg,
+                    fontSize = 14.sp,
+                    lineHeight = if (merged) 15.sp else 21.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (index == 0 && items.size > 1) Modifier.clickable { onHome() } else Modifier
+                )
+            }
+        }
+        if (actionLabel != null && onAction != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFFC24D15))
+                    .border(1.dp, Color(0xFFA84312), RoundedCornerShape(4.dp))
+                    .clickable { onAction() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_edit),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(actionLabel, color = Color.White, fontSize = 12.sp, maxLines = 1)
+            }
         }
     }
 }
@@ -358,21 +484,32 @@ private fun displayUser(me: User, settings: AppSettings): User = when (settings.
 }
 
 @Composable
-private fun HeaderIcon(symbol: String, badge: Int, onClick: () -> Unit) {
+private fun HeaderIcon(iconRes: Int, badge: Int, onClick: () -> Unit) {
     val tv = tvColors()
     Box(
-        modifier = Modifier.clickable { onClick() }.padding(horizontal = 5.dp, vertical = 4.dp)
+        modifier = Modifier.size(30.dp).clip(RoundedCornerShape(4.dp)).clickable { onClick() },
+        contentAlignment = Alignment.Center
     ) {
-        Text(symbol, color = tv.headerFg, fontSize = 17.sp)
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = tv.headerFg,
+            modifier = Modifier.size(20.dp)
+        )
         if (badge > 0) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .background(tv.navActive, CircleShape)
-                    .padding(horizontal = 3.dp),
+                    .background(Color(0xFFE02E2E), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (badge > 99) "99+" else badge.toString(), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (badge > 99) "99+" else badge.toString(),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -381,16 +518,22 @@ private fun HeaderIcon(symbol: String, badge: Int, onClick: () -> Unit) {
 @Composable
 private fun NavItem(label: String, active: Boolean, badge: Int = 0, onClick: () -> Unit) {
     val tv = tvColors()
-    Column(
-        modifier = Modifier.clickable { onClick() }.padding(horizontal = 10.dp, vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(0.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 label,
                 color = if (active) Color.White else tv.navFg,
-                fontSize = 13.sp,
-                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1
             )
             if (badge > 0) {
@@ -399,11 +542,16 @@ private fun NavItem(label: String, active: Boolean, badge: Int = 0, onClick: () 
                     modifier = Modifier.background(tv.navActive, CircleShape).padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (badge > 99) "99+" else badge.toString(), color = Color.White, fontSize = 9.sp)
+                    Text(if (badge > 99) "99+" else badge.toString(), color = Color.White, fontSize = 10.sp)
                 }
             }
         }
-        Spacer(Modifier.height(3.dp))
-        Box(Modifier.width(24.dp).height(2.dp).background(if (active) tv.navActive else Color.Transparent))
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(if (active) tv.navActive else Color.Transparent)
+        )
     }
 }

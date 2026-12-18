@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -23,11 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Thread
@@ -53,37 +56,52 @@ fun ThreadRow(
             .fillMaxWidth()
             .background(tv.contentBg)
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Avatar(
                 user = starter,
-                size = 38.dp,
+                size = 36.dp,
                 onClick = if (thread.userId > 0) ({ onUserClick(thread.userId) }) else null
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
                 val titleColor = when {
                     sticky -> if (tv.isDark) Color(0xFFFF8A3D) else Color(0xFFFF6600)
+                    tv.isDark -> tv.text
                     else -> tv.link
                 }
                 val prefix = thread.prefixTitle.takeIf { it.isNotBlank() }?.let { "[$it] " } ?: ""
-                Text(
-                    text = prefix + thread.title,
-                    color = titleColor,
-                    fontSize = (16 * uiScale).sp,
-                    fontWeight = if (thread.isUnread) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = prefix + thread.title,
+                        color = titleColor,
+                        fontSize = (16 * uiScale).sp,
+                        lineHeight = (21.6 * uiScale).sp,
+                        fontWeight = if (thread.isUnread) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!thread.discussionOpen) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lock),
+                            contentDescription = "Đã khóa",
+                            tint = tv.dimmed,
+                            modifier = Modifier.padding(start = 6.dp, top = 3.dp).height(14.dp).width(12.dp)
+                        )
+                    }
+                    if (sticky) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sticky),
+                            contentDescription = "Ghim",
+                            tint = tv.dimmed,
+                            modifier = Modifier.padding(start = 6.dp, top = 3.dp).height(14.dp).width(12.dp)
+                        )
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (thread.sticky) {
-                        Text("📌 ", fontSize = (12 * uiScale).sp)
-                    }
-                    if (!thread.discussionOpen) {
-                        Text("🔒 ", fontSize = (12 * uiScale).sp)
-                    }
                     val banned = settings.bannedUsers == "all" && starter?.isBanned == true
                     Text(
                         text = thread.username,
@@ -106,26 +124,6 @@ fun ThreadRow(
                         fontSize = (12 * uiScale).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${Fmt.num(thread.replyCount, full)} trả lời",
-                    color = tv.text,
-                    fontSize = (12 * uiScale).sp
-                )
-                Text(
-                    text = "${Fmt.num(thread.viewCount, full)} xem",
-                    color = tv.dimmed,
-                    fontSize = (11 * uiScale).sp
-                )
-                if (thread.lastPostDate > 0) {
-                    Text(
-                        text = Fmt.timeAgo(thread.lastPostDate, full),
-                        color = tv.dimmed,
-                        fontSize = (11 * uiScale).sp
                     )
                 }
             }

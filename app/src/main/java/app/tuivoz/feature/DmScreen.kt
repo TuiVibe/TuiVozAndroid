@@ -58,6 +58,7 @@ import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.RichEditor
 import app.tuivoz.ui.components.TvButton
+import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvImage
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.openUrl
@@ -100,8 +101,8 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && conversations.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
@@ -109,7 +110,7 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
             Block(
                 title = "Hộp thư",
                 extra = "${Fmt.num(pagination.total)} hội thoại",
-                headerAction = { TvButton("+ Tin nhắn mới", onClick = { showNew = true }, small = true) }
+                headerAction = { TvHeaderButton("+ Tin nhắn mới", onClick = { showNew = true }) }
             ) {
                 Column {
                     if (conversations.isEmpty() && !loading) EmptyBox("Chưa có cuộc trò chuyện nào.")
@@ -262,7 +263,7 @@ fun ConversationScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && messages.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
@@ -272,7 +273,7 @@ fun ConversationScreen(
                 Block(
                     title = c.title.ifBlank { "(Không tiêu đề)" },
                     extra = "${Fmt.num(c.replyCount)} trả lời",
-                    headerAction = { TvButton("Rời hội thoại", onClick = { showLeave = true }, primary = false, small = true) }
+                    headerAction = { TvHeaderButton("Rời hội thoại", onClick = { showLeave = true }, danger = true) }
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text("Thành viên: ${c.otherNames}", color = tv.dimmed, fontSize = (13 * uiScale).sp)

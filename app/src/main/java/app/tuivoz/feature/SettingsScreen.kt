@@ -1,17 +1,19 @@
-/** Settings shell: tab navigation and tab routing. */
+/** Settings shell: web-style header note, tabs, and tab routing. */
 package app.tuivoz.feature
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,12 +21,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.TuiVozApp
-import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.ui.components.Block
-import app.tuivoz.ui.components.ChoiceChip
+import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.tvColors
 
 private val TABS = listOf(
@@ -33,11 +35,12 @@ private val TABS = listOf(
     "shortcuts" to "Phím tắt",
     "filters" to "Bộ lọc",
     "stickers" to "Sticker",
+    "backup" to "Sao lưu / phục hồi",
     "forum" to "Forum",
-    "backup" to "Sao lưu",
     "account" to "Tài khoản"
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onOpenForumLogin: () -> Unit,
@@ -45,46 +48,70 @@ fun SettingsScreen(
     onLoggedOut: () -> Unit
 ) {
     val tv = tvColors()
-    val uiScale = LocalUiScale.current
     val graph = TuiVozApp.graph
     var tab by remember { mutableStateOf("appearance") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Block(title = "Cài đặt") {
                 Text(
-                    "Các thiết lập chỉ lưu trên thiết bị này, không gửi lên voz.vn.",
+                    "Các thiết lập dưới đây chỉ lưu trên thiết bị này, không gửi lên voz.vn.",
                     color = tv.dimmed,
-                    fontSize = (12 * uiScale).sp,
-                    modifier = Modifier.padding(12.dp)
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TABS.forEach { (id, label) ->
-                    ChoiceChip(label, tab == id) { tab = id }
-                }
-            }
-        }
-        item {
-            Column(Modifier.fillMaxWidth()) {
-                when (tab) {
-                    "appearance" -> AppearanceSettingsTab(graph)
-                    "system" -> SystemSettingsTab(graph)
-                    "shortcuts" -> ShortcutsSettingsTab(graph)
-                    "filters" -> FiltersSettingsTab(graph)
-                    "stickers" -> StickersSettingsTab(graph, onOpenStickerManager)
-                    "forum" -> ForumSettingsTab(graph, onOpenForumLogin)
-                    "backup" -> BackupSettingsTab(graph)
-                    "account" -> AccountSettingsTab(graph, onLoggedOut)
+            Block {
+                Column(Modifier.fillMaxWidth()) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tv.contentBgAlt)
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        TABS.forEach { (id, label) ->
+                            val active = tab == id
+                            Column(
+                                modifier = Modifier
+                                    .clickable { tab = id }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    label,
+                                    color = if (active) tv.link else tv.dimmed,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .background(if (active) tv.link else tv.contentBgAlt)
+                                )
+                            }
+                        }
+                    }
+                    DividerLine(color = tv.border)
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        when (tab) {
+                            "appearance" -> AppearanceSettingsTab(graph)
+                            "system" -> SystemSettingsTab(graph)
+                            "shortcuts" -> ShortcutsSettingsTab(graph)
+                            "filters" -> FiltersSettingsTab(graph)
+                            "stickers" -> StickersSettingsTab(graph, onOpenStickerManager)
+                            "backup" -> BackupSettingsTab(graph)
+                            "forum" -> ForumSettingsTab(graph, onOpenForumLogin)
+                            "account" -> AccountSettingsTab(graph, onLoggedOut)
+                        }
+                    }
                 }
             }
         }

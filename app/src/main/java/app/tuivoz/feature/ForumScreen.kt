@@ -42,6 +42,7 @@ import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.ThreadRow
 import app.tuivoz.ui.components.TvButton
+import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.tvColors
 
 @Composable
@@ -106,8 +107,8 @@ fun ForumScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && threads.isEmpty() && sticky.isEmpty()) {
             item { LoadingBox() }
@@ -118,22 +119,23 @@ fun ForumScreen(
         if (!loading || threads.isNotEmpty() || sticky.isNotEmpty()) {
             if (subForums.isNotEmpty()) {
                 item {
-                    Block(title = "Diễn đàn con") {
-                        subForums.forEachIndexed { index, node ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (node.isSearchForum) onOpenSearchForum(node.nodeId, node.title)
-                                        else onOpenForum(node.nodeId, node.title)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(node.title, color = tv.link, fontSize = (15 * uiScale).sp, modifier = Modifier.weight(1f))
-                                Text("${Fmt.num(node.discussionCount)} chủ đề", color = tv.dimmed, fontSize = (12 * uiScale).sp)
+                    Block {
+                        Column {
+                            subForums.forEachIndexed { index, node ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (node.isSearchForum) onOpenSearchForum(node.nodeId, node.title)
+                                            else onOpenForum(node.nodeId, node.title)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(node.title, color = if (tv.isDark) tv.text else tv.link, fontSize = (16 * uiScale).sp, modifier = Modifier.weight(1f))
+                                }
+                                if (index != subForums.lastIndex) DividerLine(color = tv.border)
                             }
-                            if (index != subForums.lastIndex) DividerLine()
                         }
                     }
                 }
@@ -141,12 +143,7 @@ fun ForumScreen(
             item {
                 Block(
                     title = title.ifBlank { if (isSearchForum) "Diễn đàn tổng hợp" else "Chủ đề" },
-                    extra = "${Fmt.num(pagination.total)} chủ đề",
-                    headerAction = {
-                        if (!isSearchForum) {
-                            TvButton("Tạo chủ đề", onClick = { onCreateThread(nodeId, title) }, small = true)
-                        }
-                    }
+                    extra = "${Fmt.num(pagination.total)} chủ đề"
                 ) {
                     Column {
                         if (sticky.isEmpty() && threads.isEmpty() && !loading) {
@@ -208,8 +205,8 @@ fun NewThreadsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && threads.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }

@@ -210,6 +210,7 @@ data class Node(
     val lastThreadTitle: String,
     val lastPostUsername: String,
     val lastPostUserId: Long,
+    val isUnread: Boolean = false,
     val raw: JSONObject? = null
 ) {
     val isSearchForum: Boolean get() = nodeTypeId == "SearchForum"
@@ -231,6 +232,7 @@ data class Node(
                 lastThreadTitle = data.str("last_thread_title"),
                 lastPostUsername = data.str("last_post_username"),
                 lastPostUserId = data.long("last_post_user_id"),
+                isUnread = data.bool("is_unread"),
                 raw = o
             )
         }

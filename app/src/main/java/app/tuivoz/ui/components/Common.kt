@@ -70,7 +70,6 @@ fun Block(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
             .background(tv.contentBg)
     ) {
         if (title != null) {
@@ -118,34 +117,55 @@ fun TvButton(
         Button(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier.height(if (small) 34.dp else 42.dp),
+            modifier = modifier.height(if (small) 27.dp else 34.dp),
             shape = RoundedCornerShape(4.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (danger) tv.dangerText else tv.editorSubmitBg,
-                contentColor = tv.onDark,
+                containerColor = if (danger) tv.dangerText else tv.blockHeaderBg,
+                contentColor = if (danger) tv.onDark else if (tv.isDark) tv.blockHeaderFg else tv.onDark,
                 disabledContainerColor = tv.surfaceRaised,
                 disabledContentColor = tv.dimmed
             ),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (small) 10.dp else 14.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (small) 9.dp else 13.dp)
         ) {
-            Text(text, fontSize = uiSp(if (small) 13 else 14), fontWeight = FontWeight.Medium)
+            Text(text, fontSize = uiSp(if (small) 13 else 14))
         }
     } else {
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier.height(if (small) 34.dp else 42.dp),
+            modifier = modifier.height(if (small) 27.dp else 34.dp),
             shape = RoundedCornerShape(4.dp),
             border = BorderStroke(1.dp, if (danger) tv.dangerBorder else tv.border),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = tv.surface,
-                contentColor = if (danger) tv.dangerText else tv.text
+                contentColor = if (danger) tv.dangerText else tv.link
             ),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (small) 10.dp else 14.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (small) 9.dp else 13.dp)
         ) {
             Text(text, fontSize = uiSp(if (small) 13 else 14))
         }
     }
+}
+
+@Composable
+fun TvHeaderButton(
+    text: String,
+    onClick: () -> Unit,
+    danger: Boolean = false,
+    enabled: Boolean = true
+) {
+    val tv = tvColors()
+    Text(
+        text = text,
+        color = if (danger) Color(0xFFFFD0D0) else tv.blockHeaderFg,
+        fontSize = uiSp(13),
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
 }
 
 @Composable
@@ -240,14 +260,15 @@ fun TvImage(
 fun PaginationBar(
     pagination: Pagination,
     onPage: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val tv = tvColors()
     if (pagination.lastPage <= 1 && pagination.total == 0) return
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (pagination.currentPage > 1) {
             PageChip("‹", onClick = { onPage(pagination.currentPage - 1) })
@@ -261,7 +282,7 @@ fun PaginationBar(
             PageChip("›", onClick = { onPage(pagination.currentPage + 1) })
         }
         Spacer(Modifier.weight(1f))
-        Text("Trang ${pagination.currentPage}/${pagination.lastPage}", color = tv.dimmed, fontSize = uiSp(12))
+        Text("Trang ${pagination.currentPage} / ${pagination.lastPage}", color = tv.dimmed, fontSize = uiSp(13))
     }
 }
 
@@ -273,13 +294,13 @@ private fun PageChip(text: String, active: Boolean = false, onClick: () -> Unit)
             .clip(RoundedCornerShape(2.dp))
             .background(if (active) tv.blockHeaderBg else tv.surfaceAccent)
             .clickable(enabled = !active) { onClick() }
-            .padding(horizontal = 9.dp, vertical = 5.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
-            color = if (active) tv.onDark else tv.link,
-            fontSize = uiSp(14),
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal
+            color = if (active) tv.onDark else if (tv.isDark) tv.text else tv.link,
+            fontSize = uiSp(13),
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
         )
     }
 }
@@ -314,8 +335,8 @@ fun SectionHint(text: String) {
 }
 
 @Composable
-fun DividerLine(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(tvColors().borderFaint))
+fun DividerLine(modifier: Modifier = Modifier, color: Color? = null) {
+    Box(modifier.fillMaxWidth().height(1.dp).background(color ?: tvColors().borderFaint))
 }
 
 @Composable

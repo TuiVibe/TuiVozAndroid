@@ -1,4 +1,4 @@
-/** BBCode editor with smilies, stickers, attachments, and toolbar. */
+/** BBCode editor matching TuiVoz web toolbar, smilies, stickers, and attachments. */
 package app.tuivoz.ui.components
 
 import android.content.Context
@@ -7,27 +7,26 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EmojiEmotions
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,13 +38,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
 import app.tuivoz.core.int
@@ -63,7 +66,54 @@ data class UploadedAttachment(
     val key: String
 )
 
-private data class ToolbarAction(val label: String, val icon: ImageVector? = null, val onClick: () -> Unit)
+@Composable
+private fun EditorToolButton(
+    iconRes: Int,
+    description: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val tv = tvColors()
+    Box(
+        modifier = Modifier
+            .size(width = 30.dp, height = 32.dp)
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = description,
+            tint = if (enabled) tv.editorButtonFg else tv.editorButtonFg.copy(alpha = 0.35f),
+            modifier = Modifier.size(width = 24.dp, height = 16.dp)
+        )
+    }
+}
+
+@Composable
+private fun EditorMenuButton(
+    iconRes: Int,
+    description: String,
+    content: @Composable (dismiss: () -> Unit) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        EditorToolButton(iconRes, description) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            content { open = false }
+        }
+    }
+}
+
+@Composable
+private fun EditorMenuItem(text: String, onClick: () -> Unit) {
+    val tv = tvColors()
+    DropdownMenuItem(
+        text = { Text(text, color = tv.text, fontSize = 14.sp) },
+        onClick = onClick
+    )
+}
 
 @Composable
 fun RichEditor(
@@ -90,14 +140,45 @@ fun RichEditor(
     val attachments = remember { mutableStateListOf<UploadedAttachment>() }
     var showSmilies by remember { mutableStateOf(false) }
     var showStickers by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
+    val history = remember { mutableStateListOf(value) }
+    var historyPos by remember { mutableStateOf(0) }
 
     LaunchedEffect(value) {
-        if (value != tfv.text) tfv = TextFieldValue(value, TextRange(value.length))
+        if (value != tfv.text) {
+            tfv = TextFieldValue(value, TextRange(value.length))
+            if (history.lastOrNull() != value) {
+                history.add(value)
+                historyPos = history.lastIndex
+            }
+        }
     }
 
-    fun emit(next: TextFieldValue) {
+    fun emit(next: TextFieldValue, record: Boolean = true) {
         tfv = next
         onValueChange(next.text)
+        if (record && history.getOrNull(historyPos) != next.text) {
+            while (history.size > historyPos + 1) history.removeAt(history.lastIndex)
+            history.add(next.text)
+            if (history.size > 100) history.removeAt(0)
+            historyPos = history.lastIndex
+        }
+    }
+
+    fun undo() {
+        if (historyPos <= 0) return
+        historyPos -= 1
+        val next = history[historyPos]
+        tfv = TextFieldValue(next, TextRange(next.length))
+        onValueChange(next)
+    }
+
+    fun redo() {
+        if (historyPos >= history.lastIndex) return
+        historyPos += 1
+        val next = history[historyPos]
+        tfv = TextFieldValue(next, TextRange(next.length))
+        onValueChange(next)
     }
 
     fun insertAtCursor(text: String) {
@@ -115,6 +196,16 @@ fun RichEditor(
         val next = tfv.text.substring(0, start) + open + selected + close + tfv.text.substring(end)
         val caret = start + open.length + selected.length + close.length
         emit(TextFieldValue(next, TextRange(caret)))
+    }
+
+    fun clearSelectionFormat() {
+        val start = tfv.selection.min.coerceIn(0, tfv.text.length)
+        val end = tfv.selection.max.coerceIn(0, tfv.text.length)
+        if (start == end) return
+        val selected = tfv.text.substring(start, end)
+        val clean = selected.replace(Regex("\\[/?[A-Za-z0-9=]+\\]"), "")
+        val next = tfv.text.substring(0, start) + clean + tfv.text.substring(end)
+        emit(TextFieldValue(next, TextRange(start + clean.length)))
     }
 
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -149,74 +240,106 @@ fun RichEditor(
         }
     }
 
-    val actions = listOf(
-        ToolbarAction("B", onClick = { wrap("[B]", "[/B]", "chữ đậm") }),
-        ToolbarAction("I", onClick = { wrap("[I]", "[/I]", "chữ nghiêng") }),
-        ToolbarAction("U", onClick = { wrap("[U]", "[/U]", "gạch chân") }),
-        ToolbarAction("S", onClick = { wrap("[S]", "[/S]", "gạch ngang") }),
-        ToolbarAction("Quote", onClick = { wrap("[QUOTE]\n", "\n[/QUOTE]", "trích dẫn") }),
-        ToolbarAction("Code", onClick = { wrap("[CODE]", "[/CODE]", "mã") }),
-        ToolbarAction("URL", onClick = { wrap("[URL]", "[/URL]", "https://") }),
-        ToolbarAction("IMG", onClick = { wrap("[IMG]", "[/IMG]", "https://") }),
-        ToolbarAction("Spoiler", onClick = { wrap("[SPOILER=\"Spoiler\"]", "[/SPOILER]", "nội dung ẩn") }),
-        ToolbarAction("List", onClick = { wrap("[LIST]\n[*]", "\n[/LIST]", "mục") })
-    )
+    val editorMinHeight = when {
+        minLines <= 4 -> 100.dp
+        minLines <= 5 -> 140.dp
+        else -> 190.dp
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(tv.editorBg, RoundedCornerShape(4.dp))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 3.dp, end = 3.dp, top = 2.dp)
         ) {
-            for (action in actions) {
-                Text(
-                    text = action.label,
-                    color = tv.editorButtonFg,
-                    fontSize = (12 * uiScale).sp,
-                    modifier = Modifier
-                        .clickable { action.onClick() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-            }
-            IconButton(onClick = { showSmilies = true }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.EmojiEmotions, contentDescription = "Smilies", tint = tv.editorButtonFg)
-            }
-            IconButton(onClick = { showStickers = true }, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.Image, contentDescription = "Sticker", tint = tv.editorButtonFg)
-            }
-            if (showAttach) {
-                IconButton(onClick = { pickFile.launch("*/*") }, enabled = !uploading, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.AttachFile, contentDescription = "Đính kèm", tint = tv.editorButtonFg)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                EditorToolButton(R.drawable.ic_ed_bold, "Đậm") { wrap("[B]", "[/B]", "chữ đậm") }
+                EditorToolButton(R.drawable.ic_ed_italic, "Nghiêng") { wrap("[I]", "[/I]", "chữ nghiêng") }
+                EditorMenuButton(R.drawable.ic_ed_more, "Thêm định dạng chữ") { dismiss ->
+                    EditorMenuItem("Gạch chân") { dismiss(); wrap("[U]", "[/U]", "gạch chân") }
+                    EditorMenuItem("Gạch ngang") { dismiss(); wrap("[S]", "[/S]", "gạch ngang") }
+                    EditorMenuItem("Danh sách") { dismiss(); wrap("[LIST]\n[*]", "\n[/LIST]", "mục") }
+                    EditorMenuItem("Danh sách số") { dismiss(); wrap("[LIST=1]\n[*]", "\n[/LIST]", "mục") }
+                    EditorMenuItem("Xoá định dạng đoạn chọn") { dismiss(); clearSelectionFormat() }
                 }
+                EditorToolButton(R.drawable.ic_ed_url, "Liên kết") { wrap("[URL]", "[/URL]", "https://") }
+                EditorToolButton(R.drawable.ic_ed_img, "Ảnh từ URL") { wrap("[IMG]", "[/IMG]", "https://") }
+                EditorMenuButton(R.drawable.ic_ed_more, "Thêm nội dung") { dismiss ->
+                    EditorMenuItem("Media từ URL") { dismiss(); wrap("[MEDIA=youtube]", "[/MEDIA]", "https://") }
+                    EditorMenuItem("Mã nguồn") { dismiss(); wrap("[CODE]", "[/CODE]", "mã") }
+                    EditorMenuItem("Mã trong dòng") { dismiss(); wrap("[ICODE]", "[/ICODE]", "mã") }
+                    EditorMenuItem("Spoiler trong dòng") { dismiss(); wrap("[ISPOILER]", "[/ISPOILER]", "nội dung ẩn") }
+                    EditorMenuItem("Bảng") { dismiss(); insertAtCursor("\n[TABLE]\n[TR][TD][/TD][/TR]\n[/TABLE]\n") }
+                    EditorMenuItem("Đường kẻ") { dismiss(); insertAtCursor("\n[HR][/HR]\n") }
+                }
+                EditorToolButton(R.drawable.ic_ed_quote, "Trích dẫn") { wrap("[QUOTE]\n", "\n[/QUOTE]", "trích dẫn") }
+                EditorToolButton(R.drawable.ic_ed_spoiler, "Spoiler") { wrap("[SPOILER=\"Spoiler\"]", "[/SPOILER]", "nội dung ẩn") }
+                EditorToolButton(R.drawable.ic_ed_smilies, "Emoji") { showSmilies = true }
+                EditorToolButton(R.drawable.ic_ed_stickers, "Sticker") { showStickers = true }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Spacer(Modifier.weight(1f))
+                EditorToolButton(R.drawable.ic_ed_undo, "Hoàn tác", enabled = historyPos > 0) { undo() }
+                EditorToolButton(R.drawable.ic_ed_redo, "Làm lại", enabled = historyPos < history.lastIndex) { redo() }
+                EditorToolButton(R.drawable.ic_ed_preview, "Xem trước") { showPreview = !showPreview }
             }
         }
-        OutlinedTextField(
+        BasicTextField(
             value = tfv,
             onValueChange = { emit(it) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = (minLines * 24 + 24).dp),
-            placeholder = { Text(placeholder, color = tv.dimmed, fontSize = (15 * uiScale).sp) },
-            textStyle = androidx.compose.ui.text.TextStyle(color = tv.text, fontSize = (15 * uiScale).sp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-                disabledBorderColor = Color.Transparent,
-                focusedContainerColor = tv.editorBg,
-                unfocusedContainerColor = tv.editorBg,
-                cursorColor = tv.navActive
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = editorMinHeight)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            textStyle = TextStyle(
+                color = tv.text,
+                fontSize = (15 * uiScale).sp,
+                lineHeight = (22.5 * uiScale).sp
             ),
-            keyboardOptions = KeyboardOptions.Default
+            cursorBrush = SolidColor(tv.link),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth()) {
+                    if (tfv.text.isEmpty()) {
+                        Text(placeholder, color = tv.dimmed, fontSize = (15 * uiScale).sp)
+                    }
+                    inner()
+                }
+            }
         )
         if (attachments.isNotEmpty()) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
                 attachments.forEach { att ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("📎 ${att.filename}", color = tv.successText, fontSize = (12 * uiScale).sp, modifier = Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .background(tv.surface, RoundedCornerShape(6.dp))
+                            .border(1.dp, tv.border, RoundedCornerShape(6.dp))
+                            .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_attach),
+                            contentDescription = null,
+                            tint = tv.dimmed,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            att.filename,
+                            color = tv.text,
+                            fontSize = (13 * uiScale).sp,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
                         IconButton(onClick = {
                             attachments.remove(att)
                             scope.launch {
@@ -224,28 +347,79 @@ fun RichEditor(
                                     withContext(Dispatchers.IO) { api.deleteAttachment(att.attachmentId, att.key) }
                                 } catch (_: Exception) { }
                             }
-                        }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Xoá đính kèm", tint = tv.dimmed, modifier = Modifier.size(16.dp))
+                        }, modifier = Modifier.size(26.dp)) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_ed_clear),
+                                contentDescription = "Xoá đính kèm",
+                                tint = tv.dimmed,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
                     }
                 }
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (uploading) {
-                Text("Đang tải tệp…", color = tv.dimmed, fontSize = (12 * uiScale).sp)
+        if (showAttach || onSubmit != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showAttach) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(tv.surface)
+                            .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+                            .clickable(enabled = !uploading) { pickFile.launch("*/*") }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_attach),
+                            contentDescription = "Đính kèm tệp",
+                            tint = tv.link,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Đính kèm tệp", color = tv.link, fontSize = (13 * uiScale).sp)
+                    }
+                }
+                if (uploading) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("Đang tải tệp…", color = tv.dimmed, fontSize = (12 * uiScale).sp)
+                }
+                Spacer(Modifier.weight(1f))
+                if (onSubmit != null) {
+                    val enabled = !sending && !uploading && tfv.text.isNotBlank()
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (enabled) tv.blockHeaderBg else tv.blockHeaderBg.copy(alpha = 0.55f))
+                            .clickable(enabled = enabled) { onSubmit() }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_reply),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(submitLabel, color = Color.White, fontSize = (14 * uiScale).sp)
+                    }
+                }
             }
-            Spacer(Modifier.weight(1f))
-            if (onSubmit != null) {
-                TvButton(
-                    text = submitLabel,
-                    onClick = onSubmit,
-                    enabled = !sending && !uploading && tfv.text.isNotBlank(),
-                    small = true
-                )
+        }
+        if (showPreview) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(tv.editorBg)
+                    .padding(12.dp)
+            ) {
+                BbCodeView(html = null, bbcode = tfv.text)
             }
         }
     }
@@ -281,7 +455,6 @@ fun RichEditor(
         )
     }
 }
-
 private fun readFile(context: Context, uri: Uri): Triple<String, String, ByteArray> {
     val resolver = context.contentResolver
     var name = "attachment"

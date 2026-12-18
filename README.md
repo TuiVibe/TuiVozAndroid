@@ -20,7 +20,7 @@ All TuiVoz web client-side behavior is ported to Kotlin modules: settings, theme
   - Appearance: theme (`auto`, `light`, `dark`, `catppuccin-mocha`), font choice, post/UI font scale 80–200%.
   - System: infinite scroll, data saving, banned user mode, full numbers, image/proxy/optimize toggles, push polling, reactor names, auto-hide/merge chrome, anonymous mode/mimic.
   - Shortcuts, filters (hide/delete/highlight, conditions, regex/wildcard, custom URL rules), stickers (Imgur album import, pik.vn upload albums, recent), forum tools (WebView login cookie capture, keep-alive, session, beacon, SAM telemetry), backup/restore JSON, account/server.
-- **Theme/design**: TuiVoz palette tokens (dark chrome header/nav, orange accent, blue-gray block headers, light/dark/Catppuccin Mocha content areas), block/row/post layouts matching the web client.
+- **Theme/design**: TuiVoz palette tokens (dark chrome header/nav, orange accent, blue-gray block headers, light/dark/Catppuccin Mocha content areas), block/row/post layouts matching the web client. Mobile chrome matches TuiVoz web: edge-to-edge insets, web SVG logo, merged shortcuts header, breadcrumbs, full-bleed blocks, outline icons, stacked mobile post cards.
 
 ## Module map
 

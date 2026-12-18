@@ -2,4 +2,5 @@
 <resources>
     <color name="tuivoz_chrome">#363D45</color>
     <color name="tuivoz_accent">#FF6600</color>
+    <color name="tuivoz_icon_bg">#23497C</color>
 </resources>

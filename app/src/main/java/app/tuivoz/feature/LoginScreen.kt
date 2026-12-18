@@ -3,15 +3,20 @@ package app.tuivoz.feature
 
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,14 +27,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.normalizeTuiVozBaseUrl
+import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.tvColors
@@ -52,93 +58,109 @@ fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(tv.pageBg)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
     ) {
-        Spacer(Modifier.height(40.dp))
-        Text("VOZ", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-        Text("TuiVoz", color = tv.navActive, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(20.dp))
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(tv.contentBg, RoundedCornerShape(4.dp))
-                .padding(16.dp)
+                .background(tv.headerBg)
+                .height(44.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Đăng nhập", color = tv.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Ứng dụng chỉ kết nối tới máy chủ TuiVoz. Đăng nhập bằng OAuth2 + PKCE qua voz.vn.",
-                color = tv.dimmed,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.height(14.dp))
-            Text("Máy chủ API (TuiVoz Vercel)", color = tv.text, fontSize = 13.sp)
-            Spacer(Modifier.height(4.dp))
-            TvTextField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            Spacer(Modifier.height(14.dp))
-            val shownError = localError ?: error
-            if (!shownError.isNullOrBlank()) {
-                Text(shownError, color = tv.dangerText, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
-            }
-            TvButton(
-                text = if (busy) "Đang mở trình duyệt…" else "Đăng nhập với voz.vn",
-                onClick = {
-                    val clean = normalizeTuiVozBaseUrl(baseUrl)
-                    if (clean == null) {
-                        localError = "Link TuiVoz không hợp lệ. Ví dụ: https://tuivoz.vercel.app"
-                        return@TvButton
-                    }
-                    if (clean != graph.prefs.baseUrl) {
-                        graph.prefs.baseUrl = clean
-                        graph.catalogs.invalidate()
-                    }
-                    baseUrl = clean
-                    scope.launch {
-                        busy = true
-                        localError = null
-                        try {
-                            val url = graph.auth.startLogin()
-                            if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
-                            try {
-                                val intent = CustomTabsIntent.Builder()
-                                    .setToolbarColor(android.graphics.Color.parseColor("#363D45"))
-                                    .setShowTitle(true)
-                                    .build()
-                                intent.launchUrl(context, Uri.parse(url))
-                            } catch (_: Exception) {
-                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        } catch (e: Exception) {
-                            localError = e.message ?: "Không bắt đầu được đăng nhập."
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            TvButton(
-                text = "Tiếp tục với tư cách khách",
-                onClick = onGuest,
-                primary = false,
-                modifier = Modifier.fillMaxWidth()
+            Image(
+                painter = painterResource(R.drawable.voz_lockup),
+                contentDescription = "VOZ",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.width(51.dp).height(26.dp)
             )
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "Sau khi bấm Authorize, trình duyệt sẽ quay lại ứng dụng qua vozma26://oauth.",
-            color = tv.chromeDimmed,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 14.dp, bottom = 40.dp)
+        ) {
+            Block(title = "Đăng nhập bằng voz.vn") {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(
+                        "Ứng dụng chỉ kết nối tới máy chủ TuiVoz. Đăng nhập bằng OAuth2 + PKCE qua voz.vn.",
+                        color = tv.dimmed,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("Máy chủ API (TuiVoz Vercel)", color = tv.text, fontSize = 14.sp)
+                    Spacer(Modifier.height(4.dp))
+                    TvTextField(
+                        value = baseUrl,
+                        onValueChange = { baseUrl = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    val shownError = localError ?: error
+                    if (!shownError.isNullOrBlank()) {
+                        Text(
+                            shownError,
+                            color = tv.dangerText,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    TvButton(
+                        text = if (busy) "Đang mở trình duyệt…" else "Đăng nhập với voz.vn",
+                        onClick = {
+                            val clean = normalizeTuiVozBaseUrl(baseUrl)
+                            if (clean == null) {
+                                localError = "Link TuiVoz không hợp lệ. Ví dụ: https://tuivoz.vercel.app"
+                                return@TvButton
+                            }
+                            if (clean != graph.prefs.baseUrl) {
+                                graph.prefs.baseUrl = clean
+                                graph.catalogs.invalidate()
+                            }
+                            baseUrl = clean
+                            scope.launch {
+                                busy = true
+                                localError = null
+                                try {
+                                    val url = graph.auth.startLogin()
+                                    if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
+                                    try {
+                                        val intent = CustomTabsIntent.Builder()
+                                            .setToolbarColor(android.graphics.Color.parseColor("#363D45"))
+                                            .setShowTitle(true)
+                                            .build()
+                                        intent.launchUrl(context, Uri.parse(url))
+                                    } catch (_: Exception) {
+                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }
+                                } catch (e: Exception) {
+                                    localError = e.message ?: "Không bắt đầu được đăng nhập."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        enabled = !busy
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TvButton(
+                        text = "Tiếp tục với tư cách khách",
+                        onClick = onGuest,
+                        primary = false
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Sau khi bấm Authorize, trình duyệt sẽ quay lại ứng dụng qua vozma26://oauth.",
+                color = tv.chromeDimmed,
+                fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            )
+        }
     }
 }

@@ -51,8 +51,7 @@ fun BackupSettingsTab(graph: AppGraph) {
     val recent by graph.stickers.recent.collectAsState()
     var backupText by remember { mutableStateOf("") }
     var importText by remember { mutableStateOf("") }
-    Block(title = "Sao lưu / phục hồi") {
-        Column(Modifier.padding(12.dp)) {
+    Column(Modifier.fillMaxWidth()) {
             Text(
                 "Xuất/nhập JSON gồm settings, bộ lọc, sticker album và phím tắt.",
                 color = tv.dimmed,
@@ -127,7 +126,6 @@ fun BackupSettingsTab(graph: AppGraph) {
                     toast(context, e.message ?: "JSON không hợp lệ.")
                 }
             }, small = true)
-        }
     }
 }
 
@@ -137,8 +135,7 @@ fun AccountSettingsTab(graph: AppGraph, onLoggedOut: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val session by graph.appState.session.collectAsState()
-    Block(title = "Tài khoản") {
-        Column(Modifier.padding(12.dp)) {
+    Column(Modifier.fillMaxWidth()) {
             session.me?.let { me ->
                 Text("Đang đăng nhập: ${me.username} (#${me.userId})", color = tv.text, fontSize = 14.sp)
             }
@@ -181,6 +178,5 @@ fun AccountSettingsTab(graph: AppGraph, onLoggedOut: () -> Unit) {
                     onLoggedOut()
                 }
             }, danger = true, small = true)
-        }
     }
 }
