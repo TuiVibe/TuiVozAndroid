@@ -1,0 +1,432 @@
+/** Complete JSON API v1 client for TuiVoz host. */
+package app.tuivoz.data
+
+import app.tuivoz.core.Prefs
+import app.tuivoz.core.SecureSessionStore
+import app.tuivoz.core.int
+import app.tuivoz.core.obj
+import app.tuivoz.core.str
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+class ApiException(
+    val code: String?,
+    override val message: String,
+    val status: Int,
+    val details: JSONObject? = null
+) : Exception(message)
+
+class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    val baseUrl: String get() = prefs.baseUrl
+
+    var token: String?
+        get() = secure.getToken()
+        set(value) = secure.setToken(value)
+
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun request(
+        path: String,
+        method: String = "GET",
+        query: Map<String, Any?> = emptyMap(),
+        body: JSONObject? = null,
+        multipart: MultipartBody? = null,
+        auth: Boolean = true,
+        forum: Boolean = false
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val urlBuilder = (baseUrl.trimEnd('/') + path).toHttpUrlOrNull()?.newBuilder()
+            ?: throw ApiException("bad_base_url", "API base URL không hợp lệ.", 0)
+        for ((key, value) in query) appendQuery(urlBuilder, key, value)
+        val url = urlBuilder.build()
+
+        val builder = Request.Builder().url(url)
+        builder.header("Accept", "application/json")
+        builder.header("Accept-Language", "vi-VN,vi;q=0.9,en;q=0.8")
+        builder.header("User-Agent", BROWSER_UA)
+        if (auth) token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
+        if (forum) {
+            val cookie = prefs.forumCookie.trim()
+            if (cookie.isNotEmpty()) builder.header("Cookie", cookie)
+        }
+
+        when {
+            multipart != null -> builder.method(method, multipart)
+            method == "GET" || method == "HEAD" -> builder.method(method, null)
+            method == "DELETE" -> {
+                if (body != null) builder.method("DELETE", body.toString().toRequestBody(jsonType))
+                else builder.method("DELETE", null)
+            }
+            else -> {
+                val payload = body ?: JSONObject()
+                builder.method(method, payload.toString().toRequestBody(jsonType))
+            }
+        }
+
+        val response = try {
+            client.newCall(builder.build()).execute()
+        } catch (e: Exception) {
+            throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
+        }
+        response.use { res ->
+            val text = res.body?.string().orEmpty()
+            res.header("X-Voz-Session")?.takeIf { it.isNotBlank() }?.let { rotated ->
+                token = rotated
+            }
+            val payload = try {
+                if (text.isBlank()) JSONObject() else JSONObject(text)
+            } catch (_: Exception) {
+                if (!res.isSuccessful) {
+                    throw ApiException("http_${res.code}", text.take(300).ifBlank { "HTTP ${res.code}" }, res.code)
+                }
+                throw ApiException("bad_response", "Máy chủ trả về JSON không hợp lệ.", res.code)
+            }
+            if (!res.isSuccessful || (payload.has("ok") && !payload.optBoolean("ok", true))) {
+                val err = payload.obj("error")
+                val code = err?.str("code")?.takeIf { it.isNotBlank() } ?: "http_${res.code}"
+                val message = err?.str("message")?.takeIf { it.isNotBlank() }
+                    ?: payload.str("error").takeIf { it.isNotBlank() }
+                    ?: "HTTP ${res.code}"
+                val status = err?.int("status")?.takeIf { it > 0 } ?: res.code
+                throw ApiException(code, message, status, err?.obj("details"))
+            }
+            val data = payload.opt("data")
+            when (data) {
+                null, JSONObject.NULL -> JSONObject()
+                is JSONObject -> data
+                is JSONArray -> JSONObject().put("items", data)
+                else -> JSONObject().put("value", data)
+            }
+        }
+    }
+
+    private fun appendQuery(builder: okhttp3.HttpUrl.Builder, key: String, value: Any?) {
+        if (value == null || value == "") return
+        when (value) {
+            is Boolean -> builder.addQueryParameter(key, if (value) "1" else "0")
+            is Iterable<*> -> value.forEach { appendQuery(builder, "$key[]", it) }
+            is Array<*> -> value.forEach { appendQuery(builder, "$key[]", it) }
+            else -> builder.addQueryParameter(key, value.toString())
+        }
+    }
+
+    // ── Auth ───────────────────────────────────────────────────────────
+    suspend fun config(): JSONObject = request("/api/v1/config", auth = false)
+    suspend fun pkce(): JSONObject = request("/api/v1/auth/pkce", auth = false)
+    suspend fun authorize(challenge: String, state: String, scope: String? = null): JSONObject =
+        request("/api/v1/auth/authorize", query = mapOf("code_challenge" to challenge, "state" to state, "scope" to scope), auth = false)
+
+    suspend fun exchange(code: String, verifier: String): JSONObject {
+        val data = request("/api/v1/auth/exchange", "POST", body = JSONObject().put("code", code).put("verifier", verifier), auth = false)
+        data.str("token").takeIf { it.isNotBlank() }?.let { token = it }
+        return data
+    }
+
+    suspend fun authStatus(): JSONObject {
+        val data = request("/api/v1/auth/status")
+        data.str("token").takeIf { it.isNotBlank() }?.let { token = it }
+        return data
+    }
+
+    suspend fun switchAccount(userId: Long): JSONObject {
+        val data = request("/api/v1/auth/switch", "POST", body = JSONObject().put("user_id", userId))
+        data.str("token").takeIf { it.isNotBlank() }?.let { token = it }
+        return data
+    }
+
+    suspend fun logout(userId: Long? = null): JSONObject {
+        val body = JSONObject().apply { if (userId != null) put("user_id", userId) }
+        val data = request("/api/v1/auth/logout", "POST", body = body)
+        val newToken = data.str("token").takeIf { it.isNotBlank() }
+        if (newToken != null) token = newToken else if (userId == null || data.optBoolean("loggedOut", false)) token = null
+        return data
+    }
+
+    // ── Catalogs / config ──────────────────────────────────────────────
+    suspend fun me(): JSONObject = request("/api/v1/me")
+    suspend fun nodes(): JSONObject = request("/api/v1/nodes")
+    suspend fun stats(): JSONObject = request("/api/v1/stats")
+    suspend fun reactions(): JSONObject = request("/api/v1/reactions")
+    suspend fun smilies(): JSONObject = request("/api/v1/smilies")
+    suspend fun warnings(): JSONObject = request("/api/v1/warnings")
+    suspend fun appConfig(): JSONObject = request("/api/v1/app-config")
+
+    // ── Forums / threads ───────────────────────────────────────────────
+    suspend fun forum(id: Long): JSONObject = request("/api/v1/forums/$id")
+    suspend fun forumThreads(id: Long, page: Int = 1, extra: Map<String, Any?> = emptyMap()): JSONObject =
+        request("/api/v1/forums/$id/threads", query = mapOf("page" to page) + extra)
+
+    suspend fun searchForum(id: Long): JSONObject = request("/api/v1/search-forums/$id")
+    suspend fun searchForumThreads(id: Long, page: Int = 1): JSONObject =
+        request("/api/v1/search-forums/$id/threads", query = mapOf("page" to page))
+
+    suspend fun threads(page: Int = 1, order: String = "post_date"): JSONObject =
+        request("/api/v1/threads", query = mapOf("page" to page, "order" to order))
+
+    suspend fun createThread(nodeId: Long, title: String, message: String, prefixId: Int? = null, attachmentKey: String? = null): JSONObject =
+        request(
+            "/api/v1/threads", "POST",
+            body = JSONObject().apply {
+                put("node_id", nodeId)
+                put("title", title)
+                put("message", message)
+                if (prefixId != null && prefixId > 0) put("prefix_id", prefixId)
+                if (!attachmentKey.isNullOrBlank()) put("attachment_key", attachmentKey)
+            }
+        )
+
+    suspend fun thread(id: Long, page: Int = 1): JSONObject =
+        request("/api/v1/threads/$id", query = mapOf("page" to page))
+
+    suspend fun threadMeta(id: Long): JSONObject = request("/api/v1/threads/$id/meta")
+    suspend fun threadPosts(id: Long, page: Int = 1): JSONObject = request("/api/v1/threads/$id/posts", query = mapOf("page" to page))
+
+    suspend fun updateThread(id: Long, fields: JSONObject): JSONObject =
+        request("/api/v1/threads/$id", "POST", body = fields)
+
+    suspend fun moveThread(id: Long, targetNodeId: Long, starterAlert: Boolean = false): JSONObject =
+        request("/api/v1/threads/$id/move", "POST", body = JSONObject().put("target_node_id", targetNodeId).put("starter_alert", starterAlert))
+
+    suspend fun deleteThread(id: Long, starterAlert: Boolean? = null, hardDelete: Boolean? = null): JSONObject {
+        val query = LinkedHashMap<String, Any?>()
+        if (starterAlert != null) query["starter_alert"] = starterAlert
+        if (hardDelete != null) query["hard_delete"] = hardDelete
+        return request("/api/v1/threads/$id", "DELETE", query = query)
+    }
+
+    suspend fun markThreadRead(id: Long, date: Long): JSONObject =
+        request("/api/v1/threads/$id/mark-read", "POST", body = JSONObject().put("date", date))
+
+    suspend fun watchThread(id: Long, watch: Boolean): JSONObject =
+        request("/api/v1/threads/$id/watch", "POST", body = JSONObject().put("state", if (watch) "watch" else "unwatch"))
+
+    // ── Posts ──────────────────────────────────────────────────────────
+    suspend fun post(id: Long): JSONObject = request("/api/v1/posts/$id")
+    suspend fun createPost(threadId: Long, message: String, attachmentKey: String? = null): JSONObject =
+        request(
+            "/api/v1/posts", "POST",
+            body = JSONObject().apply {
+                put("thread_id", threadId)
+                put("message", message)
+                if (!attachmentKey.isNullOrBlank()) put("attachment_key", attachmentKey)
+            }
+        )
+
+    suspend fun editPost(id: Long, message: String, extra: JSONObject? = null): JSONObject {
+        val body = JSONObject().put("message", message)
+        if (extra != null) {
+            val keys = extra.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                body.put(key, extra.get(key))
+            }
+        }
+        return request("/api/v1/posts/$id", "POST", body = body)
+    }
+
+    suspend fun deletePost(id: Long, query: Map<String, Any?> = emptyMap()): JSONObject =
+        request("/api/v1/posts/$id", "DELETE", query = query)
+
+    suspend fun react(postId: Long, reactionId: Int): JSONObject =
+        request("/api/v1/posts/$postId/react", "POST", body = JSONObject().put("reaction_id", reactionId))
+
+    suspend fun postReactions(postId: Long): JSONObject = request("/api/v1/posts/$postId/reactions")
+
+    suspend fun bookmarkPost(postId: Long, bookmark: Boolean): JSONObject =
+        request("/api/v1/posts/$postId/bookmark", "POST", body = JSONObject().put("state", if (bookmark) "bookmark" else "unbookmark"))
+
+    suspend fun reportPost(postId: Long, message: String): JSONObject =
+        request("/api/v1/posts/$postId/report", "POST", body = JSONObject().put("message", message))
+
+    suspend fun warnPost(postId: Long, warningDefinitionId: Long): JSONObject =
+        request("/api/v1/posts/$postId/warn", "POST", body = JSONObject().put("warning_definition_id", warningDefinitionId))
+
+    suspend fun bookmarks(page: Int = 1): JSONObject = request("/api/v1/bookmarks", query = mapOf("page" to page))
+    suspend fun watched(page: Int = 1): JSONObject = request("/api/v1/watched", query = mapOf("page" to page))
+
+    // ── Attachments ────────────────────────────────────────────────────
+    suspend fun attachmentKey(context: Map<String, Long>, type: String = "post"): JSONObject {
+        val ctx = JSONObject()
+        context.forEach { (k, v) -> ctx.put(k, v) }
+        return request("/api/v1/attachments/key", "POST", body = JSONObject().put("type", type).put("context", ctx))
+    }
+
+    suspend fun uploadAttachment(key: String, filename: String, mime: String, bytes: ByteArray): JSONObject {
+        val part = bytes.toRequestBody(mime.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType())
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("key", key)
+            .addFormDataPart("attachment", filename, part)
+            .build()
+        return request("/api/v1/attachments", "POST", multipart = multipart)
+    }
+
+    suspend fun attachment(id: Long): JSONObject = request("/api/v1/attachments/$id")
+    suspend fun deleteAttachment(id: Long, key: String? = null): JSONObject =
+        request("/api/v1/attachments/$id", "DELETE", query = if (key != null) mapOf("key" to key) else emptyMap())
+
+    // ── Conversations / DM ─────────────────────────────────────────────
+    suspend fun conversations(page: Int = 1, unread: Boolean? = null): JSONObject {
+        val query = LinkedHashMap<String, Any?>()
+        query["page"] = page
+        if (unread != null) query["unread"] = unread
+        return request("/api/v1/conversations", query = query)
+    }
+
+    suspend fun createConversation(recipientIds: List<Long>, title: String, message: String): JSONObject =
+        request(
+            "/api/v1/conversations", "POST",
+            body = JSONObject().put("recipient_ids", JSONArray(recipientIds)).put("title", title).put("message", message)
+        )
+
+    suspend fun conversation(id: Long, page: Int = 1): JSONObject =
+        request("/api/v1/conversations/$id", query = mapOf("page" to page))
+
+    suspend fun leaveConversation(id: Long): JSONObject = request("/api/v1/conversations/$id", "DELETE")
+
+    suspend fun conversationMessages(id: Long, page: Int = 1): JSONObject =
+        request("/api/v1/conversations/$id/messages", query = mapOf("page" to page))
+
+    suspend fun markConversationRead(id: Long, date: Long): JSONObject =
+        request("/api/v1/conversations/$id/mark-read", "POST", body = JSONObject().put("date", date))
+
+    suspend fun replyConversation(conversationId: Long, message: String): JSONObject =
+        request("/api/v1/conversation-messages", "POST", body = JSONObject().put("conversation_id", conversationId).put("message", message))
+
+    suspend fun conversationMessage(id: Long): JSONObject = request("/api/v1/conversation-messages/$id")
+
+    suspend fun editConversationMessage(messageId: Long, message: String): JSONObject =
+        request("/api/v1/conversation-messages/$messageId", "POST", body = JSONObject().put("message", message))
+
+    // ── Alerts ─────────────────────────────────────────────────────────
+    suspend fun alerts(page: Int = 1, unread: Boolean? = null): JSONObject {
+        val query = LinkedHashMap<String, Any?>()
+        query["page"] = page
+        if (unread != null) query["unread"] = unread
+        return request("/api/v1/alerts", query = query)
+    }
+
+    suspend fun alert(id: Long): JSONObject = request("/api/v1/alerts/$id")
+    suspend fun markAlert(id: Long, read: Boolean = true): JSONObject =
+        request("/api/v1/alerts/$id/mark", "POST", body = if (read) JSONObject().put("read", true) else JSONObject().put("unread", true))
+
+    // ── Users / profile wall ───────────────────────────────────────────
+    suspend fun findUser(username: String): JSONObject =
+        request("/api/v1/users/find", query = mapOf("username" to username))
+
+    suspend fun user(id: Long): JSONObject = request("/api/v1/users/$id")
+    suspend fun profilePosts(userId: Long, page: Int = 1): JSONObject =
+        request("/api/v1/users/$userId/profile-posts", query = mapOf("page" to page))
+
+    suspend fun createProfilePost(userId: Long, message: String): JSONObject =
+        request("/api/v1/users/$userId/profile-posts", "POST", body = JSONObject().put("message", message))
+
+    suspend fun createProfilePostDirect(userId: Long, message: String): JSONObject =
+        request("/api/v1/profile-posts", "POST", body = JSONObject().put("user_id", userId).put("message", message))
+
+    suspend fun profilePost(id: Long, page: Int = 1): JSONObject =
+        request("/api/v1/profile-posts/$id", query = mapOf("page" to page))
+
+    suspend fun profilePostComments(id: Long, page: Int = 1): JSONObject =
+        request("/api/v1/profile-posts/$id/comments", query = mapOf("page" to page))
+
+    suspend fun createProfilePostComment(postId: Long, message: String): JSONObject =
+        request("/api/v1/profile-posts/$postId/comments", "POST", body = JSONObject().put("message", message))
+
+    suspend fun createProfilePostCommentDirect(postId: Long, message: String): JSONObject =
+        request("/api/v1/profile-post-comments", "POST", body = JSONObject().put("profile_post_id", postId).put("message", message))
+
+    suspend fun profilePostComment(id: Long): JSONObject = request("/api/v1/profile-post-comments/$id")
+
+    // ── Search ─────────────────────────────────────────────────────────
+    suspend fun search(body: JSONObject): JSONObject {
+        val payload = JSONObject().put("search_type", "post").put("order", "date")
+        val keys = body.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            payload.put(key, body.get(key))
+        }
+        return request("/api/v1/search", "POST", body = payload)
+    }
+
+    suspend fun searchMember(userId: Long, content: String? = "post"): JSONObject =
+        request(
+            "/api/v1/search/member", "POST",
+            body = JSONObject().apply {
+                put("user_id", userId)
+                if (!content.isNullOrBlank()) put("content", content)
+            }
+        )
+
+    suspend fun searchResults(searchId: Long, page: Int = 1): JSONObject =
+        request("/api/v1/search/$searchId", query = mapOf("page" to page))
+
+    suspend fun searchOlder(searchId: Long, before: Long? = null): JSONObject =
+        request(
+            "/api/v1/search/$searchId/older", "POST",
+            body = JSONObject().apply {
+                if (before != null) put("before", before)
+            }
+        )
+
+    // ── Analytics / media ──────────────────────────────────────────────
+    suspend fun signals(events: JSONArray): JSONObject =
+        request("/api/v1/signals", "POST", body = JSONObject().put("events", events))
+
+    suspend fun douyin(url: String): JSONObject = request("/api/v1/douyin", query = mapOf("url" to url))
+    suspend fun oembed(site: String, key: String): JSONObject = request("/api/v1/oembed", query = mapOf("site" to site, "key" to key))
+    suspend fun imgurAlbum(albumId: String): JSONObject = request("/api/v1/imgur/album/$albumId/images", auth = false)
+
+    suspend fun pikUpload(bytes: ByteArray, filename: String, hash: String, format: String): JSONObject {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", "$hash.${if (format == "jpeg") "jpg" else format}", bytes.toRequestBody("image/$format".toMediaTypeOrNull()))
+            .addFormDataPart("hash", hash)
+            .addFormDataPart("format", format)
+            .addFormDataPart("name", filename.take(120))
+            .build()
+        return request("/api/v1/pik/upload", "POST", multipart = multipart, auth = false)
+    }
+
+    // ── Forum proxy helpers ────────────────────────────────────────────
+    suspend fun forumLoginUrl(): JSONObject = request("/api/v1/forum/login-url", auth = false)
+    suspend fun forumSearchUrl(): JSONObject = request("/api/v1/forum/search-url", auth = false)
+
+    suspend fun forumKeepAlive(): JSONObject = request("/api/v1/forum/keep-alive", "POST", forum = true)
+    suspend fun forumSession(): JSONObject = request("/api/v1/forum/session", forum = true)
+
+    suspend fun pushConfig(): JSONObject = request("/api/v1/push/config", forum = true)
+
+    suspend fun pushSubscription(body: JSONObject, unsubscribe: Boolean = false): JSONObject {
+        val payload = JSONObject().put("endpoint", body.str("endpoint")).put("key", body.str("key")).put("token", body.str("token"))
+            .put("encoding", body.str("encoding").ifBlank { "aesgcm" })
+            .put("unsubscribed", if (unsubscribe) "1" else "0")
+        if (body.has("_xfToken")) payload.put("_xfToken", body.str("_xfToken"))
+        return request("/api/v1/push/subscription", if (unsubscribe) "DELETE" else "POST", body = payload, forum = true)
+    }
+
+    suspend fun supportBeacon(device: String = "d"): JSONObject =
+        request("/api/v1/support/beacon", "POST", body = JSONObject().put("device", device), auth = false, forum = true)
+
+    suspend fun samTelemetry(): JSONObject = request("/api/v1/support/sam-telemetry", "POST", forum = true)
+
+    companion object {
+        const val BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
+}

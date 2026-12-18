@@ -1,0 +1,323 @@
+/** Shared TuiVoz-styled Compose components. */
+package app.tuivoz.ui.components
+
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.tuivoz.core.Fmt
+import app.tuivoz.core.Pagination
+import app.tuivoz.core.User
+import app.tuivoz.settings.LocalUiScale
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+
+fun toast(context: android.content.Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+fun tvColors() = LocalTuiVozColors.current
+
+@Composable
+fun uiSp(value: Int) = (value * LocalUiScale.current).sp
+
+@Composable
+fun Block(
+    title: String? = null,
+    extra: String? = null,
+    modifier: Modifier = Modifier,
+    headerAction: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val tv = tvColors()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(tv.contentBg)
+    ) {
+        if (title != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(tv.blockHeaderBg)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    color = tv.blockHeaderFg,
+                    fontSize = uiSp(19),
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (extra != null) {
+                    Text(text = extra, color = tv.blockHeaderFg.copy(alpha = 0.9f), fontSize = uiSp(13))
+                }
+                if (headerAction != null) {
+                    Spacer(Modifier.width(8.dp))
+                    headerAction()
+                }
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+fun TvButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = true,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    small: Boolean = false
+) {
+    val tv = tvColors()
+    if (primary) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.height(if (small) 34.dp else 42.dp),
+            shape = RoundedCornerShape(4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (danger) tv.dangerText else tv.editorSubmitBg,
+                contentColor = tv.onDark,
+                disabledContainerColor = tv.surfaceRaised,
+                disabledContentColor = tv.dimmed
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (small) 10.dp else 14.dp)
+        ) {
+            Text(text, fontSize = uiSp(if (small) 13 else 14), fontWeight = FontWeight.Medium)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.height(if (small) 34.dp else 42.dp),
+            shape = RoundedCornerShape(4.dp),
+            border = BorderStroke(1.dp, if (danger) tv.dangerBorder else tv.border),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = tv.surface,
+                contentColor = if (danger) tv.dangerText else tv.text
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (small) 10.dp else 14.dp)
+        ) {
+            Text(text, fontSize = uiSp(if (small) 13 else 14))
+        }
+    }
+}
+
+@Composable
+fun LoadingBox(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = tvColors().navActive, strokeWidth = 3.dp)
+    }
+}
+
+@Composable
+fun ErrorBox(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+    val tv = tvColors()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(tv.dangerBg)
+            .border(1.dp, tv.dangerBorder, RoundedCornerShape(4.dp))
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = tv.dangerText, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(message, color = tv.dangerText, fontSize = uiSp(14))
+        }
+        if (onRetry != null) {
+            Spacer(Modifier.height(8.dp))
+            TvButton("Thử lại", onRetry, small = true, primary = false)
+        }
+    }
+}
+
+@Composable
+fun EmptyBox(text: String, modifier: Modifier = Modifier) {
+    val tv = tvColors()
+    Box(modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = tv.dimmed, fontSize = uiSp(14))
+    }
+}
+
+@Composable
+fun Avatar(user: User?, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val tv = tvColors()
+    val url = Fmt.avatarUrl(user?.bestAvatar)
+    val click = onClick
+    val clickMod = if (click != null) modifier.clickable { click() } else modifier
+    Box(
+        modifier = clickMod
+            .size(size)
+            .clip(CircleShape)
+            .background(tv.surfaceRaised)
+            .border(1.dp, tv.border, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (url != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+                contentDescription = user?.username,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape)
+            )
+        } else {
+            Text(
+                text = user?.username?.take(1)?.uppercase().orEmpty().ifBlank { "?" },
+                color = tv.text,
+                fontSize = (size.value * 0.42f).sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+fun TvImage(
+    url: String?,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    if (url.isNullOrBlank()) return
+    AsyncImage(
+        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun PaginationBar(
+    pagination: Pagination,
+    onPage: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tv = tvColors()
+    if (pagination.lastPage <= 1 && pagination.total == 0) return
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (pagination.currentPage > 1) {
+            PageChip("‹", onClick = { onPage(pagination.currentPage - 1) })
+        }
+        val start = maxOf(1, pagination.currentPage - 2)
+        val end = minOf(pagination.lastPage, pagination.currentPage + 2)
+        for (p in start..end) {
+            PageChip(p.toString(), active = p == pagination.currentPage, onClick = { onPage(p) })
+        }
+        if (pagination.currentPage < pagination.lastPage) {
+            PageChip("›", onClick = { onPage(pagination.currentPage + 1) })
+        }
+        Spacer(Modifier.weight(1f))
+        Text("Trang ${pagination.currentPage}/${pagination.lastPage}", color = tv.dimmed, fontSize = uiSp(12))
+    }
+}
+
+@Composable
+private fun PageChip(text: String, active: Boolean = false, onClick: () -> Unit) {
+    val tv = tvColors()
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (active) tv.blockHeaderBg else tv.surfaceAccent)
+            .clickable(enabled = !active) { onClick() }
+            .padding(horizontal = 9.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = text,
+            color = if (active) tv.onDark else tv.link,
+            fontSize = uiSp(14),
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+fun TvBadge(text: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(2.dp),
+        color = color.copy(alpha = 0.15f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
+    ) {
+        Text(text, color = color, fontSize = uiSp(11), modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp), maxLines = 1)
+    }
+}
+
+@Composable
+fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, maxLines: Int = 2) {
+    Text(
+        text = text,
+        color = tvColors().link,
+        fontSize = uiSp(14),
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clickable { onClick() }
+    )
+}
+
+@Composable
+fun SectionHint(text: String) {
+    Text(text = text, color = tvColors().dimmed, fontSize = uiSp(12), modifier = Modifier.padding(vertical = 4.dp))
+}
+
+@Composable
+fun DividerLine(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(1.dp).background(tvColors().borderFaint))
+}
+
+@Composable
+fun TvSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(modifier = modifier, color = tvColors().contentBg, content = content)
+}

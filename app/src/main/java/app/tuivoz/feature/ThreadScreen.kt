@@ -1,0 +1,528 @@
+/** Thread detail, posts, reactions, moderation, quick reply. */
+package app.tuivoz.feature
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.tuivoz.TuiVozApp
+import app.tuivoz.bbcode.BbCode
+import app.tuivoz.core.Fmt
+import app.tuivoz.core.Pagination
+import app.tuivoz.core.Post
+import app.tuivoz.core.Reaction
+import app.tuivoz.core.ReactionUser
+import app.tuivoz.core.Thread
+import app.tuivoz.core.bool
+import app.tuivoz.core.int
+import app.tuivoz.core.long
+import app.tuivoz.core.obj
+import app.tuivoz.core.objList
+import app.tuivoz.core.str
+import app.tuivoz.filters.FilterEngine
+import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.ui.components.Block
+import app.tuivoz.ui.components.EmptyBox
+import app.tuivoz.ui.components.ErrorBox
+import app.tuivoz.ui.components.FilteredContent
+import app.tuivoz.ui.components.LoadingBox
+import app.tuivoz.ui.components.PaginationBar
+import app.tuivoz.ui.components.PostCard
+import app.tuivoz.ui.components.RichEditor
+import app.tuivoz.ui.components.TvButton
+import app.tuivoz.ui.components.toast
+import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+@Composable
+fun ThreadScreen(
+    threadId: Long,
+    initialPage: Int = 1,
+    focusPostId: Long? = null,
+    onBack: () -> Unit,
+    onOpenUser: (Long) -> Unit,
+    onOpenForum: (Long, String) -> Unit
+) {
+    val tv = tvColors()
+    val uiScale = LocalUiScale.current
+    val context = LocalContext.current
+    val graph = TuiVozApp.graph
+    val scope = rememberCoroutineScope()
+    val session by graph.appState.session.collectAsState()
+    val filters by graph.filters.filters.collectAsState()
+    val settings by graph.settings.settings.collectAsState()
+
+    var thread by remember { mutableStateOf<Thread?>(null) }
+    var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
+    var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
+    var page by remember { mutableIntStateOf(initialPage) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var reactions by remember { mutableStateOf<List<Reaction>>(emptyList()) }
+
+    var replyText by remember { mutableStateOf("") }
+    var replyAttachmentKey by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    var editingPost by remember { mutableStateOf<Post?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var editAttachmentKey by remember { mutableStateOf<String?>(null) }
+    var reportPost by remember { mutableStateOf<Post?>(null) }
+    var warnPost by remember { mutableStateOf<Post?>(null) }
+    var warnings by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var reactorPost by remember { mutableStateOf<Post?>(null) }
+    var reactorUsers by remember { mutableStateOf<List<ReactionUser>>(emptyList()) }
+    var reactorLoading by remember { mutableStateOf(false) }
+    var showThreadMenu by remember { mutableStateOf(false) }
+    var showEditThread by remember { mutableStateOf(false) }
+    var showMoveThread by remember { mutableStateOf(false) }
+    var showDeleteThread by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(threadId, page, reload) {
+        loading = true
+        error = null
+        try {
+            val res = graph.api.thread(threadId, page)
+            val t = Thread.from(res.obj("thread"))
+            thread = t
+            val list = Post.list(res)
+            posts = list
+            pagination = Pagination.from(res.obj("pagination"))
+            if (t != null && session.loggedIn) {
+                if (t.isUnread) {
+                    val cutoff = list.maxOfOrNull { it.postDate } ?: 0L
+                    if (cutoff > 0L) {
+                        try { graph.api.markThreadRead(threadId, cutoff) } catch (_: Exception) { }
+                    }
+                }
+            }
+            if (reactions.isEmpty()) {
+                try { reactions = graph.catalogs.reactions() } catch (_: Exception) { }
+            }
+            if (session.loggedIn && session.me?.raw?.bool("can_warn") == true && warnings.isEmpty()) {
+                try {
+                    val w = graph.api.warnings()
+                    warnings = w.objList("warnings")
+                } catch (_: Exception) { }
+            }
+        } catch (e: Exception) {
+            error = e.message ?: "Không tải được chủ đề."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(posts, focusPostId) {
+        if (focusPostId == null || posts.isEmpty()) return@LaunchedEffect
+        val index = posts.indexOfFirst { it.postId == focusPostId }
+        if (index >= 0) {
+            try { listState.animateScrollToItem(index + 3) } catch (_: Exception) { }
+        }
+    }
+
+    fun sendReply() {
+        if (replyText.isBlank() || sending) return
+        scope.launch {
+            sending = true
+            try {
+                graph.api.createPost(threadId, replyText, replyAttachmentKey)
+                replyText = ""
+                replyAttachmentKey = null
+                toast(context, "Đã gửi trả lời.")
+                reload++
+            } catch (e: Exception) {
+                toast(context, e.message ?: "Gửi trả lời thất bại.")
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    fun react(post: Post, reactionId: Int) {
+        if (!session.loggedIn) {
+            toast(context, "Đăng nhập để bày tỏ cảm xúc.")
+            return
+        }
+        scope.launch {
+            try {
+                val res = graph.api.react(post.postId, reactionId)
+                val action = res.str("action")
+                posts = posts.map { p ->
+                    if (p.postId != post.postId) p else {
+                        val counts = p.reactionCounts.toMutableMap()
+                        val previous = p.visitorReactionId
+                        fun decrement(id: Int) {
+                            if (id <= 0) return
+                            val key = id.toString()
+                            val value = (counts[key] ?: 0) - 1
+                            if (value <= 0) counts.remove(key) else counts[key] = value
+                        }
+                        if (action == "delete") {
+                            decrement(previous)
+                            p.copy(reactionCounts = counts, visitorReactionId = 0)
+                        } else {
+                            if (previous == reactionId) {
+                                decrement(reactionId)
+                                p.copy(reactionCounts = counts, visitorReactionId = 0)
+                            } else {
+                                decrement(previous)
+                                counts[reactionId.toString()] = (counts[reactionId.toString()] ?: 0) + 1
+                                p.copy(reactionCounts = counts, visitorReactionId = reactionId)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                toast(context, e.message ?: "Không thả được cảm xúc.")
+            }
+        }
+    }
+
+    fun bookmark(post: Post) {
+        if (!session.loggedIn) {
+            toast(context, "Đăng nhập để đánh dấu bài viết.")
+            return
+        }
+        scope.launch {
+            try {
+                graph.api.bookmarkPost(post.postId, !post.isBookmarked)
+                posts = posts.map { if (it.postId == post.postId) it.copy(isBookmarked = !post.isBookmarked) else it }
+            } catch (e: Exception) {
+                toast(context, e.message ?: "Không đánh dấu được.")
+            }
+        }
+    }
+
+    fun loadReactors(post: Post) {
+        reactorPost = post
+        reactorLoading = true
+        reactorUsers = emptyList()
+        scope.launch {
+            try {
+                val res = graph.api.postReactions(post.postId)
+                reactorUsers = res.objList("users").map {
+                    ReactionUser(
+                        userId = it.long("user_id"),
+                        username = it.str("username"),
+                        reactionId = it.int("reaction_id"),
+                        reactionTitle = it.str("reaction_title"),
+                        avatarUrl = it.str("avatar_url")
+                    )
+                }
+            } catch (e: Exception) {
+                toast(context, e.message ?: "Không tải được danh sách cảm xúc.")
+            } finally {
+                reactorLoading = false
+            }
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().background(tv.pageBg),
+        contentPadding = PaddingValues(bottom = 100.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (loading && posts.isEmpty() && thread == null) item { LoadingBox() }
+        if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
+
+        val t = thread
+        if (t != null) {
+            item {
+                Block(
+                    title = (if (t.prefixTitle.isNotBlank()) "[${t.prefixTitle}] " else "") + t.title,
+                    extra = "${Fmt.num(t.replyCount, settings.fullNumbers == "all")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers == "all")} xem",
+                    headerAction = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (t.isWatching) "👁" else "👁‍🗨",
+                                fontSize = (18 * uiScale).sp,
+                                modifier = Modifier
+                                    .clickable {
+                                        if (!session.loggedIn) toast(context, "Đăng nhập để theo dõi chủ đề.")
+                                        else scope.launch {
+                                            try {
+                                                graph.api.watchThread(threadId, !t.isWatching)
+                                                thread = t.copy(isWatching = !t.isWatching)
+                                                toast(context, if (!t.isWatching) "Đã theo dõi chủ đề." else "Đã bỏ theo dõi.")
+                                            } catch (e: Exception) { toast(context, e.message ?: "Lỗi theo dõi.") }
+                                        }
+                                    }
+                                    .padding(4.dp)
+                            )
+                            if (session.loggedIn) {
+                                TvButton("⋯", onClick = { showThreadMenu = true }, primary = false, small = true)
+                            }
+                        }
+                    }
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (t.nodeId > 0) {
+                                Text(
+                                    text = t.forumTitle.ifBlank { "Diễn đàn" },
+                                    color = tv.link,
+                                    fontSize = (13 * uiScale).sp,
+                                    modifier = Modifier.clickable { onOpenForum(t.nodeId, t.forumTitle) }
+                                )
+                                Text(" · ", color = tv.dimmed, fontSize = (13 * uiScale).sp)
+                            }
+                            Text(
+                                text = "${t.username} · ${Fmt.timeAgo(t.postDate, settings.fullNumbers == "all")}",
+                                color = tv.dimmed,
+                                fontSize = (13 * uiScale).sp
+                            )
+                        }
+                        if (pagination.lastPage > 1) {
+                            PaginationBar(pagination, onPage = { page = it })
+                        }
+                    }
+                }
+            }
+
+            items(posts.size) { index ->
+                val post = posts[index]
+                val filter = FilterEngine.matchingFilter(filters, "posts", t, post, "/t/$threadId")
+                FilteredContent(filter = filter, noun = "bài viết") {
+                    if (editingPost?.postId == post.postId) {
+                        Block(title = "Sửa bài viết") {
+                            Column(Modifier.padding(10.dp)) {
+                                RichEditor(
+                                    value = editText,
+                                    onValueChange = { editText = it },
+                                    placeholder = "Nội dung bài viết (BBCode)…",
+                                    attachmentContext = mapOf("post_id" to post.postId),
+                                    onAttachmentKeyChange = { editAttachmentKey = it },
+                                    minLines = 5,
+                                    showAttach = true
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TvButton("Lưu thay đổi", onClick = {
+                                        scope.launch {
+                                            try {
+                                                val extra = editAttachmentKey?.let { key -> JSONObject().put("attachment_key", key) }
+                                                graph.api.editPost(post.postId, editText, extra)
+                                                editingPost = null
+                                                editAttachmentKey = null
+                                                toast(context, "Đã lưu bài viết.")
+                                                reload++
+                                            } catch (e: Exception) { toast(context, e.message ?: "Sửa bài thất bại.") }
+                                        }
+                                    }, small = true)
+                                    TvButton("Huỷ", onClick = { editingPost = null }, primary = false, small = true)
+                                }
+                            }
+                        }
+                    } else {
+                        PostCard(
+                            post = post,
+                            reactions = reactions,
+                            canWarn = session.me?.raw?.bool("can_warn") == true,
+                            onUserClick = onOpenUser,
+                            onQuote = {
+                                val block = BbCode.quoteBlock(post)
+                                replyText = if (replyText.isBlank()) "$block\n" else "${replyText.trimEnd()}\n$block\n"
+                            },
+                            onReply = {
+                                if (replyText.isBlank()) replyText = "[QUOTE=\"${post.username}, post: ${post.postId}, member: ${post.userId}\"]\n[/QUOTE]\n"
+                            },
+                            onEdit = if (post.canEdit) ({ editingPost = post; editText = post.message; editAttachmentKey = null }) else null,
+                            onDelete = if (post.canSoftDelete) ({
+                                scope.launch {
+                                    try {
+                                        graph.api.deletePost(post.postId)
+                                        posts = posts.filterNot { it.postId == post.postId }
+                                        toast(context, "Đã xoá bài viết.")
+                                    } catch (e: Exception) { toast(context, e.message ?: "Xoá bài thất bại.") }
+                                }
+                                Unit
+                            }) else null,
+                            onReport = {
+                                if (!session.loggedIn) toast(context, "Đăng nhập để báo cáo.")
+                                else { reportPost = post; reportText = "" }
+                            },
+                            onWarn = if (warnings.isNotEmpty()) ({ warnPost = post }) else null,
+                            onReact = { reactionId -> react(post, reactionId) },
+                            onBookmark = { bookmark(post) },
+                            onReactionsClick = { loadReactors(post) }
+                        )
+                    }
+                }
+            }
+
+            item {
+                if (pagination.lastPage > 1) {
+                    Block {
+                        PaginationBar(pagination, onPage = { page = it })
+                    }
+                }
+            }
+
+            item {
+                if (t.canReply) {
+                    if (session.loggedIn) {
+                        Block(title = "Trả lời") {
+                            Column(Modifier.padding(10.dp)) {
+                                RichEditor(
+                                    value = replyText,
+                                    onValueChange = { replyText = it },
+                                    placeholder = "Nội dung trả lời (BBCode)…",
+                                    attachmentContext = mapOf("thread_id" to threadId),
+                                    onAttachmentKeyChange = { replyAttachmentKey = it },
+                                    onSubmit = { sendReply() },
+                                    submitLabel = "Gửi trả lời",
+                                    sending = sending,
+                                    minLines = 4
+                                )
+                            }
+                        }
+                    } else {
+                        Block(title = "Trả lời") {
+                            EmptyBox("Đăng nhập để trả lời chủ đề.")
+                        }
+                    }
+                }
+            }
+        } else if (!loading && error == null) {
+            item { EmptyBox("Không tìm thấy chủ đề.") }
+        }
+    }
+
+    val currentThread = thread
+    if (currentThread != null) {
+        if (showThreadMenu) {
+            ThreadMenuDialog(
+                thread = currentThread,
+                onDismiss = { showThreadMenu = false },
+                onEdit = { showThreadMenu = false; showEditThread = true },
+                onMove = { showThreadMenu = false; showMoveThread = true },
+                onDelete = { showThreadMenu = false; showDeleteThread = true },
+                onOpenForum = { id, title -> showThreadMenu = false; onOpenForum(id, title) }
+            )
+        }
+        if (showEditThread) {
+            EditThreadDialog(
+                thread = currentThread,
+                onDismiss = { showEditThread = false },
+                onSave = { title, open, sticky ->
+                    scope.launch {
+                        try {
+                            val body = JSONObject()
+                                .put("title", title)
+                                .put("discussion_open", open)
+                                .put("sticky", sticky)
+                            graph.api.updateThread(threadId, body)
+                            showEditThread = false
+                            toast(context, "Đã cập nhật chủ đề.")
+                            reload++
+                        } catch (e: Exception) { toast(context, e.message ?: "Cập nhật thất bại.") }
+                    }
+                }
+            )
+        }
+    }
+
+    if (showMoveThread) {
+        MoveThreadDialog(
+            onDismiss = { showMoveThread = false },
+            onMove = { target, alert ->
+                scope.launch {
+                    try {
+                        graph.api.moveThread(threadId, target, alert)
+                        showMoveThread = false
+                        toast(context, "Đã di chuyển chủ đề.")
+                        reload++
+                    } catch (e: Exception) { toast(context, e.message ?: "Di chuyển thất bại.") }
+                }
+            }
+        )
+    }
+
+    if (showDeleteThread) {
+        DeleteThreadDialog(
+            onDismiss = { showDeleteThread = false },
+            onConfirm = {
+                scope.launch {
+                    try {
+                        graph.api.deleteThread(threadId, starterAlert = false)
+                        showDeleteThread = false
+                        toast(context, "Đã xoá chủ đề.")
+                        onBack()
+                    } catch (e: Exception) { toast(context, e.message ?: "Xoá thất bại.") }
+                }
+            }
+        )
+    }
+
+    if (reportPost != null) {
+        ReportPostDialog(
+            onDismiss = { reportPost = null },
+            onSend = { text ->
+                val post = reportPost
+                if (post != null) {
+                    scope.launch {
+                        try {
+                            graph.api.reportPost(post.postId, text)
+                            toast(context, "Đã gửi báo cáo.")
+                            reportPost = null
+                        } catch (e: Exception) { toast(context, e.message ?: "Báo cáo thất bại.") }
+                    }
+                }
+            }
+        )
+    }
+
+    if (warnPost != null) {
+        WarnPostDialog(
+            warnings = warnings,
+            onDismiss = { warnPost = null },
+            onWarn = { id ->
+                val post = warnPost
+                if (post != null) {
+                    scope.launch {
+                        try {
+                            graph.api.warnPost(post.postId, id)
+                            toast(context, "Đã cảnh cáo.")
+                            warnPost = null
+                        } catch (e: Exception) { toast(context, e.message ?: "Cảnh cáo thất bại.") }
+                    }
+                }
+            }
+        )
+    }
+
+    if (reactorPost != null) {
+        ReactorsDialog(
+            users = reactorUsers,
+            loading = reactorLoading,
+            onDismiss = { reactorPost = null }
+        )
+    }
+}

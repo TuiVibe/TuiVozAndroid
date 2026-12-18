@@ -1,0 +1,413 @@
+# TuiVoz Android — Architecture & File Guide
+
+Native Android client for the TuiVoz JSON API (`/api/v1/*`).
+Package: `app.tuivoz`. Built with Kotlin, Jetpack Compose, Material 3, OkHttp, Coil, WorkManager.
+
+The app only talks to the TuiVoz host (default `https://tuivoz.vercel.app`). It never calls `voz.vn` directly; all forum access goes through TuiVoz proxy endpoints.
+
+---
+
+## 1. Build & run
+
+- JDK 17
+- Android SDK compile/target 35, min SDK 26
+- Kotlin 2.0.21, AGP 8.7.3, Compose BOM 2024.12.01
+- Gradle wrapper is not committed; GitHub Actions uses Gradle 8.9.
+- No local Gradle build was run in this workspace; validate in Android Studio or CI.
+
+Common commands (local):
+
+```bash
+gradle assembleDebug
+gradle assembleRelease -PversionName=1.0.0 -PversionCode=1 \
+  -PreleaseStoreFile=/path/release.jks \
+  -PreleaseStorePassword=... -PreleaseKeyAlias=... -PreleaseKeyPassword=...
+```
+
+---
+
+## 2. Architecture at a glance
+
+```
+MainActivity (Compose host + OAuth deep link)
+  └─ TuiVozTheme (settings)
+       └─ TuiVozRoot (session gate, header/nav chrome, screen stack)
+            ├─ LoginScreen (OAuth PKCE + base URL)
+            ├─ Home / Forum / Thread / Search / Alerts / DM / Lists / User screens
+            └─ Settings / ForumLogin / StickerManager
+
+TuiVozApp (Application)
+  ├─ AppGraph (manual dependency graph)
+  │    ├─ Prefs (non-secret SharedPreferences)
+  │    ├─ SecureSessionStore (Android Keystore AES/GCM token)
+  │    ├─ TuiVozApi (all /api/v1 calls, OkHttp)
+  │    ├─ AppState (session, accounts, unread counts)
+  │    ├─ AuthRepository (PKCE login/exchange)
+  │    ├─ CatalogRepository (nodes/smilies/reactions cache)
+  │    ├─ SettingsStore / FilterStore / StickerStore (StateFlow + JSON)
+  │    └─ ...
+  └─ WorkManager periodic UnreadPollWorker (alerts/DM polling)
+```
+
+### Startup flow
+
+1. `TuiVozApp.onCreate()` creates `AppGraph` and schedules `UnreadPollWorker` every 15 minutes with network constraint.
+2. `MainActivity.onCreate()` captures `vozma26://oauth` deep links and requests `POST_NOTIFICATIONS` on Android 13+.
+3. `TuiVozRoot` checks `graph.prefs.hasBaseUrl`. On first launch (no saved TuiVoz host), `BaseUrlSetupScreen` asks for the TuiVoz link/domain; `normalizeTuiVozBaseUrl()` strips path/query/fragment to the origin (e.g. `https://tuivoz.vercel.app`) and saves it.
+4. `TuiVozRoot` calls `graph.appState.refresh(silent = true)`.
+   - No token → session `loaded = true`, `loggedIn = false` → `LoginScreen`.
+   - Token exists → `GET /api/v1/auth/status` fills `me`, `accounts`, then `refreshUnread()`.
+5. Guest mode bypasses login; login-only screens prompt for login.
+6. Settings are applied by `TuiVozTheme` via `CompositionLocal`s:
+   - `LocalTuiVozColors`
+   - `LocalUiScale` (`uiSize / 100f`)
+   - `LocalPostScale` (`postSize / 100f`)
+
+### Navigation
+
+`Screen` sealed class in `feature/Navigation.kt`; `TuiVozRoot` owns a simple back stack (`List<Screen>`). Back button pops; header/nav items reset to root screens. Deep links from custom shortcuts (`/f/...`, `/t/...`, `/s/...`, `/new`, `/search`, `/direct-messages`, `/alerts`, `/bookmarks`, `/watched`, `/cai-dat`) are handled in `openShortcut`.
+
+---
+
+## 3. Data & API layer
+
+### `data/TuiVozApi.kt`
+
+Thin OkHttp client for all `/api/v1/*` endpoints exposed by TuiVoz. Responsibilities:
+
+- Base URL from `Prefs.baseUrl`, configurable in login/settings.
+- Headers: `Accept: application/json`, Vietnamese `Accept-Language`, browser `User-Agent`.
+- Auth: `Authorization: Bearer <token>` when `auth = true`.
+- Token rotation: reads `X-Voz-Session` response header and updates secure token.
+- Forum proxy: adds `Cookie: xf_*...` when `forum = true`.
+- Envelope parsing: unwraps `{ ok: true, data: ... }`; converts errors to `ApiException(code, message, status, details)`.
+- GET query arrays use `key[]=...`; booleans use `1`/`0`.
+- Multipart helpers for attachments and pik.vn upload.
+- OAuth helpers: `/auth/pkce`, `/auth/authorize`, `/auth/exchange`, `/auth/status`, `/auth/switch`, `/auth/logout`.
+- Endpoint groups: forums/threads/posts, attachments, conversations/messages, alerts, users/profile wall, search, analytics/media, forum proxy helpers (`keep-alive`, `session`, `push/config`, `push/subscription`, `support/beacon`, `support/sam-telemetry`).
+
+All methods return a `JSONObject` (already unwrapped `data`).
+
+### `data/Repositories.kt`
+
+- `SessionState`: `loaded`, `loggedIn`, `me`, `accounts`, unread alerts/DM counts, error.
+- `AppState`:
+  - `refresh()` — auth status + account list + unread counts.
+  - `refreshUnread()` — calls alerts/conversations with `unread = true`.
+  - `switchAccount(userId)`, `logout(userId?)`.
+  - `setFromAuthData()` after OAuth exchange.
+- `AuthRepository`:
+  - `startLogin()` → PKCE verifier/challenge/state stored in `Prefs`, returns TuiVoz-hosted authorize URL.
+  - `completeLogin(code, state)` → validates state, exchanges code + verifier, stores rotated token, updates `AppState`.
+
+### `data/CatalogRepository.kt`
+
+Caches public catalogs in memory and SharedPreferences JSON for 24 hours:
+
+- `/api/v1/nodes`
+- `/api/v1/smilies`
+- `/api/v1/reactions`
+
+Cache keys include `api.baseUrl.hashCode()` so switching servers does not reuse another host's catalog. `invalidate()` clears memory cache.
+
+### `data/Lookup.kt`
+
+Small shared helpers used by screens:
+
+- `TuiVozApi.findUserByName(input)` — exact match, then recommendations, then users.
+- `searchIdFrom(payload)`, `threadIdFrom(payload)`, `conversationIdFrom(payload)` — tolerant ID extraction from response shapes.
+
+### `core/Json.kt`
+
+Safe JSON extensions used everywhere: `str`, `strOrNull`, `long`, `int`, `double`, `bool`, `obj`, `arr`, `objList`, `strList`, `stringMap`, `intMap`, `toJsonObjectList`, `toStringList`, `jsonOf`.
+
+### `core/Models.kt`
+
+Domain models parsed from API JSON:
+
+- `User`, `Thread`, `Attachment`, `Post`, `Node`, `NodeCatalog` (`byId`, `children(parentId)`), `Smilie`, `Reaction`, `Pagination`
+- `Alert`, `Conversation`, `ConversationMessage`
+- `ProfilePost` (latest comments accepts object map or array), `ProfilePostComment`
+- `ReactionUser`, `SearchResultRow`
+
+### `core/Prefs.kt` & `core/SecureSessionStore.kt`
+
+- `Prefs`: non-secret preferences (`base_url`, `forum_cookie`, catalog cache, worker counters).
+- `SecureSessionStore`: AES/GCM encryption with key in Android Keystore; stores only session token in private SharedPreferences; removes corrupted ciphertext automatically.
+
+### `core/AppGraph.kt`
+
+Manual service locator shared by app and worker:
+
+- `prefs`, `secure`, `api`, `settings`, `filters`, `stickers`, `appState`, `auth`, `catalogs`.
+- `setForumCookies(map)` keeps only `xf_*` cookies joined as `k=v; k=v`.
+
+---
+
+## 4. Feature modules
+
+### Authentication
+
+- `feature/BaseUrlSetupScreen.kt` — first-run TuiVoz host setup; accepts bare domain or full link, shows normalized origin preview, saves to `Prefs.baseUrl`.
+- `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
+- `feature/LoginScreen.kt` — OAuth login via Custom Tabs (fallback browser intent), guest mode; base URL field is normalized with the same helper.
+- OAuth callback handled by `MainActivity` + `TuiVozRoot` (`vozma26://oauth`).
+- `feature/ForumLoginScreen.kt` — WebView opening `<baseUrl>/forum/login/`; extracts `xf_*` cookies from `CookieManager` after page load and stores them for forum proxy endpoints.
+
+### Forum & threads
+
+- `feature/HomeScreen.kt` — node tree, categories/nested categories, node row metadata, refresh.
+- `feature/ForumScreen.kt` — forum thread list, sub-forums, search-forum variant, create-thread entry, pagination, filters applied.
+- `feature/ComposeScreens.kt` — create thread screen (title, optional prefix chips, rich editor, attachment key context `node_id`).
+- `feature/ThreadScreen.kt` — thread detail:
+  - thread header (watch toggle, moderation menu, pagination)
+  - posts with filters, reactions, bookmark, quote/reply, edit/delete/report/warn
+  - quick reply editor, mark-read on unread thread
+  - reactor list and moderation dialogs via `ThreadDialogs.kt`
+- `feature/ThreadDialogs.kt` — report, warn, reactor list, thread menu, edit/move/delete dialogs.
+- `ui/components/ThreadRow.kt` — thread row styling + `FilteredContent` wrapper (hide/reveal, delete, highlight).
+
+### Search, alerts, DM, lists, users
+
+- `feature/SearchScreen.kt` — search form (keywords OR member, post/thread type, date/relevance order) + results screen with pagination and filters.
+- `feature/AlertsScreen.kt` — alerts list, mark one/all read, deep navigation to post/profile post/profile post comment/conversation/user.
+- `feature/DmScreen.kt` — conversation list, new conversation dialog, conversation detail, reply/edit, leave conversation, attachments.
+- `feature/ListsScreens.kt` — bookmarks and watched threads.
+- `feature/UserScreen.kt` — member profile header/stats, profile wall posts, create wall post/comment, DM from profile, profile post detail screen.
+
+### Settings
+
+`feature/SettingsScreen.kt` is a small shell with tab chips; tabs are split by concern:
+
+- `SettingsDisplayTabs.kt`
+  - `AppearanceSettingsTab` — theme, font, post/UI font scale sliders.
+  - `SystemSettingsTab` — TuiVoz API host (`Link TuiVoz`, normalized and saved), infinite scroll, data saving, banned users, full numbers, feature switches, anonymous mode/mimic.
+- `SettingsToolsTabs.kt`
+  - `ShortcutsSettingsTab` — add/reorder/delete nav shortcuts.
+  - `FiltersSettingsTab` — filter list, enable/reorder/edit/delete + `FilterEditorDialog`.
+  - `StickersSettingsTab` — sticker counts + open sticker manager.
+  - `ForumSettingsTab` — forum cookie status, keep-alive, session, beacon, SAM telemetry, advanced search link.
+- `SettingsDataTabs.kt`
+  - `BackupSettingsTab` — export/import JSON (settings, filters, albums, recent).
+  - `AccountSettingsTab` — account switch/logout.
+- `SettingsWidgets.kt` — `SectionTitle`, `OptionRow`, `SettingSwitch`, `SizeSlider`.
+- `feature/FilterEditorDialog.kt` — web filter editor port: scopes, actions, color presets, join modes, conditions, URL rules, validation.
+
+### UI components
+
+- `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `TvBadge`, `toast`, `tvColors`, `uiSp`.
+- `ui/components/PostCard.kt` — TuiVoz-style post card and shared `openUrl(context, url)` helper.- `ui/components/Form.kt` — shared `tvFieldColors()`, `TvTextField`, `ChoiceChip`, `TvDropdown`.
+- `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; BBCode fallback from `BbCode.fallbackHtml`.
+- `ui/components/Editor.kt` — BBCode toolbar, attachment picker/upload/delete, smilie/sticker insertion.
+- `ui/components/EditorPickers.kt` — smilie picker dialog (catalog + quick emoji) and sticker picker dialog (recent + albums).
+- `bbcode/BbCode.kt` — quote stripping, quote block, attachment/image BBCode, inline attachment IDs, fallback BBCode → HTML.
+
+### Settings / filters / stickers backend ports
+
+- `settings/AppSettings.kt` — defaults, normalization, JSON round-trip, shortcut/mimic validation.
+- `settings/SettingsStore.kt` — StateFlow-backed settings persistence + setter methods.
+- `settings/Theme.kt` — `TuiVozColors` palettes (light, dark, Catppuccin Mocha), Material color scheme mapping, typography, font fallback, CompositionLocals.
+- `filters/FilterModels.kt` — filter definitions/operators/scopes/actions, matching engine, wildcard/regex cache (thread-safe, nullable values supported), URL pattern rules, normalization/JSON.
+- `filters/FilterStore.kt` — StateFlow-backed filter persistence, add/update/remove/enable/move/restore.
+- `stickers/StickerModels.kt` — sticker image/album models, URL/album normalization, JSON, Imgur album ID parsing.
+- `stickers/StickerStore.kt` — album/recent persistence, reorder, rename, image update, restore.
+- `stickers/StickerServices.kt` — Imgur album import via TuiVoz API; pik.vn image resize/compress/SHA-256/multipart upload.
+
+### Work
+
+- `work/UnreadPollWorker.kt` — periodic polling replacement for web push. Refreshes auth/unread counts, posts Android notifications when alert/DM counts increase, stores last counts in `Prefs`.
+
+---
+
+## 5. Key behavior details
+
+### OAuth
+
+1. `POST /api/v1/auth/pkce` → verifier/challenge/state.
+2. `GET /api/v1/auth/authorize?...` → TuiVoz-hosted URL.
+3. Browser redirects to `vozma26://oauth?code=...&state=...`.
+4. `POST /api/v1/auth/exchange` with code + verifier → token.
+5. Token stored encrypted; `X-Voz-Session` rotations update it.
+
+### Forum proxy cookies
+
+Forum-only endpoints (`/api/v1/forum/*`, `/api/v1/push/*`, `/api/v1/support/*`) need `xf_*` cookies. `ForumLoginScreen` loads `<baseUrl>/forum/login/`, waits for `onPageFinished`, flushes `CookieManager`, extracts `xf_*`, and stores them. `TuiVozApi.request(..., forum = true)` sends them as a `Cookie` header.
+
+### Filters
+
+Ported from web filter logic:
+
+- Scopes: `posts`, `threads`, `custom`.
+- Actions: `hide` (collapsed revealable row), `delete` (not rendered), `highlight` (border color).
+- Conditions: username/register date/reaction score/message count/react ratio/post text/thread title/thread starter.
+- Text modes: contains/wildcard/regex; numeric/date operators; AND/OR/custom join.
+- Custom URL rules: plain/wildcard/regex against pathname.
+- Applied in thread posts, forum/thread lists, search results, bookmarks, watched.
+
+### Smilies / emoji / stickers / editor
+
+- Smilies catalog cached from `/api/v1/smilies`; editor inserts first code.
+- Quick emoji row inserts Unicode emoji directly.
+- Stickers: recent + albums stored locally; Imgur album import via `/api/v1/imgur/album/{id}/images`; local image albums upload via `/api/v1/pik/upload` with SHA-256 and multipart.
+- Attachments: `POST /api/v1/attachments/key` → upload multipart → insert `[ATTACH]id[/ATTACH]`; delete calls `/api/v1/attachments/{id}?key=...`.
+
+### Settings & theme
+
+Defaults mirror TuiVoz web: theme modes, fonts, 80–200% scales in 5% steps, infinite scroll, data saving, banned user mode, full numbers, feature toggles, anonymous mode/mimic, shortcuts, filters, stickers. Settings persist locally only.
+
+Fonts in the web app use WOFF2; Android uses system sans-serif fallbacks because those font files are not bundled as Android resources.
+
+---
+
+## 6. File tree
+
+```
+TuiVozAndroid/
+├── .github/
+│   └── workflows/
+│       ├── android-debug.yml
+│       └── android-release.yml
+├── app/
+│   ├── build.gradle.kts
+│   ├── proguard-rules.pro
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── java/app/tuivoz/
+│       │   ├── MainActivity.kt
+│       │   ├── TuiVozApp.kt
+│       │   ├── bbcode/
+│       │   │   └── BbCode.kt
+│       │   ├── core/
+│       │   │   ├── AppGraph.kt
+│       │   │   ├── Formatters.kt
+│       │   │   ├── Json.kt
+│       │   │   ├── Models.kt
+│       │   │   ├── Prefs.kt
+│       │   │   ├── SecureSessionStore.kt
+│       │   │   └── Url.kt
+│       │   ├── data/
+│       │   │   ├── CatalogRepository.kt
+│       │   │   ├── Lookup.kt
+│       │   │   ├── Repositories.kt
+│       │   │   └── TuiVozApi.kt
+│       │   ├── feature/
+│       │   │   ├── AlertsScreen.kt
+│       │   │   ├── BaseUrlSetupScreen.kt
+│       │   │   ├── ComposeScreens.kt
+│       │   │   ├── DmScreen.kt
+│       │   │   ├── FilterEditorDialog.kt
+│       │   │   ├── ForumLoginScreen.kt
+│       │   │   ├── ForumScreen.kt
+│       │   │   ├── HomeScreen.kt
+│       │   │   ├── ListsScreens.kt
+│       │   │   ├── LoginScreen.kt
+│       │   │   ├── Navigation.kt
+│       │   │   ├── SearchScreen.kt
+│       │   │   ├── SettingsDataTabs.kt
+│       │   │   ├── SettingsDisplayTabs.kt
+│       │   │   ├── SettingsScreen.kt
+│       │   │   ├── SettingsToolsTabs.kt
+│       │   │   ├── SettingsWidgets.kt
+│       │   │   ├── StickerManagerScreen.kt
+│       │   │   ├── ThreadDialogs.kt
+│       │   │   ├── ThreadScreen.kt
+│       │   │   ├── TuiVozRoot.kt
+│       │   │   └── UserScreen.kt
+│       │   ├── filters/
+│       │   │   ├── FilterModels.kt
+│       │   │   └── FilterStore.kt
+│       │   ├── settings/
+│       │   │   ├── AppSettings.kt
+│       │   │   ├── SettingsStore.kt
+│       │   │   └── Theme.kt
+│       │   ├── stickers/
+│       │   │   ├── StickerModels.kt
+│       │   │   ├── StickerServices.kt
+│       │   │   └── StickerStore.kt
+│       │   ├── ui/components/
+│       │   │   ├── BbCodeView.kt
+│       │   │   ├── Common.kt
+│       │   │   ├── Editor.kt
+│       │   │   ├── EditorPickers.kt
+│       │   │   ├── Form.kt
+│       │   │   ├── PostCard.kt
+│       │   │   └── ThreadRow.kt
+│       │   └── work/
+│       │       └── UnreadPollWorker.kt
+│       └── res/
+│           ├── drawable/ic_launcher_foreground.xml
+│           ├── mipmap-anydpi-v26/
+│           │   ├── ic_launcher.xml
+│           │   └── ic_launcher_round.xml
+│           └── values/
+│               ├── colors.xml
+│               ├── strings.xml
+│               └── themes.xml
+├── .gitignore
+├── build.gradle.kts
+├── docs.md
+├── gradle.properties
+├── LICENSE
+├── README.md
+└── settings.gradle.kts
+```
+
+---
+
+## 7. GitHub Actions
+
+### Debug (`android-debug.yml`)
+
+- Triggers: push to `main`, manual `workflow_dispatch`.
+- Decodes `ANDROID_KEYSTORE_BASE64` into `release.jks` (same release key as release workflow).
+- Runs `gradle assembleDebug` with `-PreleaseStoreFile`/password/alias properties; `build.gradle.kts` signs debug with the release signing config when no separate debug keystore is given.
+- Uploads artifact `tuivoz-debug-apk` from `app/build/outputs/apk/debug/*.apk`.
+- Sends APK to Telegram (`sendDocument`) using `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets.
+
+### Release (`android-release.yml`)
+
+- Manual `workflow_dispatch` inputs: `version_name`, `version_code`.
+- Decodes `ANDROID_KEYSTORE_BASE64` into `release.jks`.
+- Builds `assembleRelease` with:
+  - `-PversionName` / `-PversionCode`
+  - `-PreleaseStoreFile` / `-PreleaseStorePassword` / `-PreleaseKeyAlias` / `-PreleaseKeyPassword`
+- Renames APK to `tuivoz-<version_name>.apk` and publishes a GitHub Release tagged `v<version_name>` via `softprops/action-gh-release` (not an Actions artifact). Requires `contents: write` permission.
+
+Required secrets:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+---
+
+## 8. Verification performed
+
+Because local Gradle/kotlinc builds are intentionally not run here, the project is checked statically:
+
+- Kotlin delimiter balance across all source files (strings/comments stripped).
+- Internal import resolution against package declarations.
+- Unused import scan.
+- Service method reference scan (`graph.api`, `graph.settings`, `graph.filters`, `graph.stickers`, `graph.catalogs`, `graph.appState`, `graph.prefs`).
+- XML/resource files parsed.
+- Manual review of each module and bug fixes during refactor:
+  - `FilterEngine` regex cache now supports nullable compiled regex values safely.
+  - `ProfilePost.latestComments` parses both object-map and array shapes.
+  - `NodeCatalog.children()` shared instead of duplicated tree logic.
+  - Catalog cache separated per API base URL and invalidated on server change.
+  - `PikUploader` SHA-256 hex formatting uses `Locale.US` and masks bytes.
+  - Backup restore now restores recent stickers too.
+  - Notification permission requested on Android 13+.
+  - First-run host setup strips pasted long TuiVoz links to their origin; host is editable later in Settings → Hệ thống.
+  - Shared form colors/controls, editor pickers, settings tabs, thread dialogs, and lookup helpers extracted into focused files.
+
+---
+
+## 9. Known limitations / notes
+
+- No native Web Push: Android uses periodic alerts/DM polling (`UnreadPollWorker`). FCM/Web Push subscription is not implemented.
+- Forum proxy features require logging in through the in-app WebView to capture `xf_*` cookies.
+- Some web-only HTML proxy features (advanced search HTML, supporter `xfmg.php`, SAM telemetry UI) are only exposed as TuiVoz API calls/links, not full web pages.
+- Web WOFF2 fonts are not bundled; Android font choices fall back to system sans-serif.
+- API base URL is configurable; token/session state is tied to the current server.
