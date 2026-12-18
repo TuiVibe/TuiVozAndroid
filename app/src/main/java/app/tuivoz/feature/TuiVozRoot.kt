@@ -138,13 +138,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 loginError = null
             },
             onOAuthUri = { oauthUri.value = it },
-            onLoginSuccess = {
-                loginError = null
-                guestMode = false
-                loginOverlay = false
-                stack = listOf(Screen.Home)
-                toast(context, "Đăng nhập thành công.")
-            },
             onClearError = { loginError = null }
         )
         return

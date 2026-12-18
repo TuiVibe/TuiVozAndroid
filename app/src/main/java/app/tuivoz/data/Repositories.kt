@@ -113,7 +113,6 @@ class AuthRepository(
 ) {
     private val verifierKey = "oauth_verifier"
     private val stateKey = "oauth_state"
-    private val challengeKey = "oauth_challenge"
 
     suspend fun startLogin(scope: String? = null): String {
         val pkce = api.pkce()
@@ -122,23 +121,19 @@ class AuthRepository(
         val state = pkce.str("state")
         prefs.putString(verifierKey, verifier)
         prefs.putString(stateKey, state)
-        prefs.putString(challengeKey, challenge)
         val auth = api.authorize(challenge, state, scope)
         return auth.str("url").ifBlank { auth.str("directUrl") }
     }
 
-    fun oauthChallenge(): String = prefs.getString(challengeKey)
-
     suspend fun completeLogin(code: String, state: String): String? {
         val expected = prefs.getString(stateKey)
         val verifier = prefs.getString(verifierKey)
-        if (state.isNotBlank() && expected.isNotBlank() && state != expected) return "State OAuth không khớp."
+        if (expected.isNotBlank() && state != expected) return "State OAuth không khớp."
         if (verifier.isBlank()) return "Thiếu PKCE verifier — hãy bắt đầu đăng nhập lại."
         return try {
             val data = api.exchange(code, verifier)
             prefs.putString(verifierKey, "")
             prefs.putString(stateKey, "")
-            prefs.putString(challengeKey, "")
             appState.setFromAuthData(data)
             null
         } catch (e: CancellationException) {

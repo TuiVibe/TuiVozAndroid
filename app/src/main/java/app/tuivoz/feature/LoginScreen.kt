@@ -33,12 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -47,9 +45,9 @@ import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.TvButton
-import app.tuivoz.ui.components.TvTextField
-import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.tvColors
+import app.tuivoz.webview.ForumWebViewScreen
+import app.tuivoz.webview.OAuthWebViewScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,19 +62,14 @@ fun LoginScreen(
     currentUsername: String? = null,
     onGuest: () -> Unit,
     onOAuthUri: (Uri) -> Unit,
-    onLoginSuccess: () -> Unit = {},
     onClearError: () -> Unit = {}
 ) {
     val tv = tvColors()
-    val context = LocalContext.current
     val graph = TuiVozApp.graph
     var busy by remember { mutableStateOf(false) }
-    var manualBusy by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var authUrl by remember { mutableStateOf<String?>(null) }
-    var manualOpen by remember { mutableStateOf(false) }
-    var manualCode by remember { mutableStateOf("") }
-    var challengeHint by remember { mutableStateOf(graph.auth.oauthChallenge()) }
+    var forumUrl by remember { mutableStateOf<String?>(null) }
     val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
     BackHandler { onGuest() }
@@ -99,7 +92,6 @@ fun LoginScreen(
             try {
                 val url = graph.auth.startLogin()
                 if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
-                challengeHint = graph.auth.oauthChallenge()
                 authUrl = url
             } catch (e: CancellationException) {
                 throw e
@@ -111,59 +103,13 @@ fun LoginScreen(
         }
     }
 
-    fun startManualAuthorize() {
-        if (manualBusy) return
-        manualBusy = true
-        clearErrors()
-        scope.launch {
-            try {
-                val url = graph.auth.startLogin()
-                if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
-                challengeHint = graph.auth.oauthChallenge()
-                openUrl(context, url)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                localError = e.message ?: "Không bắt đầu được đăng nhập."
-            } finally {
-                manualBusy = false
-            }
-        }
-    }
-
-    fun extractCode(raw: String): String? {
-        val text = raw.trim()
-        if (text.isBlank()) return null
-        val match = Regex("[?&]code=([^&\\s]+)").find(text)
-        return if (match != null) Uri.decode(match.groupValues[1]) else text
-    }
-
-    fun exchangeManual() {
-        if (manualBusy) return
-        val code = extractCode(manualCode)
-        if (code.isNullOrBlank()) {
-            localError = "Chưa có code"
-            return
-        }
-        manualBusy = true
-        clearErrors()
-        scope.launch {
-            try {
-                val err = graph.auth.completeLogin(code, "")
-                if (err == null) {
-                    manualCode = ""
-                    onLoginSuccess()
-                } else {
-                    localError = err
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                localError = e.message ?: "Đăng nhập thất bại."
-            } finally {
-                manualBusy = false
-            }
-        }
+    val currentForumUrl = forumUrl
+    if (currentForumUrl != null) {
+        ForumWebViewScreen(
+            url = currentForumUrl,
+            onClose = { forumUrl = null }
+        )
+        return
     }
 
     val currentAuthUrl = authUrl
@@ -183,7 +129,6 @@ fun LoginScreen(
     val baseUrl = graph.prefs.baseUrl.trimEnd('/')
     val bold = SpanStyle(fontWeight = FontWeight.Bold)
     val linkStyle = SpanStyle(color = tv.link)
-    val codeStyle = SpanStyle(fontFamily = FontFamily.Monospace)
     val shownError = localError ?: error
 
     Column(
@@ -261,7 +206,7 @@ fun LoginScreen(
                                 append(" ở đó.")
                             },
                             color = tv.dimmed,
-                            modifier = Modifier.clickable { openUrl(context, "$baseUrl/forum") }
+                            modifier = Modifier.clickable { forumUrl = "$baseUrl/forum" }
                         )
                         LoginStep(
                             number = 2,
@@ -332,121 +277,6 @@ fun LoginScreen(
                         ) {
                             Text(shownError, color = tv.dangerText, fontSize = 14.sp, lineHeight = 21.sp)
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { manualOpen = !manualOpen }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            if (manualOpen) "▾ " else "▸ ",
-                            color = tv.text,
-                            fontSize = 16.sp,
-                            lineHeight = 24.sp
-                        )
-                        Text(
-                            "Cách cũ (copy mã — nếu luồng tự động không chạy)",
-                            color = tv.text,
-                            fontSize = 16.sp,
-                            lineHeight = 24.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    if (manualOpen) {
-                        Spacer(Modifier.height(6.dp))
-                        LoginStep(
-                            number = 1,
-                            text = buildAnnotatedString {
-                                append("Cài userscript ")
-                                withStyle(linkStyle) { append("voz-oauth-helper.user.js") }
-                                append(" (Tampermonkey / Violentmonkey).")
-                            },
-                            color = tv.text,
-                            modifier = Modifier.clickable {
-                                openUrl(context, "$baseUrl/userscript/voz-oauth-helper.user.js")
-                            }
-                        )
-                        LoginStep(
-                            number = 2,
-                            text = buildAnnotatedString {
-                                append("Bấm ")
-                                withStyle(bold) { append("Lấy mã uỷ quyền") }
-                                append(" — cửa sổ voz.vn mở ra, bấm ")
-                                withStyle(bold) { append("Authorize") }
-                                append(".")
-                            },
-                            color = tv.text
-                        )
-                        LoginStep(
-                            number = 3,
-                            text = buildAnnotatedString {
-                                append("Userscript bắt mã và hiện nút ")
-                                withStyle(bold) { append("Copy code") }
-                                append(".\n")
-                                withStyle(bold) { append("Lưu ý:") }
-                                append(" Trình duyệt Firefox có thể sẽ không hiển thị được nút Copy code phải tự copy đường link ")
-                                withStyle(codeStyle) { append("vozma26://oauth...") }
-                            },
-                            color = tv.text
-                        )
-                        LoginStep(
-                            number = 4,
-                            text = buildAnnotatedString {
-                                append("Dán mã vào ô dưới rồi bấm ")
-                                withStyle(bold) { append("Đăng nhập") }
-                                append(".")
-                            },
-                            color = tv.text
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TvButton(
-                            text = "Lấy mã uỷ quyền",
-                            onClick = { startManualAuthorize() },
-                            primary = false,
-                            enabled = !manualBusy
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(
-                                "Mã uỷ quyền (code)",
-                                color = tv.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
-                            TvTextField(
-                                value = manualCode,
-                                onValueChange = {
-                                    manualCode = it
-                                    localError = null
-                                },
-                                placeholder = "Dán code hoặc cả URL vozma26://oauth?code=...",
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = false,
-                                minHeight = 74.dp,
-                                monospace = true
-                            )
-                            if (challengeHint.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "PKCE challenge: ${challengeHint.take(24)}…",
-                                    color = tv.dimmed,
-                                    fontSize = 12.sp,
-                                    lineHeight = 18.sp
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        TvButton(
-                            text = if (manualBusy) "Đang đổi token…" else "Đăng nhập",
-                            onClick = { exchangeManual() },
-                            primary = false,
-                            enabled = !manualBusy
-                        )
                     }
                 }
             }

@@ -1,13 +1,9 @@
-/** In-app OAuth WebView; captures vozma26://oauth redirects and forum cookies. */
-package app.tuivoz.feature
+/** Shared in-app WebView screen: toolbar, error retry, back handling, common settings. */
+package app.tuivoz.webview
 
 import android.annotation.SuppressLint
-import android.graphics.Bitmap
-import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -36,66 +32,44 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.tuivoz.TuiVozApp
 import app.tuivoz.ui.components.tvColors
-import java.util.concurrent.atomic.AtomicBoolean
+
+internal fun extractForumCookies(baseUrl: String, extraUrl: String? = null) {
+    val graph = TuiVozApp.graph
+    val cm = CookieManager.getInstance()
+    cm.flush()
+    val raw = listOfNotNull(
+        cm.getCookie(baseUrl),
+        extraUrl?.takeIf { it.startsWith("http") }?.let { cm.getCookie(it) }
+    ).joinToString("; ")
+    val map = LinkedHashMap<String, String>()
+    raw.split(";").forEach { part ->
+        val idx = part.indexOf('=')
+        if (idx > 0) {
+            val key = part.substring(0, idx).trim()
+            val value = part.substring(idx + 1).trim()
+            if (key.startsWith("xf_")) map[key] = value
+        }
+    }
+    if (map.isNotEmpty()) graph.setForumCookies(map)
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun OAuthWebViewScreen(
+fun BaseWebViewScreen(
     url: String,
-    baseUrl: String,
-    onOAuthUri: (Uri) -> Unit,
-    onClose: () -> Unit
+    title: String,
+    onClose: () -> Unit,
+    createClient: (onError: (String?) -> Unit) -> WebViewClient
 ) {
     val tv = tvColors()
     val context = LocalContext.current
-    val graph = TuiVozApp.graph
-    val done = remember { AtomicBoolean(false) }
     val errorState = remember { mutableStateOf<String?>(null) }
-
-    fun extractForumCookies(extraUrl: String? = null) {
-        val cm = CookieManager.getInstance()
-        cm.flush()
-        val raw = listOfNotNull(
-            cm.getCookie(baseUrl),
-            extraUrl?.takeIf { it.startsWith("http") }?.let { cm.getCookie(it) }
-        ).joinToString("; ")
-        val map = LinkedHashMap<String, String>()
-        raw.split(";").forEach { part ->
-            val idx = part.indexOf('=')
-            if (idx > 0) {
-                val key = part.substring(0, idx).trim()
-                val value = part.substring(idx + 1).trim()
-                if (key.startsWith("xf_")) map[key] = value
-            }
-        }
-        if (map.isNotEmpty()) graph.setForumCookies(map)
-    }
-
-    fun handleOAuth(raw: String?): Boolean {
-        if (raw.isNullOrBlank()) return false
-        val uri = Uri.parse(raw)
-        val custom = uri.scheme.equals("vozma26", ignoreCase = true) &&
-            uri.host.equals("oauth", ignoreCase = true)
-        val proxyCallback = (uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) &&
-            uri.host.equals(Uri.parse(baseUrl).host, ignoreCase = true) &&
-            uri.path?.trimEnd('/') == "/oauth-callback" &&
-            (!uri.getQueryParameter("code").isNullOrBlank() ||
-                !uri.getQueryParameter("error").isNullOrBlank() ||
-                !uri.getQueryParameter("error_description").isNullOrBlank())
-        if (custom || proxyCallback) {
-            if (done.compareAndSet(false, true)) {
-                extractForumCookies()
-                onOAuthUri(uri)
-            }
-            return true
-        }
-        return false
-    }
 
     val webView = remember {
         WebView(context).apply {
@@ -110,50 +84,7 @@ fun OAuthWebViewScreen(
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    if (handleOAuth(request?.url?.toString())) {
-                        view?.stopLoading()
-                        return true
-                    }
-                    return false
-                }
-
-                @Deprecated("Deprecated in Java")
-                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                    if (handleOAuth(url)) {
-                        view?.stopLoading()
-                        return true
-                    }
-                    return false
-                }
-
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    super.onPageStarted(view, url, favicon)
-                    if (handleOAuth(url)) {
-                        view?.stopLoading()
-                        return
-                    }
-                    errorState.value = null
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    extractForumCookies(url)
-                }
-
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?
-                ) {
-                    if (handleOAuth(request?.url?.toString())) return
-                    if (request?.isForMainFrame == true && !done.get()) {
-                        errorState.value = error?.description?.toString()?.ifBlank { null }
-                            ?: "Không tải được trang đăng nhập."
-                    }
-                }
-            }
+            webViewClient = createClient { message -> errorState.value = message }
         }
     }
 
@@ -187,10 +118,12 @@ fun OAuthWebViewScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "Đăng nhập voz.vn",
+                title,
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Text(

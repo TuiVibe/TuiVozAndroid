@@ -57,7 +57,7 @@ TuiVozApp (Application)
 4. `TuiVozRoot` calls `graph.appState.refresh(silent = true)`.
    - No token → session `loaded = true`, `loggedIn = false` → guest home (unless user opens login).
    - Token exists → `GET /api/v1/auth/status` fills `me`, `accounts`, then `refreshUnread()`.
-5. Guest mode bypasses login; login-only screens prompt for login. `LoginScreen` matches TuiVoz web: block header, numbered OAuth steps, primary button, error box, collapsible `Cách cũ` manual code fallback; when opened from the account menu it renders the web `Thêm tài khoản voz.vn` variant.
+5. Guest mode bypasses login; login-only screens prompt for login. `LoginScreen` matches TuiVoz web: block header, numbered OAuth steps, primary button, error box; when opened from the account menu it renders the web `Thêm tài khoản voz.vn` variant.
 6. Settings are applied by `TuiVozTheme` via `CompositionLocal`s:
    - `LocalTuiVozColors`
    - `LocalUiScale` (`uiSize / 100f`)
@@ -150,8 +150,10 @@ Manual service locator shared by app and worker:
 
 - `feature/BaseUrlSetupScreen.kt` — first-run TuiVoz host setup; accepts bare domain or full link, shows normalized origin preview, saves to `Prefs.baseUrl`.
 - `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
-- `feature/LoginScreen.kt` — web-style OAuth login screen (no base URL input) via in-app WebView (`OAuthWebViewScreen.kt`), guest mode, and `Thêm tài khoản voz.vn` variant matching TuiVoz web; includes collapsible `Cách cũ` manual code exchange.
-- `feature/OAuthWebViewScreen.kt` — WebView for TuiVoz-hosted OAuth; intercepts `vozma26://oauth` redirects and forwards `xf_*` cookies to the forum proxy.
+- `feature/LoginScreen.kt` — web-style OAuth login screen (no base URL input) via in-app WebView (`webview/OAuthWebViewScreen.kt`), guest mode, and `Thêm tài khoản voz.vn` variant matching TuiVoz web.
+- `webview/WebView.kt` — shared `BaseWebViewScreen` (common WebView settings, toolbar `Đóng`, error retry, WebView history back) and `extractForumCookies()` helper.
+- `webview/OAuthWebViewScreen.kt` — WebView for TuiVoz-hosted OAuth; intercepts `vozma26://oauth` redirects and forwards `xf_*` cookies to the forum proxy.
+- `webview/ForumWebViewScreen.kt` — in-app WebView for TuiVoz forum pages (used by add-account step `trang chủ voz.vn`), extracts `xf_*` cookies on page load.
 - OAuth callback handled by `OAuthWebViewScreen` → `MainActivity`/`TuiVozRoot` (`vozma26://oauth`).
 - `feature/ForumLoginScreen.kt` — WebView opening `<baseUrl>/forum/login/`; extracts `xf_*` cookies from `CookieManager` after page load and stores them for forum proxy endpoints.
 
@@ -337,6 +339,10 @@ TuiVozAndroid/
 │       │   │   ├── Form.kt
 │       │   │   ├── PostCard.kt
 │       │   │   └── ThreadRow.kt
+│       │   ├── webview/
+│       │   │   ├── WebView.kt
+│       │   │   ├── OAuthWebViewScreen.kt
+│       │   │   └── ForumWebViewScreen.kt
 │       │   └── work/
 │       │       └── UnreadPollWorker.kt
 │       └── res/
