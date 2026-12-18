@@ -366,7 +366,7 @@ fun ThreadScreen(
                             }) else null,
                             onReport = {
                                 if (!session.loggedIn) toast(context, "Đăng nhập để báo cáo.")
-                                else { reportPost = post; reportText = "" }
+                                else { reportPost = post }
                             },
                             onWarn = if (warnings.isNotEmpty()) ({ warnPost = post }) else null,
                             onReact = { reactionId -> react(post, reactionId) },

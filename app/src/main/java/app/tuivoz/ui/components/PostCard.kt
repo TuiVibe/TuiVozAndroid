@@ -295,12 +295,13 @@ fun openUrl(context: android.content.Context, url: String) {
 @Composable
 fun AttachmentThumb(attachment: Attachment, modifier: Modifier = Modifier) {
     val tv = tvColors()
+    val context = LocalContext.current
     val apiBase = TuiVozApp.graph.api.baseUrl
     val url = Fmt.attachmentViewUrl(apiBase, attachment, inline = true)
     Box(
         modifier = modifier
             .background(tv.surfaceRaised, RoundedCornerShape(3.dp))
-            .clickable { openUrl(LocalContext.current, url) }
+            .clickable { openUrl(context, url) }
     ) {
         TvImage(
             url = attachment.thumbnailUrl.takeIf { it.isNotBlank() }?.let { Fmt.avatarUrl(it) } ?: url,

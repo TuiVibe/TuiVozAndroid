@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Pagination
 import app.tuivoz.core.User
+import app.tuivoz.settings.LocalTuiVozColors
 import app.tuivoz.settings.LocalUiScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest

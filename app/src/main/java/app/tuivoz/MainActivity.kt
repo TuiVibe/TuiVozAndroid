@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import app.tuivoz.feature.TuiVozRoot
 import app.tuivoz.settings.TuiVozTheme
 
 class MainActivity : ComponentActivity() {

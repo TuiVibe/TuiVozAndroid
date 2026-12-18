@@ -4,6 +4,7 @@ package app.tuivoz.filters
 import app.tuivoz.bbcode.BbCode
 import app.tuivoz.core.Post
 import app.tuivoz.core.Thread
+import app.tuivoz.core.arr
 import app.tuivoz.core.bool
 import app.tuivoz.core.jsonOf
 import app.tuivoz.core.objList

@@ -427,6 +427,7 @@ fun ConversationScreen(
 @Composable
 private fun AttachmentRow(att: Attachment) {
     val tv = tvColors()
+    val context = LocalContext.current
     val apiBase = TuiVozApp.graph.api.baseUrl
     val url = Fmt.attachmentViewUrl(apiBase, att, inline = att.isImage)
     Row(
@@ -434,7 +435,7 @@ private fun AttachmentRow(att: Attachment) {
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(tv.surfaceCode, RoundedCornerShape(3.dp))
-            .clickable { openUrl(LocalContext.current, url) }
+            .clickable { openUrl(context, url) }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
