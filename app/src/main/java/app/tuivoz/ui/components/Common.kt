@@ -1,6 +1,7 @@
 /** Shared TuiVoz-styled Compose components. */
 package app.tuivoz.ui.components
 
+import android.graphics.BitmapFactory
 import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -55,7 +56,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
 
 fun toast(context: android.content.Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -271,7 +271,8 @@ fun TvImage(
                 runCatching {
                     val comma = resolved.indexOf(',')
                     val encoded = if (comma >= 0) resolved.substring(comma + 1) else ""
-                    ByteBuffer.wrap(Base64.decode(encoded, Base64.DEFAULT))
+                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 }.getOrNull()
             }
         } else {

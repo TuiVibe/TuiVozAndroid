@@ -3,6 +3,7 @@ package app.tuivoz.bbcode
 
 import app.tuivoz.core.Post
 import java.net.URI
+import kotlin.math.abs
 
 private sealed interface SigNode
 private data class SigText(val text: String) : SigNode
@@ -171,10 +172,19 @@ private fun renderSigTag(node: SigTag): String {
     }
 }
 
+data class BbImageTag(
+    val range: IntRange,
+    val url: String,
+    val width: Int?,
+    val height: Int?,
+    val raw: String
+)
+
 object BbCode {
     private val quoteRe = Regex("\\[quote(?:=[^\\]]*)?\\][\\s\\S]*?\\[/quote\\]", RegexOption.IGNORE_CASE)
     private val tagRe = Regex("\\[/?[a-z*][^\\]]*\\]", RegexOption.IGNORE_CASE)
     private val quoteDepthRe = Regex("\\[(/?)quote(?:=[^\\]]*)?\\]", RegexOption.IGNORE_CASE)
+    private val imageRe = Regex("\\[img([^\\]]*)\\]([\\s\\S]*?)\\[/img\\]", RegexOption.IGNORE_CASE)
 
     fun toPlain(bbcode: String?): String =
         bbcode.orEmpty()
@@ -210,6 +220,37 @@ object BbCode {
     fun imageBbcode(url: String, size: Int? = null): String =
         if (size != null) "[IMG size=\"${size}x${size}\"]$url[/IMG]" else "[IMG]$url[/IMG]"
 
+    fun imageBbcode(url: String, width: Int?, height: Int?): String {
+        if (width == null || width <= 0) return "[IMG]$url[/IMG]"
+        val w = width.coerceAtLeast(16)
+        if (height != null && height > 0) {
+            val h = height.coerceAtLeast(1)
+            return if (abs(w - h) > 1) "[IMG size=\"${w}x${h}\"]$url[/IMG]" else "[IMG width=\"${w}px\"]$url[/IMG]"
+        }
+        return "[IMG width=\"${w}px\"]$url[/IMG]"
+    }
+
+    private fun parseImageSize(attrs: String): Pair<Int?, Int?> {
+        val size = Regex("(?:^|\\s)(?:size\\s*=|=\\s*)\\s*\"?(\\d+)(?:x(\\d+))?\"?", RegexOption.IGNORE_CASE).find(attrs)
+        val widthAttr = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
+        val heightAttr = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
+        val sizeW = size?.groupValues?.get(1)?.toIntOrNull()
+        val sizeH = size?.groupValues?.get(2)?.toIntOrNull() ?: sizeW
+        val w = widthAttr?.groupValues?.get(1)?.toIntOrNull() ?: sizeW
+        val h = heightAttr?.groupValues?.get(1)?.toIntOrNull() ?: sizeH
+        return w to h
+    }
+
+    fun imageTags(bbcode: String?): List<BbImageTag> {
+        val source = bbcode.orEmpty()
+        return imageRe.findAll(source).mapNotNull { match ->
+            val url = match.groupValues[2].trim()
+            if (url.isEmpty()) return@mapNotNull null
+            val (w, h) = parseImageSize(match.groupValues[1])
+            BbImageTag(match.range, url, w, h, match.value)
+        }.toList()
+    }
+
     fun inlineAttachIds(bbcode: String): Set<Long> =
         Regex("\\[attach[^\\]]*\\]\\s*(\\d+)\\s*\\[/attach\\]", RegexOption.IGNORE_CASE)
             .findAll(bbcode)
@@ -236,7 +277,15 @@ object BbCode {
         html = html.replace(Regex("\\[s\\]([\\s\\S]*?)\\[/s\\]", RegexOption.IGNORE_CASE), "<s>$1</s>")
         html = html.replace(Regex("\\[url=([^\\]]+)\\]([\\s\\S]*?)\\[/url\\]", RegexOption.IGNORE_CASE), "<a href=\"$1\">$2</a>")
         html = html.replace(Regex("\\[url\\]([\\s\\S]*?)\\[/url\\]", RegexOption.IGNORE_CASE), "<a href=\"$1\">$1</a>")
-        html = html.replace(Regex("\\[img[^\\]]*\\]([\\s\\S]*?)\\[/img\\]", RegexOption.IGNORE_CASE), "<img src=\"$1\" />")
+        html = imageRe.replace(html) { match ->
+            val url = match.groupValues[2].trim()
+            val (w, h) = parseImageSize(match.groupValues[1])
+            val extra = buildString {
+                if (w != null && w > 0) append(" data-bb-width=\"$w\"")
+                if (h != null && h > 0) append(" data-bb-height=\"$h\"")
+            }
+            "<img src=\"$url\"$extra />"
+        }
         html = html.replace(Regex("\\[quote[^\\]]*\\]", RegexOption.IGNORE_CASE), "<blockquote>")
         html = html.replace(Regex("\\[/quote\\]", RegexOption.IGNORE_CASE), "</blockquote>")
         html = html.replace(Regex("\\[code[^\\]]*\\]", RegexOption.IGNORE_CASE), "<pre>")

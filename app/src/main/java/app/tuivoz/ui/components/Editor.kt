@@ -1,8 +1,11 @@
 /** BBCode editor matching TuiVoz web toolbar, smilies, stickers, and attachments. */
 package app.tuivoz.ui.components
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -48,9 +52,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
+import app.tuivoz.bbcode.BbImageTag
 import app.tuivoz.core.int
 import app.tuivoz.core.obj
 import app.tuivoz.core.str
@@ -60,6 +66,7 @@ import app.tuivoz.stickers.PikUploader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 data class UploadedAttachment(
     val attachmentId: Long,
@@ -138,10 +145,15 @@ fun RichEditor(
     var tfv by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     var attachmentKey by remember { mutableStateOf<String?>(null) }
     var uploading by remember { mutableStateOf(false) }
+    var uploadingImages by remember { mutableStateOf(false) }
+    var imageUploadStatus by remember { mutableStateOf("") }
     val attachments = remember { mutableStateListOf<UploadedAttachment>() }
     var showSmilies by remember { mutableStateOf(false) }
     var showStickers by remember { mutableStateOf(false) }
-    var showPreview by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(value.contains("[IMG", ignoreCase = true)) }
+    var resizeTarget by remember { mutableStateOf<BbImageTag?>(null) }
+    var resizeWidth by remember { mutableStateOf("") }
+    var resizeError by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf(value) }
     var historyPos by remember { mutableStateOf(0) }
 
@@ -209,6 +221,59 @@ fun RichEditor(
         emit(TextFieldValue(next, TextRange(start + clean.length)))
     }
 
+    fun uploadImages(uris: List<Uri>) {
+        if (uris.isEmpty() || uploadingImages) return
+        scope.launch {
+            uploadingImages = true
+            val urls = ArrayList<String>()
+            try {
+                uris.forEachIndexed { index, uri ->
+                    imageUploadStatus = "Đang tải ảnh… ${index + 1}/${uris.size}"
+                    try {
+                        val (bytes, format, filename) = withContext(Dispatchers.IO) {
+                            PikUploader.prepare(context, uri)
+                        }
+                        val uploaded = withContext(Dispatchers.IO) {
+                            PikUploader.upload(api, bytes, format, filename)
+                        }
+                        urls.add(uploaded.url)
+                    } catch (e: Exception) {
+                        toast(context, e.message ?: "Tải ảnh thất bại.")
+                    }
+                }
+                if (urls.isNotEmpty()) {
+                    insertAtCursor(urls.joinToString("\n") { BbCode.imageBbcode(it) })
+                    showPreview = true
+                }
+            } finally {
+                uploadingImages = false
+                imageUploadStatus = ""
+            }
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) uploadImages(uris)
+    }
+    val imagePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val imagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result[imagePermission] == true || result.values.any { it }) {
+            imagePicker.launch("image/*")
+        } else {
+            toast(context, "Cần quyền truy cập ảnh để chọn ảnh.")
+        }
+    }
+    fun launchGallery() {
+        val granted = ContextCompat.checkSelfPermission(context, imagePermission) == PackageManager.PERMISSION_GRANTED
+        if (granted) imagePicker.launch("image/*") else imagePermissionLauncher.launch(arrayOf(imagePermission))
+    }
+
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         val ctx = attachmentContext ?: run {
@@ -269,8 +334,9 @@ fun RichEditor(
                     EditorMenuItem("Xoá định dạng đoạn chọn") { dismiss(); clearSelectionFormat() }
                 }
                 EditorToolButton(R.drawable.ic_ed_url, "Liên kết") { wrap("[URL]", "[/URL]", "https://") }
-                EditorToolButton(R.drawable.ic_ed_img, "Ảnh từ URL") { wrap("[IMG]", "[/IMG]", "https://") }
+                EditorToolButton(R.drawable.ic_ed_img, "Tải ảnh lên", enabled = !uploadingImages) { launchGallery() }
                 EditorMenuButton(R.drawable.ic_ed_more, "Thêm nội dung") { dismiss ->
+                    EditorMenuItem("Ảnh từ URL") { dismiss(); wrap("[IMG]", "[/IMG]", "https://") }
                     EditorMenuItem("Media từ URL") { dismiss(); wrap("[MEDIA=youtube]", "[/MEDIA]", "https://") }
                     EditorMenuItem("Mã nguồn") { dismiss(); wrap("[CODE]", "[/CODE]", "mã") }
                     EditorMenuItem("Mã trong dòng") { dismiss(); wrap("[ICODE]", "[/ICODE]", "mã") }
@@ -390,6 +456,14 @@ fun RichEditor(
                     Spacer(Modifier.width(8.dp))
                     Text("Đang tải tệp…", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                 }
+                if (uploadingImages) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        imageUploadStatus.ifBlank { "Đang tải ảnh…" },
+                        color = tv.dimmed,
+                        fontSize = (12 * uiScale).sp
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 if (onSubmit != null) {
                     val enabled = !sending && !uploading && tfv.text.isNotBlank()
@@ -415,13 +489,32 @@ fun RichEditor(
         }
         if (showPreview) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(tv.editorBg)
                     .padding(12.dp)
             ) {
-                BbCodeView(html = null, bbcode = tfv.text)
+                BbCodeView(
+                    html = null,
+                    bbcode = tfv.text,
+                    onImageClick = { url ->
+                        val tag = BbCode.imageTags(tfv.text).firstOrNull { it.url == url }
+                        if (tag != null) {
+                            resizeTarget = tag
+                            resizeWidth = (tag.width ?: 200).toString()
+                            resizeError = null
+                        }
+                    }
+                )
+                if (BbCode.imageTags(tfv.text).isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Nhấn vào ảnh để đổi kích thước.",
+                        color = tv.dimmed,
+                        fontSize = (12 * uiScale).sp
+                    )
+                }
             }
         }
     }
@@ -441,18 +534,106 @@ fun RichEditor(
                     try {
                         var url = image.url
                         if (url.startsWith("data:image/")) {
+                            val mime = url.substringAfter("data:", "").substringBefore(";")
                             val bytes = android.util.Base64.decode(url.substringAfter(","), android.util.Base64.DEFAULT)
-                            val uploaded = withContext(Dispatchers.IO) { PikUploader.upload(api, bytes, "png", "sticker.png") }
+                            val format = when {
+                                mime.contains("jpeg") || mime.contains("jpg") -> "jpeg"
+                                mime.contains("png") -> "png"
+                                mime.contains("webp") -> "webp"
+                                else -> "webp"
+                            }
+                            val ext = if (format == "jpeg") "jpg" else format
+                            val uploaded = withContext(Dispatchers.IO) {
+                                PikUploader.upload(api, bytes, format, "sticker.$ext")
+                            }
                             url = uploaded.url
                             TuiVozApp.graph.stickers.addRecent(url, null)
                         } else {
                             TuiVozApp.graph.stickers.addRecent(url, image.base64)
                         }
                         insertAtCursor(BbCode.imageBbcode(url, 80))
+                        showPreview = true
                     } catch (e: Exception) {
                         toast(context, e.message ?: "Không chèn được sticker.")
                     }
                 }
+            }
+        )
+    }
+
+    val pendingResize = resizeTarget
+    if (pendingResize != null) {
+        AlertDialog(
+            onDismissRequest = { resizeTarget = null },
+            title = {
+                Text(
+                    "Đổi kích thước ảnh",
+                    color = tv.text,
+                    fontSize = (18 * uiScale).sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    TvTextField(
+                        value = resizeWidth,
+                        onValueChange = { value ->
+                            resizeWidth = value.filter { it.isDigit() }.take(4)
+                            resizeError = null
+                        },
+                        label = "Chiều rộng (px)",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val error = resizeError
+                    if (!error.isNullOrBlank()) {
+                        Text(
+                            error,
+                            color = tv.dangerText,
+                            fontSize = (12 * uiScale).sp,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TvButton(
+                    text = "Áp dụng",
+                    onClick = {
+                        val width = resizeWidth.toIntOrNull()
+                        if (width == null || width < 16) {
+                            resizeError = "Chiều rộng tối thiểu 16px."
+                        } else {
+                            val currentTag = BbCode.imageTags(tfv.text).firstOrNull { it.url == pendingResize.url }
+                            if (currentTag == null) {
+                                resizeTarget = null
+                            } else {
+                                val replacement = when {
+                                    currentTag.width != null && currentTag.height != null && currentTag.width > 0 -> {
+                                        val height = maxOf(1, (currentTag.height.toFloat() * width / currentTag.width).roundToInt())
+                                        "[IMG size=\"${width}x${height}\"]${currentTag.url}[/IMG]"
+                                    }
+                                    else -> "[IMG width=\"${width}px\"]${currentTag.url}[/IMG]"
+                                }
+                                val text = tfv.text
+                                val start = currentTag.range.first.coerceIn(0, text.length)
+                                val end = (currentTag.range.last + 1).coerceIn(start, text.length)
+                                val next = text.substring(0, start) + replacement + text.substring(end)
+                                emit(TextFieldValue(next, TextRange((start + replacement.length).coerceIn(0, next.length))))
+                                resizeTarget = null
+                            }
+                        }
+                    },
+                    small = true
+                )
+            },
+            dismissButton = {
+                TvButton(
+                    text = "Huỷ",
+                    onClick = { resizeTarget = null },
+                    primary = false,
+                    small = true
+                )
             }
         )
     }

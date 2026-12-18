@@ -99,6 +99,20 @@ class StickerStore(context: Context) {
         updateAlbumOrIgnore(id) { it.copy(images = clean, preview = clean.first().base64 ?: clean.first().url) }
     }
 
+    fun replaceAlbumImage(oldUrl: String, url: String, deleteUrl: String?) {
+        val current = _albums.value
+        var changed = false
+        val next = current.map { album ->
+            val index = album.images.indexOfFirst { it.url == oldUrl }
+            if (index < 0) return@map album
+            changed = true
+            val images = album.images.toMutableList()
+            images[index] = images[index].copy(url = url, deleteUrl = deleteUrl)
+            album.copy(images = images, preview = if (album.preview == oldUrl || album.preview == album.images[index].base64) (images[index].base64 ?: url) else album.preview)
+        }
+        if (changed) saveAlbums(next)
+    }
+
     fun removeAlbum(id: String) = saveAlbums(_albums.value.filterNot { it.id == id })
 
     fun removeAlbums(ids: Set<String>) = saveAlbums(_albums.value.filterNot { it.id in ids })

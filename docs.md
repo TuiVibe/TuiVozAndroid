@@ -201,8 +201,8 @@ Manual service locator shared by app and worker:
 
 - `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `TvBadge`, `toast`, `tvColors`, `uiSp`.
 - `ui/components/PostCard.kt` — TuiVoz-style post card and shared `openUrl(context, url)` helper.- `ui/components/Form.kt` — shared `tvFieldColors()`, `TvTextField`, `ChoiceChip`, `TvDropdown`.
-- `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; BBCode fallback from `BbCode.fallbackHtml`.
-- `ui/components/Editor.kt` — BBCode toolbar, attachment picker/upload/delete, smilie/sticker insertion.
+- `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; sized `[IMG width/size]` image blocks; BBCode fallback from `BbCode.fallbackHtml`.
+- `ui/components/Editor.kt` — BBCode toolbar, gallery image picker (READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE) with pik.vn upload, auto preview with image resize dialog, attachment picker/upload/delete, smilie/sticker insertion.
 - `ui/components/EditorPickers.kt` — smilie picker dialog (catalog + quick emoji) and sticker picker dialog (recent + albums).
 - `bbcode/BbCode.kt` — quote stripping, quote block, attachment/image BBCode, inline attachment IDs, fallback BBCode → HTML.
 

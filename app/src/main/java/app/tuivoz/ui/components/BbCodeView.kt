@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -225,6 +226,8 @@ private data class HtmlBlock(
     val textHtml: String? = null,
     val imageUrl: String = "",
     val imageHref: String = "",
+    val imageWidth: Int? = null,
+    val imageHeight: Int? = null,
     val unfurl: UnfurlData? = null,
     val quoteName: String = "",
     val quoteSourceText: String = "",
@@ -245,6 +248,8 @@ private fun attrValue(tag: String, name: String): String {
     val m = Regex("(?i)\\b${Regex.escape(name)}\\s*=\\s*\"([^\"]*)\"").find(tag) ?: return ""
     return Html.fromHtml(m.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString()
 }
+
+private fun attrInt(tag: String, name: String): Int? = attrValue(tag, name).toIntOrNull()?.takeIf { it > 0 }
 
 private fun findDivElementEnd(html: String, openStart: Int, openEnd: Int): Int {
     var depth = 1
@@ -380,14 +385,29 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
                 2 -> {
                     val m = anchorMatch!!
                     val href = attrValue("<a ${m.groupValues[1]}>", "href")
-                    val src = attrValue("<img ${m.groupValues[2]}>", "src")
-                    if (src.isNotBlank()) blocks.add(HtmlBlock(imageUrl = src, imageHref = href))
+                    val imgTag = "<img ${m.groupValues[2]}>"
+                    val src = attrValue(imgTag, "src")
+                    if (src.isNotBlank()) blocks.add(
+                        HtmlBlock(
+                            imageUrl = src,
+                            imageHref = href,
+                            imageWidth = attrInt(imgTag, "data-bb-width"),
+                            imageHeight = attrInt(imgTag, "data-bb-height")
+                        )
+                    )
                     pos = m.range.last + 1
                 }
                 else -> {
                     val m = imgMatch!!
-                    val src = attrValue("<img ${m.groupValues[1]}>", "src")
-                    if (src.isNotBlank()) blocks.add(HtmlBlock(imageUrl = src))
+                    val imgTag = "<img ${m.groupValues[1]}>"
+                    val src = attrValue(imgTag, "src")
+                    if (src.isNotBlank()) blocks.add(
+                        HtmlBlock(
+                            imageUrl = src,
+                            imageWidth = attrInt(imgTag, "data-bb-width"),
+                            imageHeight = attrInt(imgTag, "data-bb-height")
+                        )
+                    )
                     pos = m.range.last + 1
                 }
             }
@@ -491,6 +511,9 @@ private fun resolvePostImageUrl(raw: String, apiBase: String): String {
 private fun PostImageBlock(
     rawUrl: String,
     href: String,
+    widthPx: Int? = null,
+    heightPx: Int? = null,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -516,12 +539,25 @@ private fun PostImageBlock(
     }
     val ready = model ?: return
     val widthModifier = if (settings.imageOptimize) Modifier.widthIn(max = 500.dp) else Modifier
-    val baseModifier = modifier.then(widthModifier).fillMaxWidth()
-    val clickModifier = if (href.isNotBlank()) baseModifier.clickable { openUrl(context, href) } else baseModifier
+    val widthDp = widthPx?.takeIf { it > 0 }?.dp
+    val heightDp = heightPx?.takeIf { it > 0 }?.dp
+    val fixed = widthDp != null || heightDp != null
+    val sizeModifier = when {
+        widthDp != null && heightDp != null -> Modifier.size(widthDp, heightDp)
+        widthDp != null -> Modifier.width(widthDp)
+        heightDp != null -> Modifier.height(heightDp)
+        else -> Modifier.fillMaxWidth()
+    }
+    val baseModifier = modifier.then(if (fixed) Modifier else widthModifier).then(sizeModifier)
+    val clickModifier = when {
+        onClick != null -> baseModifier.clickable { onClick() }
+        href.isNotBlank() -> baseModifier.clickable { openUrl(context, href) }
+        else -> baseModifier
+    }
     SubcomposeAsyncImage(
         model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
         contentDescription = null,
-        contentScale = ContentScale.FillWidth,
+        contentScale = if (fixed) ContentScale.Fit else ContentScale.FillWidth,
         modifier = clickModifier
     ) {
         val state = painter.state
@@ -530,11 +566,17 @@ private fun PostImageBlock(
             val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
                 intrinsic.width.isFinite() && intrinsic.height.isFinite()
             ) intrinsic.width / intrinsic.height else 1.5f
+            val imageModifier = when {
+                widthDp != null && heightDp != null -> Modifier.fillMaxSize()
+                widthDp != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
+                heightDp != null -> Modifier.fillMaxHeight().aspectRatio(ratio)
+                else -> Modifier.fillMaxWidth().aspectRatio(ratio)
+            }
             Image(
                 painter = state.painter,
                 contentDescription = null,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(3.dp))
+                contentScale = if (fixed) ContentScale.Fit else ContentScale.FillWidth,
+                modifier = imageModifier.clip(RoundedCornerShape(3.dp))
             )
         }
     }
@@ -762,7 +804,8 @@ private fun HtmlBlocksContent(
     fontSizeSp: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
     modifier: Modifier = Modifier,
-    textColorOverride: Color? = null
+    textColorOverride: Color? = null,
+    onImageClick: ((String) -> Unit)? = null
 ) {
     val blocks = remember(html) { parseBlocks(html) }
     Column(modifier = modifier.fillMaxWidth()) {
@@ -772,7 +815,10 @@ private fun HtmlBlocksContent(
                 unfurl != null -> UnfurlCard(unfurl = unfurl)
                 block.imageUrl.isNotBlank() -> PostImageBlock(
                     rawUrl = block.imageUrl,
-                    href = block.imageHref
+                    href = block.imageHref,
+                    widthPx = block.imageWidth,
+                    heightPx = block.imageHeight,
+                    onClick = onImageClick?.let { callback -> { callback(block.imageUrl) } }
                 )
                 block.isQuote -> QuoteBlock(
                     block = block,
@@ -797,7 +843,8 @@ fun BbCodeView(
     bbcode: String? = null,
     modifier: Modifier = Modifier,
     baseFontSizeSp: Float = 16f,
-    textColorOverride: Color? = null
+    textColorOverride: Color? = null,
+    onImageClick: ((String) -> Unit)? = null
 ) {
     val postScale = LocalPostScale.current
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -811,6 +858,7 @@ fun BbCodeView(
         fontSizeSp = baseFontSizeSp * postScale,
         imageCache = imageCache,
         modifier = modifier,
-        textColorOverride = textColorOverride
+        textColorOverride = textColorOverride,
+        onImageClick = onImageClick
     )
 }
