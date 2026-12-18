@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.settings.LocalTuiVozFontFamily
 
 @Composable
 fun tvFieldColors() = OutlinedTextFieldDefaults.colors(
@@ -56,6 +57,7 @@ fun TvTextField(
     minHeight: Dp? = null
 ) {
     val tv = tvColors()
+    val fontFamily = LocalTuiVozFontFamily.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Column(modifier) {
@@ -72,7 +74,7 @@ fun TvTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
-            textStyle = TextStyle(color = tv.text, fontSize = 15.sp),
+            textStyle = TextStyle(color = tv.text, fontSize = 15.sp, fontFamily = fontFamily),
             cursorBrush = SolidColor(tv.link),
             interactionSource = interaction,
             modifier = Modifier

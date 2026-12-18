@@ -260,7 +260,7 @@ Mobile chrome mirrors TuiVoz web: edge-to-edge with status/navigation bar insets
 
 Thread list/thread/editor/settings match TuiVoz web markup: orange breadcrumb `Tạo chủ đề mới` CTA, web thread row statuses (sticky/locked), transparent thread header on page background, compact pageNav, post action bar (report/edit/delete/reply/quote icons + reaction name/count), web-style quick-reply/edit editor toolbar (Font Awesome vectors from `editorTools.js`), attach/submit footer row, settings note/tabbed block with web tabs, radio option cards, toggle cards, size sliders, and form inputs. Launcher icon uses TuiVoz `voz-icon-512.png` on `#23497C` adaptive background; header logo uses the web `voz-lockup.svg` paths.
 
-Fonts in the web app use WOFF2; Android uses system sans-serif fallbacks because those font files are not bundled as Android resources.
+Fonts copied from TuiVoz web (WOFF2 converted to Android TTF/OTF under `app/src/main/res/font/`) and wired through `settings/Theme.kt` for Compose UI, text fields, editor, and post body TextView.
 
 ---
 
@@ -421,5 +421,5 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
 - No native Web Push: Android uses periodic alerts/DM polling (`UnreadPollWorker`). FCM/Web Push subscription is not implemented.
 - Forum proxy features require logging in through the in-app WebView to capture `xf_*` cookies.
 - Some web-only HTML proxy features (advanced search HTML, supporter `xfmg.php`, SAM telemetry UI) are only exposed as TuiVoz API calls/links, not full web pages.
-- Web WOFF2 fonts are not bundled; Android font choices fall back to system sans-serif.
+- Bundled fonts converted from TuiVoz web WOFF2 files; selection applies to Compose UI, inputs, editor, and post body.
 - API base URL is configurable; token/session state is tied to the current server.

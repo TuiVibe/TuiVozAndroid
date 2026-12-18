@@ -2,6 +2,7 @@
 package app.tuivoz.feature
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -54,9 +55,10 @@ fun LoginScreen(
     var authUrl by remember { mutableStateOf<String?>(null) }
     var startRequest by remember { mutableIntStateOf(0) }
 
+    BackHandler { onGuest() }
+
     LaunchedEffect(startRequest) {
         if (startRequest == 0) return@LaunchedEffect
-        startRequest = 0
         busy = true
         localError = null
         try {
@@ -146,7 +148,7 @@ fun LoginScreen(
                         onClick = {
                             val clean = normalizeTuiVozBaseUrl(baseUrl)
                             if (clean == null) {
-                                localError = "Link TuiVoz không hợp lệ. Ví dụ: https://tuivoz.vercel.app"
+                                localError = "Link TuiVoz không hợp lệ."
                                 return@TvButton
                             }
                             if (clean != graph.prefs.baseUrl) {

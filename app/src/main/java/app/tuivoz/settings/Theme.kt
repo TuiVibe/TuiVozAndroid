@@ -1,6 +1,8 @@
 /** TuiVoz theme tokens (light, dark, Catppuccin Mocha). */
 package app.tuivoz.settings
 
+import android.content.Context
+import android.graphics.Typeface
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -12,9 +14,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
+import app.tuivoz.R
 
 data class TuiVozColors(
     val headerBg: Color,
@@ -128,6 +134,8 @@ private val MochaColors = DarkColors.copy(
 val LocalTuiVozColors = staticCompositionLocalOf { LightColors }
 val LocalUiScale = staticCompositionLocalOf { 1f }
 val LocalPostScale = staticCompositionLocalOf { 1f }
+val LocalTuiVozFontFamily = staticCompositionLocalOf { FontFamily.Default }
+val LocalTuiVozFontName = staticCompositionLocalOf { "be-vietnam" }
 
 fun TuiVozColors.toMaterialScheme(): ColorScheme = if (isDark) {
     darkColorScheme(
@@ -163,12 +171,66 @@ fun TuiVozColors.toMaterialScheme(): ColorScheme = if (isDark) {
     )
 }
 
+private val BeVietnamFamily = FontFamily(
+    Font(R.font.be_vietnam_400, FontWeight.Normal, FontStyle.Normal)
+)
+
+private val BeVietnamProFamily = FontFamily(
+    Font(R.font.be_vietnam_pro_400, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.be_vietnam_pro_500, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.be_vietnam_pro_600, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.be_vietnam_pro_italic_400, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.be_vietnam_pro_italic_600, FontWeight.SemiBold, FontStyle.Italic)
+)
+
+private val RobotoFamily = FontFamily(
+    Font(R.font.roboto_400, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.roboto_500, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.roboto_600, FontWeight.SemiBold, FontStyle.Normal)
+)
+
+private val CantarellFamily = FontFamily(
+    Font(R.font.cantarell_400, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.cantarell_600, FontWeight.SemiBold, FontStyle.Normal)
+)
+
+private val SegoeUiFamily = FontFamily(
+    Font(R.font.segoe_ui_400, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.segoe_ui_600, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.segoe_ui_italic_400, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.segoe_ui_italic_600, FontWeight.SemiBold, FontStyle.Italic)
+)
+
+private val SfProDisplayFamily = FontFamily(
+    Font(R.font.sf_pro_display_400, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.sf_pro_display_500, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.sf_pro_display_600, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.sf_pro_display_italic_400, FontWeight.Normal, FontStyle.Italic)
+)
+
 fun fontFamilyFor(name: String): FontFamily = when (name) {
-    "roboto", "system", "segoe-ui", "sf-pro-display" -> FontFamily.SansSerif
-    "cantarell" -> FontFamily.SansSerif
-    "be-vietnam", "be-vietnam-pro" -> FontFamily.SansSerif
-    else -> FontFamily.Default
+    "roboto" -> RobotoFamily
+    "cantarell" -> CantarellFamily
+    "segoe-ui" -> SegoeUiFamily
+    "sf-pro-display" -> SfProDisplayFamily
+    "be-vietnam-pro" -> BeVietnamProFamily
+    "be-vietnam" -> BeVietnamFamily
+    "system" -> FontFamily.SansSerif
+    else -> BeVietnamFamily
 }
+
+fun fontResIdFor(name: String): Int? = when (name) {
+    "roboto" -> R.font.roboto_400
+    "cantarell" -> R.font.cantarell_400
+    "segoe-ui" -> R.font.segoe_ui_400
+    "sf-pro-display" -> R.font.sf_pro_display_400
+    "be-vietnam-pro" -> R.font.be_vietnam_pro_400
+    "be-vietnam" -> R.font.be_vietnam_400
+    else -> null
+}
+
+fun typefaceFor(context: Context, name: String): Typeface? =
+    fontResIdFor(name)?.let { runCatching { ResourcesCompat.getFont(context, it) }.getOrNull() }
 
 @Composable
 fun TuiVozTheme(settings: AppSettings, content: @Composable () -> Unit) {
@@ -192,7 +254,9 @@ fun TuiVozTheme(settings: AppSettings, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalTuiVozColors provides palette,
         LocalUiScale provides (settings.uiSize / 100f),
-        LocalPostScale provides (settings.postSize / 100f)
+        LocalPostScale provides (settings.postSize / 100f),
+        LocalTuiVozFontFamily provides family,
+        LocalTuiVozFontName provides settings.font
     ) {
         MaterialTheme(
             colorScheme = palette.toMaterialScheme(),

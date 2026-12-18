@@ -54,6 +54,7 @@ import app.tuivoz.bbcode.BbCode
 import app.tuivoz.core.int
 import app.tuivoz.core.obj
 import app.tuivoz.core.str
+import app.tuivoz.settings.LocalTuiVozFontFamily
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.stickers.PikUploader
 import kotlinx.coroutines.Dispatchers
@@ -302,7 +303,8 @@ fun RichEditor(
             textStyle = TextStyle(
                 color = tv.text,
                 fontSize = (15 * uiScale).sp,
-                lineHeight = (22.5 * uiScale).sp
+                lineHeight = (22.5 * uiScale).sp,
+                fontFamily = LocalTuiVozFontFamily.current
             ),
             cursorBrush = SolidColor(tv.link),
             decorationBox = { inner ->

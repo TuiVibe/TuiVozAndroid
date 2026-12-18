@@ -87,7 +87,6 @@ fun BaseUrlSetupScreen(onSave: (String) -> Unit) {
                             error = null
                         },
                         label = "Link TuiVoz",
-                        placeholder = "https://tuivoz.vercel.app",
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -105,7 +104,7 @@ fun BaseUrlSetupScreen(onSave: (String) -> Unit) {
                         onClick = {
                             val clean = normalizeTuiVozBaseUrl(input)
                             if (clean == null) {
-                                error = "Link TuiVoz không hợp lệ. Ví dụ: https://tuivoz.vercel.app"
+                                error = "Link TuiVoz không hợp lệ."
                             } else {
                                 error = null
                                 onSave(clean)

@@ -62,7 +62,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     val context = LocalContext.current
     val settings by graph.settings.settings.collectAsState()
     val session by graph.appState.session.collectAsState()
-    var guestMode by remember { mutableStateOf(false) }
+    var guestMode by remember { mutableStateOf(true) }
     var loginError by remember { mutableStateOf<String?>(null) }
     var baseUrlConfigured by remember { mutableStateOf(graph.prefs.hasBaseUrl) }
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Home)) }
@@ -121,7 +121,10 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     if (!session.loggedIn && !guestMode) {
         LoginScreen(
             error = loginError ?: session.error,
-            onGuest = { guestMode = true },
+            onGuest = {
+                guestMode = true
+                loginError = null
+            },
             onOAuthUri = { oauthUri.value = it }
         )
         return
@@ -386,7 +389,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     onOpenForumLogin = { push(Screen.ForumLogin) },
                     onOpenStickerManager = { push(Screen.StickerManager) },
                     onLoggedOut = {
-                        guestMode = false
+                        guestMode = true
                         stack = listOf(Screen.Home)
                     }
                 )

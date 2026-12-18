@@ -81,4 +81,4 @@ gradle assembleRelease \
 - API base URL is set on first launch (`BaseUrlSetupScreen`) and can be edited later in Settings → Hệ thống; full links are stripped to the origin.
 - Forum-only proxy endpoints need `xf_*` cookies. Open Settings → Forum → Đăng nhập forum; the WebView stores cookies for the TuiVoz host and forwards them to `/api/v1/forum/*`, `/api/v1/push/*`, `/api/v1/support/*`.
 - Native notifications use periodic alerts/DM polling. Web Push requires a standard Web Push subscription; Android FCM tokens are not Web Push.
-- Be Vietnam/Cantarell/Segoe/SF/Roboto font choices fall back to Android system sans-serif because web WOFF2 fonts are not usable as Android font resources.
+- Be Vietnam/Cantarell/Segoe/SF/Roboto fonts bundled from TuiVoz web assets under `res/font/` and selectable in Settings.

@@ -4,6 +4,7 @@ package app.tuivoz.ui.components
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.text.Html
@@ -38,6 +39,8 @@ import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
 import app.tuivoz.core.Fmt
 import app.tuivoz.settings.LocalPostScale
+import app.tuivoz.settings.LocalTuiVozFontName
+import app.tuivoz.settings.typefaceFor
 import coil.imageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
@@ -348,6 +351,10 @@ private fun HtmlTextView(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val apiBase = TuiVozApp.graph.api.baseUrl
+    val fontName = LocalTuiVozFontName.current
+    val baseTypeface = remember(context, fontName) {
+        typefaceFor(context, fontName) ?: Typeface.DEFAULT
+    }
     val textColor = tv.text.toArgb()
     val linkColor = tv.link.toArgb()
     AndroidView(
@@ -362,9 +369,11 @@ private fun HtmlTextView(
                 setPadding(0, 0, 0, 0)
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 includeFontPadding = false
+                typeface = baseTypeface
             }
         },
         update = { view ->
+            view.typeface = baseTypeface
             view.setTextColor(textColor)
             view.textSize = fontSizeSp
             view.setLinkTextColor(linkColor)

@@ -48,19 +48,19 @@ fun AppearanceSettingsTab(graph: AppGraph) {
         ) { graph.settings.setTheme(mode) }
     }
     SectionTitle("Phông chữ")
-    HintText("Phông nằm trong máy chủ của trang này và chỉ được tải khi bạn chọn, nên mặc định không tốn thêm dữ liệu.")
+    HintText("Phông được đóng gói sẵn trong ứng dụng và đổi ngay khi chọn.")
     SettingsDefaults.FONTS.forEach { font ->
         OptionRow(
             label = SettingsDefaults.FONT_LABELS[font] ?: font,
             selected = settings.font == font,
             desc = when (font) {
-                "system" -> "Dùng phông có sẵn của máy, không tải thêm gì."
-                "roboto" -> "Tải phông Roboto (400/500/700) kèm chữ Việt, chỉ tải khi bạn chọn."
-                "cantarell" -> "Tải phông Cantarell (400/600) kèm chữ Việt, chỉ tải khi bạn chọn."
-                "be-vietnam-pro" -> "Tải phông Be Vietnam Pro (400/500/700) kèm chữ Việt, chỉ tải khi bạn chọn."
-                "be-vietnam" -> "Tải phông Be Vietnam (400/500/700 + nghiêng) kèm chữ Việt, chỉ tải khi bạn chọn."
-                "sf-pro-display" -> "Tải phông SF Pro Display (400/500/700 + nghiêng) kèm chữ Việt, chỉ tải khi bạn chọn."
-                else -> "Tải phông Segoe UI (400/600 + nghiêng) kèm chữ Việt, chỉ tải khi bạn chọn. Trên Windows vốn đã có sẵn phông này."
+                "system" -> "Dùng phông có sẵn của máy."
+                "roboto" -> "Roboto (400/500/600) kèm chữ Việt."
+                "cantarell" -> "Cantarell (400/600) kèm chữ Việt."
+                "be-vietnam-pro" -> "Be Vietnam Pro (400/500/600 + nghiêng) kèm chữ Việt."
+                "be-vietnam" -> "Be Vietnam (400) kèm chữ Việt, mặc định giống voz.vn."
+                "sf-pro-display" -> "SF Pro Display (400/500/600 + nghiêng) kèm chữ Việt."
+                else -> "Segoe UI (400/600 + nghiêng) kèm chữ Việt."
             }
         ) { graph.settings.setFont(font) }
     }
@@ -275,7 +275,7 @@ fun SystemSettingsTab(graph: AppGraph) {
             baseUrlError = null
         },
         label = "Link TuiVoz",
-        placeholder = "https://tuivoz.vercel.app",
+        placeholder = null,
         modifier = Modifier.fillMaxWidth(),
         singleLine = true
     )
@@ -284,7 +284,7 @@ fun SystemSettingsTab(graph: AppGraph) {
     TvButton("Lưu máy chủ", onClick = {
         val clean = normalizeTuiVozBaseUrl(baseUrl)
         if (clean == null) {
-            baseUrlError = "Link TuiVoz không hợp lệ. Ví dụ: https://tuivoz.vercel.app"
+            baseUrlError = "Link TuiVoz không hợp lệ."
         } else {
             graph.prefs.baseUrl = clean
             graph.catalogs.invalidate()
