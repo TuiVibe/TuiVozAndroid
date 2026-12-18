@@ -120,7 +120,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
 
     if (!session.loggedIn && !guestMode) {
         LoginScreen(
-            error = loginError ?: session.error,
+            error = loginError ?: session.error?.takeUnless { it.contains("coroutine scope left the composition") },
             onGuest = {
                 guestMode = true
                 loginError = null

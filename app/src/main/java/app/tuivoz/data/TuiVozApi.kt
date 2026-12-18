@@ -6,6 +6,7 @@ import app.tuivoz.core.SecureSessionStore
 import app.tuivoz.core.int
 import app.tuivoz.core.obj
 import app.tuivoz.core.str
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -83,6 +84,8 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
 
         val response = try {
             client.newCall(builder.build()).execute()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
         }

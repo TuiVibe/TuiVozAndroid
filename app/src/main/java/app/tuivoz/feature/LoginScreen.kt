@@ -20,9 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +39,11 @@ import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
@@ -53,24 +57,31 @@ fun LoginScreen(
     var busy by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var authUrl by remember { mutableStateOf<String?>(null) }
-    var startRequest by remember { mutableIntStateOf(0) }
+    val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
     BackHandler { onGuest() }
 
-    LaunchedEffect(startRequest) {
-        if (startRequest == 0) return@LaunchedEffect
+    DisposableEffect(Unit) {
+        onDispose { scope.cancel() }
+    }
+
+    fun startLogin() {
+        if (busy) return
         busy = true
         localError = null
-        try {
-            val url = graph.auth.startLogin()
-            if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
-            authUrl = url
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            localError = e.message ?: "Không bắt đầu được đăng nhập."
-        } finally {
-            busy = false
+        graph.appState.clearError()
+        scope.launch {
+            try {
+                val url = graph.auth.startLogin()
+                if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
+                authUrl = url
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                localError = e.message ?: "Không bắt đầu được đăng nhập."
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -156,7 +167,7 @@ fun LoginScreen(
                                 graph.catalogs.invalidate()
                             }
                             baseUrl = clean
-                            startRequest++
+                            startLogin()
                         },
                         enabled = !busy
                     )

@@ -9,6 +9,7 @@ import app.tuivoz.core.int
 import app.tuivoz.core.obj
 import app.tuivoz.core.objList
 import app.tuivoz.core.str
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -50,12 +51,19 @@ class AppState(
                 error = null
             )
             if (_session.value.loggedIn) refreshUnread()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val current = _session.value
             if (!silent || !current.loaded) {
                 _session.value = current.copy(loaded = true, error = e.message)
             }
         }
+    }
+
+    fun clearError() {
+        val current = _session.value
+        if (current.error != null) _session.value = current.copy(error = null)
     }
 
     suspend fun refreshUnread() {
@@ -65,11 +73,11 @@ class AppState(
         try {
             val a = api.alerts(1, true)
             alerts = a.obj("pagination")?.int("total") ?: a.objList("alerts").size
-        } catch (_: Exception) { }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         try {
             val c = api.conversations(1, true)
             conversations = c.obj("pagination")?.int("total") ?: c.objList("conversations").size
-        } catch (_: Exception) { }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         _session.value = _session.value.copy(unreadAlerts = alerts, unreadConversations = conversations)
     }
 
@@ -128,6 +136,8 @@ class AuthRepository(
             prefs.putString(stateKey, "")
             appState.setFromAuthData(data)
             null
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.message ?: "Đăng nhập thất bại."
         }
