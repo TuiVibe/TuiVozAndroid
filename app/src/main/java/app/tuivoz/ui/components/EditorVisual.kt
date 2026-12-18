@@ -452,7 +452,7 @@ private class VisualEditText(context: Context) : EditText(context) {
         val left = layout.getPrimaryHorizontal(start) + totalPaddingLeft - scrollX
         val w = span.imageDrawable.bounds.width().toFloat()
         val h = span.imageDrawable.bounds.height().toFloat()
-        return RectF(left, baseline - h, left + w, baseline)
+        return RectF(left, baseline - h, left + w, baseline.toFloat())
     }
 
     private fun badgeRect(bounds: RectF, span: BbImageSpan): RectF {

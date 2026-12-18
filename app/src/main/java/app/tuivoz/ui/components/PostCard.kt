@@ -152,7 +152,7 @@ fun PostCard(
             }
             if (user != null) {
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.width(92.dp)) {
+                Column(Modifier.width((104 * uiScale).dp)) {
                     StatLine("Bài viết", Fmt.num(user.messageCount, full), uiScale)
                     StatLine("Điểm", Fmt.num(user.reactionScore, full), uiScale)
                     if (user.registerDate > 0) StatLine("Tham gia", Fmt.joinDate(user.registerDate), uiScale)
@@ -430,22 +430,28 @@ fun PostCard(
 @Composable
 private fun StatLine(label: String, value: String, uiScale: Float) {
     val tv = tvColors()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Text(
             label,
             color = tv.dimmed,
             fontSize = (11 * uiScale).sp,
             lineHeight = (16.5f * uiScale).sp,
             modifier = Modifier.weight(1f),
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
         Text(
             value,
             color = tv.text,
             fontSize = (11 * uiScale).sp,
             lineHeight = (16.5f * uiScale).sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
