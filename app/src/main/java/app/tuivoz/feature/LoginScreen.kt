@@ -46,7 +46,6 @@ import app.tuivoz.TuiVozApp
 import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.tvColors
-import app.tuivoz.webview.ForumWebViewScreen
 import app.tuivoz.webview.OAuthWebViewScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +58,7 @@ import kotlinx.coroutines.launch
 fun LoginScreen(
     error: String?,
     addingAccount: Boolean = false,
+    reauthAccountId: Long? = null,
     currentUsername: String? = null,
     onGuest: () -> Unit,
     onOAuthUri: (Uri) -> Unit,
@@ -69,7 +69,7 @@ fun LoginScreen(
     var busy by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var authUrl by remember { mutableStateOf<String?>(null) }
-    var forumUrl by remember { mutableStateOf<String?>(null) }
+    var authProfileId by remember { mutableStateOf<Long?>(null) }
     val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
     BackHandler { onGuest() }
@@ -88,10 +88,12 @@ fun LoginScreen(
         if (busy) return
         busy = true
         clearErrors()
+        val profileAccountId = if (addingAccount) null else reauthAccountId
         scope.launch {
             try {
                 val url = graph.auth.startLogin()
                 if (url.isBlank()) throw IllegalStateException("Máy chủ không trả về URL đăng nhập.")
+                authProfileId = profileAccountId
                 authUrl = url
             } catch (e: CancellationException) {
                 throw e
@@ -103,20 +105,12 @@ fun LoginScreen(
         }
     }
 
-    val currentForumUrl = forumUrl
-    if (currentForumUrl != null) {
-        ForumWebViewScreen(
-            url = currentForumUrl,
-            onClose = { forumUrl = null }
-        )
-        return
-    }
-
     val currentAuthUrl = authUrl
     if (currentAuthUrl != null) {
         OAuthWebViewScreen(
             url = currentAuthUrl,
             baseUrl = graph.prefs.baseUrl.trimEnd('/'),
+            profileAccountId = authProfileId,
             onOAuthUri = { uri ->
                 authUrl = null
                 onOAuthUri(uri)
@@ -126,9 +120,7 @@ fun LoginScreen(
         return
     }
 
-    val baseUrl = graph.prefs.baseUrl.trimEnd('/')
     val bold = SpanStyle(fontWeight = FontWeight.Bold)
-    val linkStyle = SpanStyle(color = tv.link)
     val shownError = localError ?: error
 
     Column(
@@ -187,7 +179,7 @@ fun LoginScreen(
                             buildAnnotatedString {
                                 append("Bạn đang đăng nhập ")
                                 withStyle(bold) { append(username) }
-                                append(". Để thêm tài khoản khác:")
+                                append(". Tài khoản mới dùng phiên web riêng, không ảnh hưởng tài khoản hiện tại.")
                             },
                             color = tv.dimmed,
                             fontSize = 12.sp,
@@ -197,32 +189,26 @@ fun LoginScreen(
                         LoginStep(
                             number = 1,
                             text = buildAnnotatedString {
-                                append("Mở ")
-                                withStyle(linkStyle) { append("trang chủ voz.vn") }
-                                append(" ")
-                                withStyle(bold) { append("đăng xuất") }
-                                append(" tài khoản hiện tại và ")
-                                withStyle(bold) { append("đăng nhập tài khoản mới") }
-                                append(" ở đó.")
+                                append("Bấm ")
+                                withStyle(bold) { append("Đăng nhập thêm tài khoản") }
+                                append(" — trình duyệt trong app mở trang voz.vn với dữ liệu riêng.")
                             },
-                            color = tv.dimmed,
-                            modifier = Modifier.clickable { forumUrl = "$baseUrl/forum" }
+                            color = tv.dimmed
                         )
                         LoginStep(
                             number = 2,
                             text = buildAnnotatedString {
-                                append("Quay lại đây bấm ")
-                                withStyle(bold) { append("Đăng nhập với voz.vn") }
-                                append(" — voz sẽ uỷ quyền cho tài khoản mới.")
+                                withStyle(bold) { append("Đăng nhập tài khoản mới") }
+                                append(" ở trang đó rồi bấm Authorize.")
                             },
                             color = tv.dimmed
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Nếu bỏ qua bước 1, voz sẽ tự uỷ quyền lại đúng tài khoản cũ.",
-                            color = tv.dimmed,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp
+                        LoginStep(
+                            number = 3,
+                            text = buildAnnotatedString {
+                                append("Quay lại app — tài khoản mới sẽ được thêm vào danh sách.")
+                            },
+                            color = tv.dimmed
                         )
                         Spacer(Modifier.height(12.dp))
                     } else {
@@ -259,6 +245,7 @@ fun LoginScreen(
                         text = when {
                             busy -> "Đang mở đăng nhập…"
                             addingAccount -> "Đăng nhập thêm tài khoản"
+                            reauthAccountId != null -> "Đăng nhập lại với voz.vn"
                             else -> "Đăng nhập với voz.vn"
                         },
                         onClick = { startLogin() },

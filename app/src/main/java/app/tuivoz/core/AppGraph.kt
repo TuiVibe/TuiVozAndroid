@@ -13,13 +13,18 @@ import app.tuivoz.stickers.StickerStore
 class AppGraph(context: Context) {
     val prefs = Prefs(context)
     val secure = SecureSessionStore(context)
+    val webProfiles = WebProfileStore(context)
     val api = TuiVozApi(prefs, secure)
     val settings = SettingsStore(context)
     val filters = FilterStore(context)
     val stickers = StickerStore(context)
-    val appState = AppState(api, secure)
-    val auth = AuthRepository(api, prefs, appState)
+    val appState = AppState(api, secure, prefs, webProfiles)
+    val auth = AuthRepository(api, prefs, appState, webProfiles)
     val catalogs = CatalogRepository(api, prefs)
+
+    init {
+        api.onSessionExpired = { appState.markExpired() }
+    }
 
     fun forumCookieHeader(): String = prefs.forumCookie
 

@@ -22,6 +22,8 @@ fun ForumWebViewScreen(
         url = url,
         title = title,
         onClose = onClose,
+        profileBaseUrl = baseUrl,
+        profileAccountId = graph.prefs.activeAccountId.takeIf { it > 0L },
         createClient = { onError ->
             object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -31,7 +33,7 @@ fun ForumWebViewScreen(
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    extractForumCookies(baseUrl, url)
+                    WebProfiles.onPageFinished(view, baseUrl)
                 }
 
                 override fun onReceivedError(

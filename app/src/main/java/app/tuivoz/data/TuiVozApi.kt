@@ -39,6 +39,8 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
 
     val baseUrl: String get() = prefs.baseUrl
 
+    var onSessionExpired: (() -> Unit)? = null
+
     var token: String?
         get() = secure.getToken()
         set(value) = secure.setToken(value)
@@ -109,6 +111,9 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
                     ?: payload.str("error").takeIf { it.isNotBlank() }
                     ?: "HTTP ${res.code}"
                 val status = err?.int("status")?.takeIf { it > 0 } ?: res.code
+                if (auth && !token.isNullOrBlank() && (status == 401 || code == "account_expired")) {
+                    onSessionExpired?.invoke()
+                }
                 throw ApiException(code, message, status, err?.obj("details"))
             }
             val data = payload.opt("data")
@@ -138,7 +143,8 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
         request("/api/v1/auth/authorize", query = mapOf("code_challenge" to challenge, "state" to state, "scope" to scope), auth = false)
 
     suspend fun exchange(code: String, verifier: String): JSONObject {
-        val data = request("/api/v1/auth/exchange", "POST", body = JSONObject().put("code", code).put("verifier", verifier), auth = false)
+        // Keep existing session (accounts) when adding/re-authing an account.
+        val data = request("/api/v1/auth/exchange", "POST", body = JSONObject().put("code", code).put("verifier", verifier), auth = true)
         data.str("token").takeIf { it.isNotBlank() }?.let { token = it }
         return data
     }

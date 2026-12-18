@@ -15,12 +15,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun OAuthWebViewScreen(
     url: String,
     baseUrl: String,
+    profileAccountId: Long? = null,
     onOAuthUri: (Uri) -> Unit,
     onClose: () -> Unit
 ) {
     val done = remember { AtomicBoolean(false) }
 
-    fun handleOAuth(raw: String?): Boolean {
+    fun handleOAuth(view: WebView?, raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         val uri = Uri.parse(raw)
         val custom = uri.scheme.equals("vozma26", ignoreCase = true) &&
@@ -33,7 +34,7 @@ fun OAuthWebViewScreen(
                 !uri.getQueryParameter("error_description").isNullOrBlank())
         if (custom || proxyCallback) {
             if (done.compareAndSet(false, true)) {
-                extractForumCookies(baseUrl)
+                WebProfiles.captureCookiesNow(view, baseUrl)
                 onOAuthUri(uri)
             }
             return true
@@ -45,10 +46,12 @@ fun OAuthWebViewScreen(
         url = url,
         title = "Đăng nhập voz.vn",
         onClose = onClose,
+        profileBaseUrl = baseUrl,
+        profileAccountId = profileAccountId,
         createClient = { onError ->
             object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    if (handleOAuth(request?.url?.toString())) {
+                    if (handleOAuth(view, request?.url?.toString())) {
                         view?.stopLoading()
                         return true
                     }
@@ -57,7 +60,7 @@ fun OAuthWebViewScreen(
 
                 @Deprecated("Deprecated in Java")
                 override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                    if (handleOAuth(url)) {
+                    if (handleOAuth(view, url)) {
                         view?.stopLoading()
                         return true
                     }
@@ -66,7 +69,7 @@ fun OAuthWebViewScreen(
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    if (handleOAuth(url)) {
+                    if (handleOAuth(view, url)) {
                         view?.stopLoading()
                         return
                     }
@@ -75,7 +78,7 @@ fun OAuthWebViewScreen(
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    extractForumCookies(baseUrl, url)
+                    WebProfiles.onPageFinished(view, baseUrl)
                 }
 
                 override fun onReceivedError(
@@ -83,7 +86,7 @@ fun OAuthWebViewScreen(
                     request: WebResourceRequest?,
                     error: WebResourceError?
                 ) {
-                    if (handleOAuth(request?.url?.toString())) return
+                    if (handleOAuth(view, request?.url?.toString())) return
                     if (request?.isForMainFrame == true && !done.get()) {
                         onError(error?.description?.toString()?.ifBlank { null } ?: "Không tải được trang đăng nhập.")
                     }

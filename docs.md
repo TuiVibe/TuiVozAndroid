@@ -153,8 +153,9 @@ Manual service locator shared by app and worker:
 - `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
 - `feature/LoginScreen.kt` — web-style OAuth login screen (no base URL input) via in-app WebView (`webview/OAuthWebViewScreen.kt`), guest mode, and `Thêm tài khoản voz.vn` variant matching TuiVoz web.
 - `webview/WebView.kt` — shared `BaseWebViewScreen` (common WebView settings, toolbar `Đóng`, error retry, WebView history back) and `extractForumCookies()` helper.
-- `webview/OAuthWebViewScreen.kt` — WebView for TuiVoz-hosted OAuth; intercepts `vozma26://oauth` redirects and forwards `xf_*` cookies to the forum proxy.
-- `webview/ForumWebViewScreen.kt` — in-app WebView for TuiVoz forum pages (used by add-account step `trang chủ voz.vn`), extracts `xf_*` cookies on page load.
+- `webview/OAuthWebViewScreen.kt` — WebView for TuiVoz-hosted OAuth; intercepts `vozma26://oauth` redirects and saves per-account WebView cookies/localStorage.
+- `webview/ForumWebViewScreen.kt` — in-app WebView for TuiVoz forum pages using the active account's isolated WebView profile.
+- `webview/WebProfiles.kt` — isolates cookies + localStorage per account: clears WebView data before/after sessions, restores account profile, captures profile on page finish/callback, deletes profile on logout.
 - OAuth callback handled by `OAuthWebViewScreen` → `MainActivity`/`TuiVozRoot` (`vozma26://oauth`).
 - `feature/ForumLoginScreen.kt` — WebView opening `<baseUrl>/forum/login/`; extracts `xf_*` cookies from `CookieManager` after page load and stores them for forum proxy endpoints.
 
@@ -429,7 +430,7 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
 ## 9. Known limitations / notes
 
 - No native Web Push: Android uses periodic alerts/DM polling (`UnreadPollWorker`). FCM/Web Push subscription is not implemented.
-- Forum proxy features require logging in through the in-app WebView to capture `xf_*` cookies.
+- Forum proxy features require logging in through the in-app WebView to capture `xf_*` cookies. Each account has its own WebView cookies + localStorage profile, so adding an account opens a fresh WebView session and signing out removes that account's WebView data.
 - Some web-only HTML proxy features (advanced search HTML, supporter `xfmg.php`, SAM telemetry UI) are only exposed as TuiVoz API calls/links, not full web pages.
 - Bundled fonts converted from TuiVoz web WOFF2 files; selection applies to Compose UI, inputs, editor, and post body.
 - API base URL is configurable; token/session state is tied to the current server.

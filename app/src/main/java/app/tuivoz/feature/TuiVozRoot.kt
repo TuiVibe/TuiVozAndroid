@@ -78,6 +78,14 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
         graph.appState.refresh(silent = true)
     }
 
+    LaunchedEffect(session.expired) {
+        if (session.expired) {
+            guestMode = false
+            loginOverlay = false
+            loginError = "Phiên đăng nhập đã hết hạn — cần đăng nhập lại."
+        }
+    }
+
     LaunchedEffect(oauthUri.value) {
         val uri = oauthUri.value ?: return@LaunchedEffect
         val oauthError = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
@@ -128,9 +136,13 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
 
     if ((!session.loggedIn && !guestMode) || loginOverlay) {
         val addingAccount = loginOverlay && session.loggedIn
+        val reauthAccountId = if (session.expired && !addingAccount) {
+            graph.prefs.activeAccountId.takeIf { it > 0L }
+        } else null
         LoginScreen(
             error = loginError ?: session.error?.takeUnless { it.contains("coroutine scope left the composition") },
             addingAccount = addingAccount,
+            reauthAccountId = reauthAccountId,
             currentUsername = session.me?.username,
             onGuest = {
                 loginOverlay = false

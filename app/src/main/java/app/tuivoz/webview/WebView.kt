@@ -2,6 +2,7 @@
 package app.tuivoz.webview
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -37,27 +38,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.tuivoz.TuiVozApp
 import app.tuivoz.ui.components.tvColors
 
-internal fun extractForumCookies(baseUrl: String, extraUrl: String? = null) {
-    val graph = TuiVozApp.graph
-    val cm = CookieManager.getInstance()
-    cm.flush()
-    val raw = listOfNotNull(
-        cm.getCookie(baseUrl),
-        extraUrl?.takeIf { it.startsWith("http") }?.let { cm.getCookie(it) }
-    ).joinToString("; ")
-    val map = LinkedHashMap<String, String>()
-    raw.split(";").forEach { part ->
-        val idx = part.indexOf('=')
-        if (idx > 0) {
-            val key = part.substring(0, idx).trim()
-            val value = part.substring(idx + 1).trim()
-            if (key.startsWith("xf_")) map[key] = value
-        }
-    }
-    if (map.isNotEmpty()) graph.setForumCookies(map)
+private fun originOf(raw: String): String {
+    val uri = Uri.parse(raw.trim())
+    val scheme = uri.scheme?.takeIf { it.startsWith("http", ignoreCase = true) } ?: return raw.trimEnd('/')
+    val host = uri.host ?: return raw.trimEnd('/')
+    val port = if (uri.port > 0) ":${uri.port}" else ""
+    return "$scheme://$host$port"
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -66,13 +54,19 @@ fun BaseWebViewScreen(
     url: String,
     title: String,
     onClose: () -> Unit,
+    profileBaseUrl: String? = null,
+    profileAccountId: Long? = null,
     createClient: (onError: (String?) -> Unit) -> WebViewClient
 ) {
     val tv = tvColors()
     val context = LocalContext.current
     val errorState = remember { mutableStateOf<String?>(null) }
+    val profileOrigin = remember(profileBaseUrl, url) {
+        originOf(profileBaseUrl?.takeIf { it.isNotBlank() } ?: url)
+    }
 
     val webView = remember {
+        WebProfiles.prepare(profileOrigin, profileAccountId)
         WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -96,6 +90,7 @@ fun BaseWebViewScreen(
 
     DisposableEffect(webView) {
         onDispose {
+            WebProfiles.onSessionClosed(webView, profileOrigin)
             webView.stopLoading()
             webView.webViewClient = WebViewClient()
             webView.loadUrl("about:blank")

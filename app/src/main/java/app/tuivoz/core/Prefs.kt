@@ -21,6 +21,10 @@ class Prefs(context: Context) {
         get() = raw.getString("forum_cookie", "").orEmpty()
         set(value) = raw.edit().putString("forum_cookie", value).apply()
 
+    var activeAccountId: Long
+        get() = raw.getLong("active_account_id", 0L)
+        set(value) = raw.edit().putLong("active_account_id", value).apply()
+
     fun getString(key: String, default: String = ""): String = raw.getString(key, default).orEmpty()
 
     fun putString(key: String, value: String) {
