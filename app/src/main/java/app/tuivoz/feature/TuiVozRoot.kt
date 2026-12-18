@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 @Composable
 fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
@@ -71,8 +73,20 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     var loginOverlay by remember { mutableStateOf(false) }
     var accountMenuOpen by remember { mutableStateOf(false) }
     var baseUrlConfigured by remember { mutableStateOf(graph.prefs.hasBaseUrl) }
-    var stack by remember { mutableStateOf(listOf<Screen>(Screen.Home)) }
+    val entryIds = remember { AtomicLong(2L) }
+    var stack by remember { mutableStateOf(listOf(NavEntry(1L, Screen.Home))) }
     val scope = rememberCoroutineScope()
+    val stateHolder = rememberSaveableStateHolder()
+    val push: (Screen) -> Unit = { stack = stack + NavEntry(entryIds.getAndIncrement(), it) }
+    val pop: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
+    val replace: (Screen) -> Unit = { stack = stack.dropLast(1) + NavEntry(entryIds.getAndIncrement(), it) }
+    val reset: (Screen) -> Unit = { stack = listOf(NavEntry(entryIds.getAndIncrement(), it)) }
+    var previousEntryIds by remember { mutableStateOf(emptySet<Long>()) }
+    LaunchedEffect(stack) {
+        val active = stack.mapTo(HashSet()) { it.id }
+        (previousEntryIds - active).forEach { stateHolder.removeState(it) }
+        previousEntryIds = active
+    }
 
     LaunchedEffect(Unit) {
         graph.appState.refresh(silent = true)
@@ -100,7 +114,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 loginError = null
                 guestMode = false
                 loginOverlay = false
-                stack = listOf(Screen.Home)
+                stack = listOf(NavEntry(1L, Screen.Home))
                 toast(context, "Đăng nhập thành công.")
             } else {
                 loginError = err
@@ -155,11 +169,9 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
         return
     }
 
-    val push: (Screen) -> Unit = { stack = stack + it }
-    val pop: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
-    val replace: (Screen) -> Unit = { stack = stack.dropLast(1) + it }
-    val reset: (Screen) -> Unit = { stack = listOf(it) }
     val openThread: (Long, Long?) -> Unit = { id, focus -> push(Screen.ThreadDetail(id, 1, focus)) }
+    val openThreadPage: (Long, Int) -> Unit = { id, page -> push(Screen.ThreadDetail(id, page)) }
+    val openThreadUnread: (Long) -> Unit = { id -> push(Screen.ThreadDetail(id, 1, null, unread = true)) }
     val openUser: (Long) -> Unit = { push(Screen.UserProfile(it)) }
     val openForum: (Long, String) -> Unit = { id, title -> push(Screen.Forum(id, title)) }
     val openSearchForum: (Long, String) -> Unit = { id, title -> push(Screen.SearchForum(id, title)) }
@@ -172,25 +184,36 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
     }
 
     fun openShortcut(url: String) {
-        val clean = url.trim()
-        val id = Regex("(\\d+)/?$").find(clean.trimEnd('/'))?.groupValues?.get(1)?.toLongOrNull()
-        when {
-            clean.startsWith("/s/") && id != null -> openSearchForum(id, "")
-            clean.startsWith("/f/") && id != null -> openForum(id, "")
-            clean.startsWith("/t/") && id != null -> openThread(id, null)
-            clean == "/new" || clean.startsWith("/new?") -> reset(Screen.NewThreads)
-            clean.startsWith("/search") -> reset(Screen.Search)
-            clean.startsWith("/direct-messages") -> requireLoginOrReset(Screen.Dms)
-            clean.startsWith("/alerts") -> requireLoginOrReset(Screen.Alerts)
-            clean.startsWith("/bookmarks") -> requireLoginOrReset(Screen.Bookmarks)
-            clean.startsWith("/watched") -> requireLoginOrReset(Screen.Watched)
-            clean.startsWith("/cai-dat") -> reset(Screen.Settings)
-            clean.startsWith("http://") || clean.startsWith("https://") -> openUrl(context, clean)
-            else -> openUrl(context, graph.api.baseUrl + clean)
+        scope.launch {
+            try {
+                when (val target = resolveNavTarget(graph.api, url)) {
+                    is NavTarget.InApp -> {
+                        val needsLogin = target.screen is Screen.Dms || target.screen is Screen.Alerts ||
+                            target.screen is Screen.Bookmarks || target.screen is Screen.Watched
+                        if (needsLogin && !session.loggedIn) {
+                            guestMode = false
+                        } else if (target.reset) {
+                            reset(target.screen)
+                        } else {
+                            push(target.screen)
+                        }
+                    }
+                    is NavTarget.External -> openUrl(context, target.url)
+                    is NavTarget.Login -> {
+                        loginError = null
+                        if (session.loggedIn) loginOverlay = true else guestMode = false
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(context, e.message ?: "Không mở được phím tắt.")
+            }
         }
     }
 
-    val current = stack.last()
+    val currentEntry = stack.last()
+    val current = currentEntry.screen
     LaunchedEffect(current, settings.vozSupport, session.loggedIn) {
         if (settings.vozSupport && session.loggedIn && graph.prefs.forumCookie.isNotBlank()) {
             try {
@@ -301,7 +324,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                                     scope.launch {
                                         try {
                                             graph.appState.switchAccount(acc.userId)
-                                            stack = listOf(Screen.Home)
+                                            stack = listOf(NavEntry(1L, Screen.Home))
                                             toast(context, "Đã chuyển sang ${acc.username}")
                                         } catch (e: kotlinx.coroutines.CancellationException) {
                                             throw e
@@ -316,7 +339,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                                         if (!graph.appState.isLoggedIn) {
                                             guestMode = true
                                             loginOverlay = false
-                                            stack = listOf(Screen.Home)
+                                            stack = listOf(NavEntry(1L, Screen.Home))
                                         }
                                         toast(context, "Đã đăng xuất tài khoản đó")
                                     }
@@ -333,7 +356,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                                         if (!graph.appState.isLoggedIn) {
                                             guestMode = true
                                             loginOverlay = false
-                                            stack = listOf(Screen.Home)
+                                            stack = listOf(NavEntry(1L, Screen.Home))
                                             toast(context, "Đã đăng xuất")
                                         } else {
                                             toast(context, "Đã đăng xuất — chuyển sang tài khoản còn lại")
@@ -409,6 +432,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 onAction = crumbAction
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                stateHolder.SaveableStateProvider(currentEntry.id) {
                 when (val screen = current) {
                 is Screen.Home -> HomeScreen(
                     onOpenForum = openForum,
@@ -417,7 +441,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 is Screen.Forum -> ForumScreen(
                     nodeId = screen.nodeId,
                     isSearchForum = false,
-                    onOpenThread = { openThread(it, null) },
+                    onOpenThread = openThreadPage,
+                    onOpenUnread = openThreadUnread,
                     onOpenUser = openUser,
                     onOpenConversation = openConversation,
                     onOpenForum = openForum,
@@ -426,14 +451,16 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                 is Screen.SearchForum -> ForumScreen(
                     nodeId = screen.nodeId,
                     isSearchForum = true,
-                    onOpenThread = { openThread(it, null) },
+                    onOpenThread = openThreadPage,
+                    onOpenUnread = openThreadUnread,
                     onOpenUser = openUser,
                     onOpenConversation = openConversation,
                     onOpenForum = openForum,
                     onOpenSearchForum = openSearchForum
                 )
                 is Screen.NewThreads -> NewThreadsScreen(
-                    onOpenThread = { openThread(it, null) },
+                    onOpenThread = openThreadPage,
+                    onOpenUnread = openThreadUnread,
                     onOpenUser = openUser,
                     onOpenConversation = openConversation
                 )
@@ -441,7 +468,9 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     threadId = screen.threadId,
                     initialPage = screen.page,
                     focusPostId = screen.focusPostId,
+                    initialUnread = screen.unread,
                     onBack = pop,
+                    onOpenPage = { page -> push(Screen.ThreadDetail(screen.threadId, page)) },
                     onOpenUser = openUser,
                     onOpenConversation = openConversation,
                     onOpenForum = openForum
@@ -480,7 +509,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     onOpenUser = openUser
                 )
                 is Screen.Watched -> WatchedScreen(
-                    onOpenThread = { openThread(it, null) },
+                    onOpenThread = openThreadPage,
+                    onOpenUnread = openThreadUnread,
                     onOpenUser = openUser,
                     onOpenConversation = openConversation
                 )
@@ -499,10 +529,11 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>) {
                     onOpenForumLogin = { push(Screen.ForumLogin) },
                     onLoggedOut = {
                         guestMode = true
-                        stack = listOf(Screen.Home)
+                        stack = listOf(NavEntry(1L, Screen.Home))
                     }
                 )
                 is Screen.ForumLogin -> ForumLoginScreen(onBack = pop)
+            }
             }
             }
         }

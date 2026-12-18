@@ -4,6 +4,7 @@ package app.tuivoz.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +45,8 @@ fun ThreadRow(
     sticky: Boolean = false,
     showForum: Boolean = false,
     onClick: () -> Unit,
+    onOpenPage: (Long, Int) -> Unit = { _, _ -> },
+    onOpenUnread: ((Long) -> Unit)? = null,
     onUserClick: (Long) -> Unit = {},
     onOpenConversation: (Long) -> Unit = {}
 ) {
@@ -57,7 +60,7 @@ fun ThreadRow(
         modifier = modifier
             .fillMaxWidth()
             .background(tv.contentBg)
-            .clickable { onClick() }
+            .clickable { if (thread.isUnread && onOpenUnread != null) onOpenUnread(thread.threadId) else onClick() }
             .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -126,8 +129,36 @@ fun ThreadRow(
                         color = tv.dimmed,
                         fontSize = (12 * uiScale).sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    val lastPage = thread.lastPage
+                    val jumpCount = minOf(3, lastPage)
+                    if (lastPage > 1) {
+                        Row(
+                            modifier = Modifier.padding(start = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            for (p in (lastPage - jumpCount + 1)..lastPage) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(tv.contentBgAlt, RoundedCornerShape(2.dp))
+                                        .border(1.dp, tv.border, RoundedCornerShape(2.dp))
+                                        .clickable { onOpenPage(thread.threadId, p) }
+                                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = p.toString(),
+                                        color = tv.dimmed2,
+                                        fontSize = (12 * uiScale).sp,
+                                        lineHeight = (14.4 * uiScale).sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

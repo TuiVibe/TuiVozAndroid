@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,6 +44,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +75,7 @@ import app.tuivoz.settings.LocalTuiVozColors
 import app.tuivoz.settings.LocalUiScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -124,6 +129,39 @@ fun tvColors() = LocalTuiVozColors.current
 
 @Composable
 fun uiSp(value: Int) = (value * LocalUiScale.current).sp
+
+/** Keeps a list's scroll position across back navigation and resets it when [resetKey] changes. */
+@Composable
+fun rememberRestorableListState(ready: Boolean, resetKey: String = ""): LazyListState {
+    val state = rememberLazyListState()
+    var savedIndex by rememberSaveable { mutableStateOf(0) }
+    var savedOffset by rememberSaveable { mutableStateOf(0) }
+    var savedResetKey by rememberSaveable { mutableStateOf(resetKey) }
+    var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(state, ready, resetKey) {
+        if (!ready) return@LaunchedEffect
+        if (savedResetKey != resetKey) {
+            savedResetKey = resetKey
+            restored = true
+            savedIndex = 0
+            savedOffset = 0
+            try { state.scrollToItem(0) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        } else if (!restored) {
+            restored = true
+            if (savedIndex > 0 || savedOffset > 0) {
+                try {
+                    state.scrollToItem(savedIndex.coerceAtLeast(0), savedOffset.coerceAtLeast(0))
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
+        }
+        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                savedIndex = index
+                savedOffset = offset
+            }
+    }
+    return state
+}
 
 @Composable
 fun Block(

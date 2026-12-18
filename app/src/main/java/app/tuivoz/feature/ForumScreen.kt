@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import app.tuivoz.ui.components.FilteredContent
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.ThreadRow
+import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
 
@@ -48,7 +50,8 @@ import kotlinx.coroutines.CancellationException
 fun ForumScreen(
     nodeId: Long,
     isSearchForum: Boolean,
-    onOpenThread: (Long) -> Unit,
+    onOpenThread: (Long, Int) -> Unit,
+    onOpenUnread: (Long) -> Unit,
     onOpenUser: (Long) -> Unit,
     onOpenConversation: (Long) -> Unit,
     onOpenForum: (Long, String) -> Unit,
@@ -62,7 +65,7 @@ fun ForumScreen(
     var sticky by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var threads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(1) }
+    var page by rememberSaveable { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -106,7 +109,13 @@ fun ForumScreen(
         catalog?.children(nodeId)?.filterNot { it.isCategory } ?: emptyList()
     }
 
+    val listState = rememberRestorableListState(
+        ready = !loading && (threads.isNotEmpty() || sticky.isNotEmpty()),
+        resetKey = "forum-$nodeId-$isSearchForum-$page"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -159,7 +168,9 @@ fun ForumScreen(
                                     thread = thread,
                                     sticky = thread.sticky,
                                     showForum = isSearchForum,
-                                    onClick = { onOpenThread(thread.threadId) },
+                                    onClick = { onOpenThread(thread.threadId, 1) },
+                                    onOpenPage = onOpenThread,
+                                    onOpenUnread = onOpenUnread,
                                     onUserClick = onOpenUser,
                                     onOpenConversation = onOpenConversation
                                 )
@@ -178,7 +189,8 @@ fun ForumScreen(
 
 @Composable
 fun NewThreadsScreen(
-    onOpenThread: (Long) -> Unit,
+    onOpenThread: (Long, Int) -> Unit,
+    onOpenUnread: (Long) -> Unit,
     onOpenUser: (Long) -> Unit,
     onOpenConversation: (Long) -> Unit
 ) {
@@ -187,7 +199,7 @@ fun NewThreadsScreen(
     val filters by graph.filters.filters.collectAsState()
     var threads by remember { mutableStateOf<List<Thread>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(1) }
+    var page by rememberSaveable { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -208,7 +220,13 @@ fun NewThreadsScreen(
         }
     }
 
+    val listState = rememberRestorableListState(
+        ready = !loading && threads.isNotEmpty(),
+        resetKey = "new-$page"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -225,7 +243,9 @@ fun NewThreadsScreen(
                             ThreadRow(
                                 thread = thread,
                                 showForum = true,
-                                onClick = { onOpenThread(thread.threadId) },
+                                onClick = { onOpenThread(thread.threadId, 1) },
+                                onOpenPage = onOpenThread,
+                                onOpenUnread = onOpenUnread,
                                 onUserClick = onOpenUser,
                                 onOpenConversation = onOpenConversation
                             )

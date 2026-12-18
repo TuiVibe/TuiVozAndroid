@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ import app.tuivoz.ui.components.EmptyBox
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
+import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvTextField
@@ -80,7 +82,7 @@ fun UserProfileScreen(
     var user by remember { mutableStateOf<User?>(null) }
     var posts by remember { mutableStateOf<List<ProfilePost>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(1) }
+    var page by rememberSaveable { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var wallError by remember { mutableStateOf<String?>(null) }
@@ -127,7 +129,13 @@ fun UserProfileScreen(
     val me = session.me
     val isMe = me?.userId == userId
 
+    val listState = rememberRestorableListState(
+        ready = !loading && posts.isNotEmpty(),
+        resetKey = "user-$userId-$page"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -350,7 +358,7 @@ fun ProfilePostDetailScreen(
     var post by remember { mutableStateOf<ProfilePost?>(null) }
     var comments by remember { mutableStateOf<List<ProfilePostComment>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(1) }
+    var page by rememberSaveable { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -376,7 +384,13 @@ fun ProfilePostDetailScreen(
         }
     }
 
+    val listState = rememberRestorableListState(
+        ready = !loading && comments.isNotEmpty(),
+        resetKey = "profile-post-$profilePostId-$page"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

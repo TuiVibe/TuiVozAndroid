@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,7 @@ import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
+import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
@@ -176,7 +178,7 @@ fun SearchResultsScreen(
     val filters by graph.filters.filters.collectAsState()
     var rows by remember { mutableStateOf<List<SearchResultRow>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(1) }
+    var page by rememberSaveable { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -202,7 +204,13 @@ fun SearchResultsScreen(
         }
     }
 
+    val listState = rememberRestorableListState(
+        ready = !loading && rows.isNotEmpty(),
+        resetKey = "search-$searchId-$page"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

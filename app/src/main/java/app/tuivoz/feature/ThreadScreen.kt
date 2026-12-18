@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -29,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +65,7 @@ import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.PostCard
 import app.tuivoz.ui.components.RichEditor
 import app.tuivoz.ui.components.TvButton
+import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
@@ -76,7 +77,9 @@ fun ThreadScreen(
     threadId: Long,
     initialPage: Int = 1,
     focusPostId: Long? = null,
+    initialUnread: Boolean = false,
     onBack: () -> Unit,
+    onOpenPage: (Int) -> Unit,
     onOpenUser: (Long) -> Unit,
     onOpenConversation: (Long) -> Unit = {},
     onOpenForum: (Long, String) -> Unit
@@ -95,8 +98,8 @@ fun ThreadScreen(
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
     var topPagination by remember { mutableStateOf(Pagination(initialPage, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(initialPage) }
-    var pageRequest by remember { mutableIntStateOf(initialPage) }
+    var page by rememberSaveable { mutableIntStateOf(initialPage) }
+    var pageRequest by rememberSaveable { mutableIntStateOf(initialPage) }
     var postPages by remember { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -106,6 +109,9 @@ fun ThreadScreen(
     var scrollArmed by remember { mutableStateOf(settings.infiniteScroll == "on") }
     var userGestured by remember { mutableStateOf(false) }
     var reactions by remember { mutableStateOf<List<Reaction>>(emptyList()) }
+    var unreadResolved by rememberSaveable { mutableStateOf(!initialUnread) }
+    var localFocusId by rememberSaveable { mutableStateOf(0L) }
+    val effectiveFocus = localFocusId.takeIf { it > 0L } ?: focusPostId
 
     var replyText by remember { mutableStateOf("") }
     var replyAttachmentKey by remember { mutableStateOf<String?>(null) }
@@ -123,7 +129,10 @@ fun ThreadScreen(
     var showEditThread by remember { mutableStateOf(false) }
     var showMoveThread by remember { mutableStateOf(false) }
     var showDeleteThread by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    val listState = rememberRestorableListState(
+        ready = thread != null && posts.isNotEmpty(),
+        resetKey = "thread-$threadId"
+    )
     val sentinelVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == "infinite-sentinel" }
 
     LaunchedEffect(settings.infiniteScroll) {
@@ -136,12 +145,6 @@ fun ThreadScreen(
 
     fun reloadCurrent() {
         pageRequest = page
-        reload++
-    }
-
-    fun goToPage(target: Int) {
-        page = target
-        pageRequest = target
         reload++
     }
 
@@ -192,7 +195,21 @@ fun ThreadScreen(
         scrollArmed = settings.infiniteScroll == "on"
         userGestured = false
         try {
-            val res = graph.api.thread(threadId, pageRequest)
+            var requestPage = pageRequest
+            if (!unreadResolved) {
+                unreadResolved = true
+                try {
+                    val target = graph.api.resolveUnreadTarget(threadId)
+                    if (target.postId != null) localFocusId = target.postId
+                    if (target.page > 1) {
+                        requestPage = target.page
+                        page = target.page
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { }
+            }
+            val res = graph.api.thread(threadId, requestPage)
             val t = Thread.from(res.obj("thread"))
             thread = t
             val list = Post.list(res)
@@ -220,9 +237,9 @@ fun ThreadScreen(
                     warnings = w.objList("warnings")
                 } catch (_: Exception) { }
             }
-            if (focusPostId != null && pageRequest == 1 && list.none { it.postId == focusPostId } && pg.lastPage > 1) {
+            if (effectiveFocus != null && pageRequest == 1 && page == 1 && list.none { it.postId == effectiveFocus } && pg.lastPage > 1) {
                 try {
-                    val postRes = graph.api.post(focusPostId)
+                    val postRes = graph.api.post(effectiveFocus)
                     val postObj = postRes.obj("post") ?: postRes
                     val position = postObj.int("position")
                     val perPage = pg.perPage.takeIf { it > 0 } ?: 20
@@ -258,9 +275,10 @@ fun ThreadScreen(
         }
     }
 
-    LaunchedEffect(posts, focusPostId) {
-        if (focusPostId == null || posts.isEmpty()) return@LaunchedEffect
-        val index = posts.indexOfFirst { it.postId == focusPostId }
+    LaunchedEffect(posts, effectiveFocus) {
+        val focus = effectiveFocus ?: return@LaunchedEffect
+        if (posts.isEmpty()) return@LaunchedEffect
+        val index = posts.indexOfFirst { it.postId == focus }
         if (index >= 0) {
             try { listState.animateScrollToItem(index + 1) } catch (_: Exception) { }
         }
@@ -433,7 +451,7 @@ fun ThreadScreen(
                         }
                     }
                     if (topPagination.lastPage > 1) {
-                        PaginationBar(topPagination, onPage = { goToPage(it) }, compact = true)
+                        PaginationBar(topPagination, onPage = { onOpenPage(it) }, compact = true)
                     }
                 }
             }
@@ -514,7 +532,7 @@ fun ThreadScreen(
                 if (pagination.lastPage > 1) {
                     PaginationBar(
                         pagination,
-                        onPage = { goToPage(it) },
+                        onPage = { onOpenPage(it) },
                         compact = true,
                         showScrollArm = settings.infiniteScroll == "manual" && page < pagination.lastPage,
                         scrollArmed = scrollArmed,

@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvImage
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.openUrl
+import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
@@ -76,7 +78,7 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<Conversation>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(1) }
+    var page by rememberSaveable { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -102,7 +104,13 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
         }
     }
 
+    val listState = rememberRestorableListState(
+        ready = !loading && conversations.isNotEmpty(),
+        resetKey = "dms-$page"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -232,7 +240,7 @@ fun ConversationScreen(
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var messages by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
-    var page by remember { mutableIntStateOf(1) }
+    var page by rememberSaveable { mutableIntStateOf(1) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -266,7 +274,13 @@ fun ConversationScreen(
         }
     }
 
+    val listState = rememberRestorableListState(
+        ready = !loading && messages.isNotEmpty(),
+        resetKey = "conv-$conversationId-$page"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

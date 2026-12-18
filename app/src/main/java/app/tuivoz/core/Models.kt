@@ -63,6 +63,7 @@ data class Thread(
     val viewCount: Int,
     val sticky: Boolean,
     val isUnread: Boolean,
+    val visitorReadDate: Long,
     val isWatching: Boolean,
     val discussionOpen: Boolean,
     val canReply: Boolean,
@@ -72,6 +73,9 @@ data class Thread(
     val prefixTitle: String,
     val raw: JSONObject? = null
 ) {
+    val lastPage: Int
+        get() = maxOf(1, (replyCount + 20) / 20)
+
     companion object {
         fun from(o: JSONObject?): Thread? {
             if (o == null) return null
@@ -96,6 +100,7 @@ data class Thread(
                 viewCount = o.int("view_count"),
                 sticky = o.bool("sticky"),
                 isUnread = o.bool("is_unread"),
+                visitorReadDate = o.long("visitor_read_date"),
                 isWatching = o.bool("is_watching"),
                 discussionOpen = o.bool("discussion_open", true),
                 canReply = o.bool("can_reply", true),

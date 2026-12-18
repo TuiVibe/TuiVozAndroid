@@ -42,6 +42,7 @@ import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
+import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
 
@@ -92,8 +93,10 @@ fun HomeScreen(
         error != null && catalog == null -> ErrorBox(error.orEmpty(), Modifier.fillMaxSize()) { reload++ }
         catalog != null -> {
             val blocks = buildHomeBlocks(catalog!!)
+            val listState = rememberRestorableListState(ready = true, resetKey = "home")
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().background(tv.pageBg),
                 contentPadding = PaddingValues(bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
