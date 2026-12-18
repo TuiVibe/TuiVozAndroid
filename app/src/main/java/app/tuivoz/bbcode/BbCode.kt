@@ -11,7 +11,7 @@ private data class SigTag(
     val arg: String,
     val attrs: String,
     val children: MutableList<SigNode> = mutableListOf()
-) : SigNode()
+) : SigNode
 
 private val sigTagRe = Regex("\\[(/?)([a-z*]+)([^\\]]*)\\]", RegexOption.IGNORE_CASE)
 private val sigAtomicTags = setOf("code", "icode", "php", "html", "plain")
