@@ -54,6 +54,7 @@ import app.tuivoz.core.long
 import app.tuivoz.core.obj
 import app.tuivoz.core.objList
 import app.tuivoz.core.str
+import app.tuivoz.data.resolveUnreadTarget
 import app.tuivoz.filters.FilterEngine
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.ui.components.Block

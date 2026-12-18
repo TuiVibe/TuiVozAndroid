@@ -31,7 +31,7 @@ private fun joinUrl(base: String, raw: String): String {
     }
 }
 
-private fun postLocationTarget(api: TuiVozApi, postId: Long, focusPostId: Long, fallback: String): NavTarget {
+private suspend fun postLocationTarget(api: TuiVozApi, postId: Long, focusPostId: Long, fallback: String): NavTarget {
     return try {
         val res = api.post(postId)
         val obj = res.obj("post") ?: res

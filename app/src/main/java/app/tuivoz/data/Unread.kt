@@ -3,6 +3,7 @@ package app.tuivoz.data
 
 import app.tuivoz.core.Post
 import app.tuivoz.core.Thread
+import app.tuivoz.core.obj
 import kotlinx.coroutines.CancellationException
 
 data class UnreadTarget(val page: Int, val postId: Long?)
