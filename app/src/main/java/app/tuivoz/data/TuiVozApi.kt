@@ -1,6 +1,7 @@
 /** Complete JSON API v1 client for TuiVoz host. */
 package app.tuivoz.data
 
+import android.net.Uri
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Prefs
 import app.tuivoz.core.SecureSessionStore
@@ -29,6 +30,8 @@ class ApiException(
 ) : Exception(message)
 
 data class DownloadedImage(val bytes: ByteArray, val contentType: String, val filename: String = "", val totalBytes: Long = 0L)
+
+data class DownloadedFile(val bytes: ByteArray, val contentType: String, val filename: String = "")
 
 class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
     private val client = OkHttpClient.Builder()
@@ -464,6 +467,57 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
             val bytes = res.body?.bytes() ?: throw ApiException("image_download_failed", "Ảnh rỗng.", res.code)
             val total = res.header("X-Image-Total")?.trim()?.toLongOrNull() ?: 0L
             DownloadedImage(bytes, type, filename, total)
+        }
+    }
+
+    suspend fun attachmentDownload(attachmentId: Long, inline: Boolean = false): DownloadedFile = withContext(Dispatchers.IO) {
+        val base = baseUrl.trimEnd('/')
+        val endpoint = "$base/api/attachment-download".toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("id", attachmentId.toString())
+            ?.apply { if (inline) addQueryParameter("name", "x") }
+            ?.build() ?: throw ApiException("bad_base_url", "API base URL không hợp lệ.", 0)
+        val builder = Request.Builder()
+            .url(endpoint)
+            .header("Accept", "*/*")
+            .header("User-Agent", BROWSER_UA)
+        token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
+        val response = try {
+            client.newCall(builder.build()).execute()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
+        }
+        response.use { res ->
+            res.header("X-Voz-Session")?.takeIf { it.isNotBlank() }?.let { rotated -> token = rotated }
+            val type = res.header("Content-Type").orEmpty().substringBefore(';').trim()
+            val bytes = res.body?.bytes().orEmpty()
+            if (!res.isSuccessful || bytes.isEmpty() || type.contains("json", ignoreCase = true)) {
+                val raw = String(bytes, Charsets.UTF_8).take(400)
+                val message = runCatching {
+                    val obj = JSONObject(raw)
+                    val err = obj.opt("error")
+                    when (err) {
+                        is JSONObject -> err.optString("message").takeIf { it.isNotBlank() }
+                        is String -> err.takeIf { it.isNotBlank() }
+                        else -> null
+                    } ?: obj.optString("message").takeIf { it.isNotBlank() }
+                }.getOrNull() ?: raw.take(200)
+                throw ApiException(
+                    "attachment_download_failed",
+                    message.ifBlank { "Không tải được tệp đính kèm." },
+                    res.code
+                )
+            }
+            val name = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+                .find(res.header("Content-Disposition").orEmpty())
+                ?.groupValues?.get(1)
+                ?.let { runCatching { Uri.decode(it) }.getOrNull() }
+                ?: Regex("filename=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+                    .find(res.header("Content-Disposition").orEmpty())
+                    ?.groupValues?.get(1)
+                ?: ""
+            DownloadedFile(bytes, type, name)
         }
     }
 

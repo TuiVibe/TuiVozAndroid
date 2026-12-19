@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +56,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -106,10 +110,68 @@ fun openUrl(context: android.content.Context, url: String) {
     }
 }
 
+/** Optional in-app link handler provided by the navigation root. */
+val LocalLinkHandler = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** True only while the hosting nav entry is the visible screen (hidden stack entries stay composed). */
+val LocalScreenActive = staticCompositionLocalOf { true }
+
+@Composable
+fun rememberLinkHandler(): (String) -> Unit {
+    val handler = LocalLinkHandler.current
+    val context = LocalContext.current
+    return remember(handler, context) {
+        { url -> if (handler != null) handler(url) else openUrl(context, url) }
+    }
+}
+
 fun parseHexColor(hex: String, fallback: Color): Color = try {
     Color(android.graphics.Color.parseColor(hex))
 } catch (_: Exception) {
     fallback
+}
+
+private fun validHex(value: String, fallback: String): String =
+    if (Regex("^#[\\da-fA-F]{3}([\\da-fA-F]{3})?$").matches(value)) value else fallback
+
+/** User banners/badges matching web userBadges.js. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun UserBadges(
+    user: User?,
+    modifier: Modifier = Modifier
+) {
+    val badges = user?.banners.orEmpty()
+    if (badges.isEmpty()) return
+    val uiScale = LocalUiScale.current
+    androidx.compose.foundation.layout.FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        badges.forEach { badge ->
+            val bgHex = if (badge.text.lowercase() == "tayto") "#dfe7f6" else validHex(badge.background, "#dfe7f6")
+            val fgHex = validHex(badge.color, "#23497b")
+            val bg = parseHexColor(bgHex, Color(0xFFDFE7F6))
+            val fg = parseHexColor(fgHex, Color(0xFF23497B))
+            val border = androidx.compose.ui.graphics.lerp(bg, fg, 0.2f)
+            Box(
+                modifier = Modifier
+                    .background(bg, RoundedCornerShape(2.dp))
+                    .border(1.dp, border, RoundedCornerShape(2.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = badge.text,
+                    color = fg,
+                    fontSize = (12 * uiScale).sp,
+                    lineHeight = (18 * uiScale).sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -598,4 +660,51 @@ private fun PageJumpButton(lastPage: Int, mobile: Boolean, onGo: (Int) -> Unit) 
 @Composable
 fun DividerLine(modifier: Modifier = Modifier, color: Color? = null) {
     Box(modifier.fillMaxWidth().height(1.dp).background(color ?: tvColors().borderFaint))
+}
+
+@Composable
+fun DashedDividerLine(modifier: Modifier = Modifier, color: Color? = null) {
+    val lineColor = color ?: tvColors().borderFaint
+    Canvas(modifier.fillMaxWidth().height(1.dp)) {
+        val stroke = 1.dp.toPx()
+        drawLine(
+            color = lineColor,
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = stroke,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+        )
+    }
+}
+
+data class BreadcrumbItem(
+    val label: String,
+    val onClick: (() -> Unit)? = null
+)
+
+@Composable
+fun BreadcrumbTrail(
+    items: List<BreadcrumbItem>,
+    modifier: Modifier = Modifier,
+    merged: Boolean = false
+) {
+    val tv = tvColors()
+    val lineHeight = if (merged) 15.sp else 21.sp
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        items.forEachIndexed { index, crumb ->
+            if (index > 0) {
+                Text(" › ", color = tv.chromeDimmed, fontSize = 14.sp, lineHeight = lineHeight)
+            }
+            val onClick = crumb.onClick
+            Text(
+                crumb.label,
+                color = tv.navFg,
+                fontSize = 14.sp,
+                lineHeight = lineHeight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (onClick != null) Modifier.clickable { onClick() } else Modifier
+            )
+        }
+    }
 }

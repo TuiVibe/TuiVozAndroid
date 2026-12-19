@@ -1,9 +1,12 @@
 /** HTML/BBCode post body renderer using TextView + Coil image getter. */
 package app.tuivoz.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -33,11 +36,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +64,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,13 +72,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
+import app.tuivoz.bbcode.SmilieHtml
 import app.tuivoz.core.Attachment
 import app.tuivoz.core.Fmt
+import app.tuivoz.core.Smilie
 import app.tuivoz.core.dataSavingSafeImageSrc
+import app.tuivoz.core.str
 import app.tuivoz.data.DownloadedImage
 import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.typefaceFor
+import app.tuivoz.webview.EmbedWebView
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.imageLoader
@@ -138,9 +148,106 @@ private class RemoteDrawable(
     override fun getIntrinsicHeight(): Int = targetHeight
 }
 
+private class SmilieDrawable(
+    private var bitmap: Bitmap?,
+    logicalWidthDp: Int,
+    logicalHeightDp: Int,
+    density: Float
+) : Drawable() {
+    private var alphaValue = 255
+    private var colorFilterValue: ColorFilter? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dst = Rect()
+    private val targetWidth = maxOf(1, (logicalWidthDp * density).toInt())
+    private val targetHeight = maxOf(1, (logicalHeightDp * density).toInt())
+
+    init {
+        setBounds(0, 0, targetWidth, targetHeight)
+    }
+
+    fun setBitmap(value: Bitmap?) {
+        bitmap = value
+        invalidateSelf()
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bitmap ?: return
+        dst.set(bounds)
+        paint.alpha = alphaValue
+        paint.colorFilter = colorFilterValue
+        canvas.drawBitmap(b, null, dst, paint)
+    }
+
+    override fun setAlpha(alpha: Int) { alphaValue = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { colorFilterValue = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    override fun getIntrinsicWidth(): Int = targetWidth
+    override fun getIntrinsicHeight(): Int = targetHeight
+}
+
+private val smilieImgTagRe = Regex("<img\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val smilieSrcAttrRe = Regex("(?i)\\bsrc\\s*=\\s*\"([^\"]*)\"")
+
+private fun stripSmilieSizeMarker(html: String): String {
+    if (!html.contains("#tv=")) return html
+    return smilieImgTagRe.replace(html) { match ->
+        val tag = match.value
+        if (!isSmilieImg(tag)) {
+            tag
+        } else {
+            smilieSrcAttrRe.replace(tag) { src ->
+                val value = src.groupValues[1]
+                if (value.contains("#tv=")) "src=\"${value.substringBefore("#tv=")}\"" else src.value
+            }
+        }
+    }
+}
+
 private val LocalDataSaving = staticCompositionLocalOf { false }
 private val LocalAttachmentThumbs = staticCompositionLocalOf<Map<Long, Attachment>> { emptyMap() }
 private val LocalAllowImageDownload = staticCompositionLocalOf { true }
+
+private fun collectImageBlocks(rawHtml: String, out: MutableList<HtmlBlock>) {
+    for (block in parseBlocks(rawHtml)) {
+        if (block.imageUrl.isNotBlank()) out.add(block)
+        if (block.isQuote && block.quoteHtml.isNotBlank()) collectImageBlocks(block.quoteHtml, out)
+        if (block.isSpoiler && block.spoilerHtml.isNotBlank()) collectImageBlocks(block.spoilerHtml, out)
+    }
+}
+
+internal fun galleryItemsFromHtml(
+    html: String,
+    attachmentThumbs: Map<Long, Attachment> = emptyMap()
+): List<GalleryItem> {
+    val blocks = ArrayList<HtmlBlock>()
+    collectImageBlocks(html, blocks)
+    return blocks.map { block ->
+        val id = Fmt.attachmentIdFromUrl(block.imageUrl) ?: 0L
+        val att = attachmentThumbs[id]
+        GalleryItem(
+            url = block.imageUrl,
+            filename = att?.filename.orEmpty(),
+            attachmentId = id,
+            width = block.imageWidth ?: att?.width ?: 0,
+            height = block.imageHeight ?: att?.height ?: 0
+        )
+    }
+}
+
+/** Inline images in a post body, matching the order rendered on screen. */
+internal fun collectPostGalleryItems(
+    html: String?,
+    bbcode: String?,
+    apiBase: String,
+    attachmentThumbs: Map<Long, Attachment> = emptyMap()
+): List<GalleryItem> {
+    val raw = html?.takeIf { it.isNotBlank() } ?: BbCode.fallbackHtml(bbcode.orEmpty())
+    val normalized = normalizeHtml(raw, apiBase)
+    val restored = restoreSpoilersHtml(normalized, bbcode.orEmpty())
+    val sized = applyBbcodeImageSizes(restored, bbcode.orEmpty())
+    return galleryItemsFromHtml(stripSmilieSizeMarker(SmilieHtml.inject(sized, emptyList())), attachmentThumbs)
+}
 
 private class HtmlImageGetter(
     private val context: android.content.Context,
@@ -189,10 +296,17 @@ private class HtmlImageGetter(
                 holder
             } catch (_: Exception) { null }
         }
+        val proxy = TuiVozApp.graph.settings.settings.value.proxyImages
+        val smilieSize = smilieSizeSuffixRe.find(raw)
+        val cleanSmilie = raw.substringBefore("#tv=").trim()
+        val knownSmilieSize = SmilieCache.logicalSize(cleanSmilie)
+        if (smilieSize != null || knownSmilieSize != null) {
+            return smilieDrawable(raw, smilieSize, knownSmilieSize)
+        }
         val resolved = dataSavingSafeImageSrc(
             apiBase,
             raw,
-            TuiVozApp.graph.settings.settings.value.proxyImages,
+            proxy,
             dataSaving,
             attachmentThumbs
         )
@@ -218,14 +332,52 @@ private class HtmlImageGetter(
         }
         return placeholder
     }
+
+    private fun smilieDrawable(
+        raw: String,
+        marker: MatchResult?,
+        knownSize: Pair<Int, Int>?
+    ): Drawable {
+        val logicalWidth = marker?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }
+            ?: knownSize?.first ?: 24
+        val logicalHeight = marker?.groupValues?.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }
+            ?: knownSize?.second ?: 24
+        val cleanUrl = raw.substringBefore("#tv=").trim()
+        val targetUrl = SmilieCache.sharpUrl(cleanUrl)
+        val cachedBitmap = SmilieCache.cached(targetUrl) ?: SmilieCache.cached(cleanUrl)
+        val holder = SmilieDrawable(cachedBitmap, logicalWidth, logicalHeight, density)
+        cache[raw] = holder
+        if (cachedBitmap != null) return holder
+        val fallbackUrl = if (targetUrl != cleanUrl) cleanUrl else SmilieCache.fallbackFor(targetUrl)
+        val proxy = TuiVozApp.graph.settings.settings.value.proxyImages
+        scope.launch(Dispatchers.IO) {
+            val bitmap = SmilieCache.load(context, apiBase, targetUrl, fallbackUrl, proxy)
+            if (bitmap != null) {
+                scope.launch(Dispatchers.Main) {
+                    holder.setBitmap(bitmap)
+                    onImageLoaded()
+                }
+            }
+        }
+        return holder
+    }
 }
 
-private class TvLinkSpan(url: String, private val color: Int) : URLSpan(url) {
+private class TvLinkSpan(
+    private val targetUrl: String,
+    private val color: Int,
+    private val onClick: ((String) -> Unit)? = null
+) : URLSpan(targetUrl) {
     override fun updateDrawState(ds: TextPaint) {
         super.updateDrawState(ds)
         ds.color = color
         ds.linkColor = color
         ds.isUnderlineText = false
+    }
+
+    override fun onClick(widget: android.view.View) {
+        val handler = onClick
+        if (handler != null) handler(targetUrl) else super.onClick(widget)
     }
 }
 
@@ -238,6 +390,20 @@ private data class UnfurlData(
     val faviconUrl: String
 )
 
+private data class MediaEmbed(
+    val site: String = "",
+    val key: String = "",
+    val src: String = "",
+    val href: String = "",
+    val label: String = "",
+    val ratio: Float? = null,
+    val fixedHeightDp: Int? = null,
+    val maxWidthDp: Int = 560,
+    val videoSite: Boolean = false,
+    val oembed: Boolean = false,
+    val resolveDouyin: Boolean = false
+)
+
 private data class HtmlBlock(
     val textHtml: String? = null,
     val imageUrl: String = "",
@@ -245,6 +411,7 @@ private data class HtmlBlock(
     val imageWidth: Int? = null,
     val imageHeight: Int? = null,
     val unfurl: UnfurlData? = null,
+    val embed: MediaEmbed? = null,
     val quoteName: String = "",
     val quoteSourceText: String = "",
     val quoteSourceHref: String = "",
@@ -256,8 +423,15 @@ private data class HtmlBlock(
 )
 
 private val unfurlOpenRe = Regex("<div\\b[^>]*\\bclass\\s*=\\s*\"[^\"]*bbCodeBlock--unfurl[^\"]*\"[^>]*>", RegexOption.IGNORE_CASE)
+private val mediaDivOpenRe = Regex("<div\\b[^>]*(?:bbMediaWrapper|data-media-site-id\\s*=)[^>]*>", RegexOption.IGNORE_CASE)
+private val iframeOpenRe = Regex("<iframe\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val iframeCloseRe = Regex("</iframe\\s*>", RegexOption.IGNORE_CASE)
+private val fbVideoOpenRe = Regex("<div\\b[^>]*\\bclass\\s*=\\s*\"[^\"]*fb-video[^\"]*\"[^>]*>", RegexOption.IGNORE_CASE)
+private val anchorAllRe = Regex("<a\\b([^>]*)>([\\s\\S]*?)</a>", RegexOption.IGNORE_CASE)
 private val anchorImgRe = Regex("<a\\b([^>]*)>\\s*<img\\b([^>]*)>\\s*</a>", RegexOption.IGNORE_CASE)
 private val imgTagRe = Regex("<img\\b([^>]*)>", RegexOption.IGNORE_CASE)
+private val smilieImgRe = Regex("(?i)\\bclass\\s*=\\s*\"[^\"]*\\bsmilie\\b[^\"]*\"|\\bdata-smilie\\b")
+private val smilieSizeSuffixRe = Regex("#tv=(\\d+)x(\\d+)$")
 private val divTagRe = Regex("(?i)<(/?)div\\b[^>]*>")
 private val spoilerOpenRe = Regex("<details\\b[^>]*\\bclass\\s*=\\s*\"[^\"]*post-spoiler[^\"]*\"[^>]*>", RegexOption.IGNORE_CASE)
 private val detailsTagRe = Regex("(?i)<(/?)details\\b[^>]*>")
@@ -265,6 +439,8 @@ private val summaryTagRe = Regex("(?is)<summary\\b[^>]*>([\\s\\S]*?)</summary>")
 
 private fun indexOfTag(html: String, tag: String, start: Int): Int =
     html.indexOf(tag, start, ignoreCase = true)
+
+private fun isSmilieImg(tag: String): Boolean = smilieImgRe.containsMatchIn(tag)
 
 private fun attrValue(tag: String, name: String): String {
     val m = Regex("(?i)\\b${Regex.escape(name)}\\s*=\\s*\"([^\"]*)\"").find(tag) ?: return ""
@@ -457,6 +633,13 @@ private fun renderSpoilerTag(node: SpoilerTag): String {
             "<img src=\"https://voz.vn/attachments/$id/\" alt=\"Ảnh đính kèm\" />"
         } else ""
     }
+    if (tag == "media") {
+        val site = node.arg.trim().lowercase()
+        val key = spoilerPlain(node).trim()
+        if (site.isNotBlank() && key.isNotBlank()) {
+            return "<div data-media-site-id=\"${htmlEscape(site)}\" data-media-key=\"${htmlEscape(key)}\"></div>"
+        }
+    }
     if (tag == "embed") {
         val url = spoilerSafeUrl(spoilerPlain(node).trim())
         return if (url != null) "<a href=\"${htmlEscape(url)}\">${htmlEscape(url)}</a>" else ""
@@ -605,6 +788,229 @@ private fun cleanSegment(html: String): String {
     return s.trim()
 }
 
+private fun safeFrameSrc(raw: String): String? {
+    val value = raw.trim()
+    if (value.isEmpty()) return null
+    val uri = try { Uri.parse(value) } catch (_: Exception) { return null }
+    if (uri.scheme?.lowercase() != "https") return null
+    if (uri.userInfo != null || (uri.port > 0 && uri.port != 443)) return null
+    val host = uri.host?.lowercase().orEmpty()
+    val path = uri.path.orEmpty()
+    val allowed = when (host) {
+        "youtube.com", "www.youtube.com", "www.youtube-nocookie.com" ->
+            Regex("^/embed/[\\w-]+/?$").matches(path)
+        "player.vimeo.com" -> Regex("^/video/\\d+/?$").matches(path)
+        "www.dailymotion.com" -> Regex("^/embed/video/[\\w-]+/?$").matches(path)
+        "www.facebook.com" -> Regex("^/plugins/(?:video|post)\\.php$").matches(path)
+        "open.spotify.com" -> Regex("^/embed/(?:track|album|playlist|episode|show)/[\\w-]+/?$").matches(path)
+        "w.soundcloud.com" -> path == "/player" || path == "/player/"
+        "www.tiktok.com" -> Regex("^/(?:player/v1|embed/v2)/\\d+/?$").matches(path)
+        "open.douyin.com" -> Regex("^/player/video/?$").matches(path)
+        "platform.twitter.com" -> Regex("^/embed/Tweet\\.html$").matches(path)
+        "imgur.com" -> Regex("^/[\\w-]+/embed/?$").matches(path)
+        "www.redditmedia.com", "embed.reddit.com" ->
+            Regex("^/r/[\\w]+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(path)
+        else -> false
+    }
+    return if (allowed) value else null
+}
+
+private fun mediaSiteLabel(site: String): String = when (site.lowercase()) {
+    "twitter", "x" -> "X"
+    "youtube" -> "YouTube"
+    "vimeo" -> "Vimeo"
+    "tiktok" -> "TikTok"
+    "facebook" -> "Facebook"
+    "dailymotion" -> "Dailymotion"
+    "spotify" -> "Spotify"
+    "soundcloud" -> "SoundCloud"
+    "douyin" -> "Douyin"
+    "imgur" -> "Imgur"
+    "reddit" -> "Reddit"
+    "flickr" -> "Flickr"
+    else -> site.replaceFirstChar { it.uppercase() }
+}
+
+private fun buildMediaEmbed(siteRaw: String, keyRaw: String, iframeSrcRaw: String?): MediaEmbed? {
+    val site = siteRaw.trim().lowercase()
+    val key = keyRaw.trim()
+    val iframe = iframeSrcRaw?.let { safeFrameSrc(it) }
+    if (site.isEmpty()) {
+        if (iframe == null) return null
+        val host = Uri.parse(iframe).host.orEmpty()
+        val label = host.removePrefix("www.")
+        return MediaEmbed(
+            src = iframe,
+            href = iframe,
+            label = label,
+            ratio = 16f / 9f,
+            maxWidthDp = 560
+        )
+    }
+    val videoSite = site in setOf("youtube", "vimeo", "tiktok", "facebook", "twitter")
+    val siteLabel = mediaSiteLabel(site)
+    when (site) {
+        "youtube" -> {
+            val valid = Regex("^[\\w-]{11}$")
+            val id = if (valid.matches(key)) key else null
+            val src = iframe ?: id?.let { "https://www.youtube.com/embed/$it" } ?: return null
+            val href = id?.let { "https://www.youtube.com/watch?v=$it" } ?: src
+            return MediaEmbed(site, id ?: key, src, href, siteLabel, 16f / 9f, null, 560, true)
+        }
+        "vimeo" -> {
+            val id = key.takeIf { Regex("^\\d+$").matches(it) }
+            val src = iframe ?: id?.let { "https://player.vimeo.com/video/$it" } ?: return null
+            val href = id?.let { "https://vimeo.com/$it" } ?: src
+            return MediaEmbed(site, id ?: key, src, href, siteLabel, 16f / 9f, null, 560, true)
+        }
+        "dailymotion" -> {
+            val src = iframe ?: key.takeIf { Regex("^[\\w-]+$").matches(it) }
+                ?.let { "https://www.dailymotion.com/embed/video/$it" } ?: return null
+            val href = key.takeIf { it.isNotBlank() }?.let { "https://www.dailymotion.com/video/$it" } ?: src
+            return MediaEmbed(site, key, src, href, siteLabel, 16f / 9f, null, 560, false)
+        }
+        "facebook" -> {
+            val src = iframe ?: return null
+            val href = if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(key)) key else src
+            return MediaEmbed(site, key, src, href, siteLabel, 16f / 9f, null, 560, true)
+        }
+        "spotify" -> {
+            val src = iframe ?: return null
+            return MediaEmbed(site, key, src, src, siteLabel, 16f / 9f, null, 560, false)
+        }
+        "soundcloud" -> {
+            val src = iframe ?: return null
+            return MediaEmbed(site, key, src, src, siteLabel, 16f / 9f, null, 560, false)
+        }
+        "tiktok" -> {
+            val id = key.takeIf { Regex("^\\d{6,25}$").matches(it) }
+            val src = iframe ?: id?.let { "https://www.tiktok.com/player/v1/$it" } ?: return null
+            val href = id?.let { "https://www.tiktok.com/@_/video/$it" } ?: src
+            return MediaEmbed(site, id ?: key, src, href, siteLabel, 9f / 16f, null, 325, true)
+        }
+        "douyin" -> {
+            val id = key.takeIf { Regex("^\\d{6,25}$").matches(it) }
+            val src = iframe ?: id?.let { "https://open.douyin.com/player/video?vid=$it&autoplay=0" } ?: return null
+            val href = id?.let { "https://www.douyin.com/video/$it" } ?: src
+            return MediaEmbed(site, id ?: key, src, href, siteLabel, 325f / 735f, null, 325, true)
+        }
+        "twitter", "x" -> {
+            val id = key.takeIf { Regex("^\\d+$").matches(it) }
+            val src = iframe ?: id?.let { "https://platform.twitter.com/embed/Tweet.html?id=$it&dnt=true" } ?: return null
+            val href = id?.let { "https://x.com/i/status/$it" } ?: src
+            return MediaEmbed(site, id ?: key, src, href, siteLabel, null, 650, 550, site == "twitter")
+        }
+        "reddit" -> {
+            val path = key.takeIf { Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(it) }
+            val src = iframe ?: path?.let {
+                "https://www.redditmedia.com/r/$it?ref_source=embed&ref=share&embed=true"
+            } ?: return null
+            val href = path?.let { "https://www.reddit.com/r/$it" } ?: src
+            return MediaEmbed(site, path ?: key, src, href, siteLabel, null, 650, 550, false)
+        }
+        "imgur" -> {
+            val id = key.takeIf { Regex("^[\\w-]{5,12}$").matches(it) }
+            val src = iframe ?: id?.let { "https://imgur.com/$it/embed" } ?: return null
+            val href = id?.let { "https://imgur.com/$it" } ?: src
+            return MediaEmbed(site, id ?: key, src, href, siteLabel, null, 500, 560, false)
+        }
+        "flickr" -> {
+            if (!Regex("^[\\w-]{3,32}$").matches(key)) return null
+            if (iframe != null) return MediaEmbed(site, key, iframe, "https://flic.kr/p/$key", siteLabel)
+            return MediaEmbed(site, key, "", "https://flic.kr/p/$key", siteLabel, oembed = true)
+        }
+    }
+    if (iframe != null) {
+        val host = Uri.parse(iframe).host.orEmpty().removePrefix("www.")
+        return MediaEmbed(site, key, iframe, iframe, if (site == "") host else siteLabel, 16f / 9f, null, 560, videoSite)
+    }
+    return null
+}
+
+private fun parseMediaDiv(fragment: String, openTag: String): MediaEmbed? {
+    val site = attrValue(openTag, "data-media-site-id").lowercase()
+    val key = attrValue(openTag, "data-media-key").ifBlank { attrValue(openTag, "data-id") }
+    val iframeMatch = iframeOpenRe.find(fragment)
+    val iframeSrc = iframeMatch?.let { attrValue(it.value, "src") }
+    if (site == "facebook" && iframeSrc == null) {
+        parseFacebookDiv(fragment, openTag)?.let { return it }
+    }
+    buildMediaEmbed(site, key, iframeSrc)?.let { return it }
+    val fallbackHref = mediaFallbackHref(site, key)
+    if (fallbackHref.isBlank()) return null
+    return MediaEmbed(
+        site = site,
+        key = key,
+        href = fallbackHref,
+        label = mediaSiteLabel(site.ifBlank { Uri.parse(fallbackHref).host.orEmpty().removePrefix("www.") })
+    )
+}
+
+private fun mediaFallbackHref(siteRaw: String, keyRaw: String): String {
+    val site = siteRaw.trim().lowercase()
+    val key = keyRaw.trim()
+    if (key.isBlank()) return ""
+    if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(key)) return key
+    return when (site) {
+        "youtube" -> key.takeIf { Regex("^[\\w-]{11}$").matches(it) }?.let { "https://www.youtube.com/watch?v=$it" }
+        "vimeo" -> key.takeIf { Regex("^\\d+$").matches(it) }?.let { "https://vimeo.com/$it" }
+        "twitter", "x" -> key.takeIf { Regex("^\\d+$").matches(it) }?.let { "https://x.com/i/status/$it" }
+        "tiktok" -> key.takeIf { Regex("^\\d{6,25}$").matches(it) }?.let { "https://www.tiktok.com/@_/video/$it" }
+        "douyin" -> key.takeIf { Regex("^\\d{6,25}$").matches(it) }?.let { "https://www.douyin.com/video/$it" }
+        "facebook" -> key.takeIf { Regex("^\\d+$").matches(it) }?.let { "https://www.facebook.com/watch/?v=$it" }
+        "dailymotion" -> key.takeIf { Regex("^[\\w-]+$").matches(it) }?.let { "https://www.dailymotion.com/video/$it" }
+        "reddit" -> key.takeIf { Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(it) }
+            ?.let { "https://www.reddit.com/r/$it" }
+        "imgur" -> key.takeIf { Regex("^[\\w-]{5,12}$").matches(it) }?.let { "https://imgur.com/$it" }
+        "flickr" -> key.takeIf { Regex("^[\\w-]{3,32}$").matches(it) }?.let { "https://flic.kr/p/$it" }
+        else -> ""
+    }.orEmpty()
+}
+
+private fun parseFacebookDiv(fragment: String, openTag: String): MediaEmbed? {
+    val href = attrValue(openTag, "data-href").trim()
+        .ifBlank { Regex("(?i)\\bdata-href\\s*=\\s*\"([^\"]+)\"").find(fragment)?.groupValues?.getOrNull(1).orEmpty() }
+    if (!Regex("^https://(?:www\\.|m\\.)?facebook\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(href)) return null
+    val encoded = Uri.encode(href)
+    return buildMediaEmbed(
+        "facebook",
+        href,
+        "https://www.facebook.com/plugins/video.php?href=$encoded&show_text=false"
+    )
+}
+
+private fun douyinDirectId(href: String): String? {
+    val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return null
+    if (uri.scheme?.lowercase() != "https") return null
+    if (uri.userInfo != null || (uri.port > 0 && uri.port != 443)) return null
+    val host = uri.host?.lowercase().orEmpty()
+    val allowed = host in setOf("www.douyin.com", "douyin.com", "www.iesdouyin.com", "iesdouyin.com")
+    if (!allowed) return null
+    return Regex("/(?:share/)?video/(\\d{6,25})(?:[/?#]|$)")
+        .find(uri.path.orEmpty())
+        ?.groupValues
+        ?.getOrNull(1)
+}
+
+private fun isDouyinShortLink(href: String): Boolean {
+    val uri = runCatching { Uri.parse(href) }.getOrNull() ?: return false
+    if (uri.scheme?.lowercase() != "https") return false
+    if (uri.userInfo != null || (uri.port > 0 && uri.port != 443)) return false
+    return uri.host?.equals("v.douyin.com", ignoreCase = true) == true &&
+        Regex("^/[\\w-]{4,32}/?$").matches(uri.path.orEmpty())
+}
+
+private fun douyinMediaEmbed(id: String): MediaEmbed = MediaEmbed(
+    site = "douyin",
+    key = id,
+    src = "https://open.douyin.com/player/video?vid=$id&autoplay=0",
+    href = "https://www.douyin.com/video/$id",
+    label = "Douyin",
+    ratio = 325f / 735f,
+    maxWidthDp = 325,
+    videoSite = true
+)
+
 private fun normalizeHtml(raw: String, baseUrl: String): String {
     val base = baseUrl.trimEnd('/')
     var html = raw
@@ -644,22 +1050,76 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
         var pos = 0
         while (pos < segment.length) {
             val unfurlMatch = unfurlOpenRe.find(segment, pos)
-            val anchorMatch = anchorImgRe.find(segment, pos)
-            val imgMatch = imgTagRe.find(segment, pos)
+            val mediaDivMatch = mediaDivOpenRe.find(segment, pos)
+            val iframeMatch = iframeOpenRe.find(segment, pos)
+            val fbVideoMatch = fbVideoOpenRe.find(segment, pos)
+            var douyinAnchorMatch: MatchResult? = null
+            var douyinAnchorStart = Int.MAX_VALUE
+            for (candidate in anchorAllRe.findAll(segment, pos)) {
+                val href = attrValue("<a ${candidate.groupValues[1]}>", "href")
+                if (href.isBlank()) continue
+                if (douyinDirectId(href) == null && !isDouyinShortLink(href)) continue
+                if (mediaDivMatch != null && candidate.range.first in mediaDivMatch.range.first..mediaDivMatch.range.last) continue
+                if (iframeMatch != null && candidate.range.first in iframeMatch.range.first..iframeMatch.range.last) continue
+                if (fbVideoMatch != null && candidate.range.first in fbVideoMatch.range.first..fbVideoMatch.range.last) continue
+                douyinAnchorMatch = candidate
+                douyinAnchorStart = candidate.range.first
+                break
+            }
+            var anchorMatch: MatchResult? = null
+            var anchorStart = Int.MAX_VALUE
+            for (candidate in anchorImgRe.findAll(segment, pos)) {
+                val innerTag = "<img ${candidate.groupValues[2]}>"
+                if (isSmilieImg(innerTag)) continue
+                if (mediaDivMatch != null && candidate.range.first in mediaDivMatch.range.first..mediaDivMatch.range.last) continue
+                anchorMatch = candidate
+                anchorStart = candidate.range.first
+                break
+            }
+            var bestImg: MatchResult? = null
+            var bestImgStart = Int.MAX_VALUE
+            for (candidate in imgTagRe.findAll(segment, pos)) {
+                val tag = "<img ${candidate.groupValues[1]}>"
+                if (isSmilieImg(tag)) continue
+                if (anchorMatch != null && candidate.range.first in anchorStart..anchorMatch.range.last) continue
+                if (mediaDivMatch != null && candidate.range.first in mediaDivMatch.range.first..mediaDivMatch.range.last) continue
+                if (iframeMatch != null && candidate.range.first in iframeMatch.range.first..iframeMatch.range.last) continue
+                if (fbVideoMatch != null && candidate.range.first in fbVideoMatch.range.first..fbVideoMatch.range.last) continue
+                bestImg = candidate
+                bestImgStart = candidate.range.first
+                break
+            }
             var kind = 0
             var start = Int.MAX_VALUE
             if (unfurlMatch != null && unfurlMatch.range.first < start) {
                 kind = 1
                 start = unfurlMatch.range.first
             }
-            if (anchorMatch != null && anchorMatch.range.first < start) {
+            if (anchorMatch != null && anchorStart < start) {
                 kind = 2
-                start = anchorMatch.range.first
+                start = anchorStart
             }
-            if (imgMatch != null && imgMatch.range.first < start) {
+            if (bestImg != null && bestImgStart < start) {
                 kind = 3
-                start = imgMatch.range.first
+                start = bestImgStart
             }
+            if (mediaDivMatch != null && mediaDivMatch.range.first < start) {
+                kind = 4
+                start = mediaDivMatch.range.first
+            }
+            if (iframeMatch != null && iframeMatch.range.first < start) {
+                kind = 5
+                start = iframeMatch.range.first
+            }
+            if (fbVideoMatch != null && fbVideoMatch.range.first < start) {
+                kind = 6
+                start = fbVideoMatch.range.first
+            }
+            if (douyinAnchorMatch != null && douyinAnchorStart < start) {
+                kind = 7
+                start = douyinAnchorStart
+            }
+            val imgMatch = bestImg
             if (kind == 0) {
                 addText(segment.substring(pos))
                 break
@@ -694,7 +1154,7 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
                     )
                     pos = m.range.last + 1
                 }
-                else -> {
+                3 -> {
                     val m = imgMatch!!
                     val imgTag = "<img ${m.groupValues[1]}>"
                     val src = attrValue(imgTag, "src")
@@ -705,6 +1165,73 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
                             imageHeight = attrInt(imgTag, "data-bb-height") ?: attrInt(imgTag, "height")
                         )
                     )
+                    pos = m.range.last + 1
+                }
+                4 -> {
+                    val m = mediaDivMatch!!
+                    val openEnd = m.range.last + 1
+                    val end = findDivElementEnd(segment, start, openEnd)
+                    val tag = segment.substring(m.range)
+                    if (end < 0) {
+                        val parsed = parseMediaDiv(tag, tag)
+                        if (parsed != null) {
+                            blocks.add(HtmlBlock(embed = parsed))
+                            pos = openEnd
+                        } else {
+                            addText(segment.substring(start))
+                            break
+                        }
+                    } else {
+                        val fragment = segment.substring(start, end)
+                        val parsed = parseMediaDiv(fragment, tag)
+                        if (parsed != null) blocks.add(HtmlBlock(embed = parsed)) else addText(fragment)
+                        pos = end
+                    }
+                }
+                5 -> {
+                    val m = iframeMatch!!
+                    val src = attrValue(m.value, "src")
+                    buildMediaEmbed("", "", src)?.let { blocks.add(HtmlBlock(embed = it)) }
+                    val close = iframeCloseRe.find(segment, m.range.last + 1)
+                    pos = close?.range?.last?.plus(1) ?: (m.range.last + 1)
+                }
+                6 -> {
+                    val m = fbVideoMatch!!
+                    val openEnd = m.range.last + 1
+                    val end = findDivElementEnd(segment, start, openEnd)
+                    val tag = segment.substring(m.range)
+                    if (end < 0) {
+                        val parsed = parseFacebookDiv(segment.substring(start), tag)
+                        if (parsed != null) {
+                            blocks.add(HtmlBlock(embed = parsed))
+                            pos = openEnd
+                        } else {
+                            addText(segment.substring(start))
+                            break
+                        }
+                    } else {
+                        val fragment = segment.substring(start, end)
+                        val parsed = parseFacebookDiv(fragment, tag)
+                        if (parsed != null) blocks.add(HtmlBlock(embed = parsed)) else addText(fragment)
+                        pos = end
+                    }
+                }
+                else -> {
+                    val m = douyinAnchorMatch!!
+                    val href = attrValue("<a ${m.groupValues[1]}>", "href")
+                    val directId = douyinDirectId(href)
+                    val embed = if (directId != null) {
+                        douyinMediaEmbed(directId)
+                    } else {
+                        MediaEmbed(
+                            site = "douyin",
+                            href = href,
+                            label = "Douyin",
+                            videoSite = true,
+                            resolveDouyin = true
+                        )
+                    }
+                    blocks.add(HtmlBlock(embed = embed))
                     pos = m.range.last + 1
                 }
             }
@@ -799,7 +1326,7 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
     return blocks
 }
 
-private fun styleLinks(parsed: Spanned, linkColor: Int): Spanned {
+private fun styleLinks(parsed: Spanned, linkColor: Int, onClick: ((String) -> Unit)? = null): Spanned {
     val builder = SpannableStringBuilder(parsed)
     val spans = builder.getSpans(0, builder.length, URLSpan::class.java)
     for (span in spans) {
@@ -808,7 +1335,7 @@ private fun styleLinks(parsed: Spanned, linkColor: Int): Spanned {
         val flags = builder.getSpanFlags(span)
         if (start >= 0 && end >= 0) {
             builder.removeSpan(span)
-            builder.setSpan(TvLinkSpan(span.url, linkColor), start, end, flags)
+            builder.setSpan(TvLinkSpan(span.url, linkColor, onClick), start, end, flags)
         }
     }
     return builder
@@ -826,6 +1353,7 @@ private fun PostImageBlock(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val openLink = rememberLinkHandler()
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val config = LocalConfiguration.current
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -864,7 +1392,7 @@ private fun PostImageBlock(
     val baseModifier = modifier.then(sizeModifier)
     val clickModifier = when {
         onClick != null -> baseModifier.clickable { onClick() }
-        href.isNotBlank() -> baseModifier.clickable { openUrl(context, href) }
+        href.isNotBlank() -> baseModifier.clickable { openLink(href) }
         else -> baseModifier
     }
     val downloader: (() -> Unit)? = if (showDownload && allowDownload && settings.imageDownload) {
@@ -968,12 +1496,226 @@ private fun PostImageBlock(
 }
 
 @Composable
+private fun MediaEmbedBlock(
+    embed: MediaEmbed,
+    modifier: Modifier = Modifier,
+    active: Boolean = true
+) {
+    val tv = tvColors()
+    val dataSaving = LocalDataSaving.current
+    if (embed.oembed) {
+        OEmbedBlock(embed = embed, modifier = modifier, active = active)
+        return
+    }
+    if (embed.resolveDouyin) {
+        DouyinLinkBlock(embed = embed, modifier = modifier, active = active)
+        return
+    }
+    if (embed.src.isBlank()) {
+        if (embed.href.isBlank()) return
+        val openLink = rememberLinkHandler()
+        Text(
+            text = "Mở trên ${embed.label.ifBlank { "nguồn gốc" }}",
+            color = tv.link,
+            fontSize = 12.sp,
+            modifier = modifier
+                .padding(vertical = 8.dp)
+                .clickable { openLink(embed.href) }
+        )
+        return
+    }
+    val openLink = rememberLinkHandler()
+    val apiBase = TuiVozApp.graph.api.baseUrl
+    val defer = dataSaving && embed.videoSite
+    var activated by remember(embed.src) { mutableStateOf(!defer) }
+    LaunchedEffect(defer) {
+        if (defer) activated = false else activated = true
+    }
+    val frameModifier = if (embed.ratio != null) {
+        Modifier.fillMaxWidth().aspectRatio(embed.ratio)
+    } else {
+        Modifier.fillMaxWidth().height((embed.fixedHeightDp ?: 500).dp)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = embed.maxWidthDp.dp)
+                .then(frameModifier)
+                .clip(RoundedCornerShape(4.dp))
+                .background(tv.contentBg)
+                .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+        ) {
+            if (activated) {
+                EmbedWebView(
+                    src = embed.src,
+                    modifier = Modifier.fillMaxSize(),
+                    baseUrl = apiBase,
+                    backgroundColor = tv.contentBg.toArgb(),
+                    active = active
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { activated = true }
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "▶ Nhấn để tải ${embed.label.ifBlank { "nội dung" }}",
+                        color = tv.link,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+        if (embed.href.isNotBlank()) {
+            Text(
+                text = "Mở trên ${embed.label.ifBlank { "nguồn gốc" }}",
+                color = tv.link,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .padding(top = 5.dp)
+                    .clickable { openLink(embed.href) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DouyinLinkBlock(
+    embed: MediaEmbed,
+    modifier: Modifier = Modifier,
+    active: Boolean = true
+) {
+    val tv = tvColors()
+    val openLink = rememberLinkHandler()
+    val dataSaving = LocalDataSaving.current
+    var resolved by remember(embed.href) { mutableStateOf<MediaEmbed?>(null) }
+    var failed by remember(embed.href) { mutableStateOf(false) }
+    LaunchedEffect(embed.href, dataSaving, active) {
+        if (!active || dataSaving || resolved != null) return@LaunchedEffect
+        failed = false
+        try {
+            val data = TuiVozApp.graph.api.douyin(embed.href)
+            val id = data.str("id")
+            if (Regex("^\\d{6,25}$").matches(id)) {
+                resolved = douyinMediaEmbed(id)
+            } else {
+                failed = true
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    val target = resolved
+    if (target != null) {
+        MediaEmbedBlock(embed = target, modifier = modifier, active = active)
+        return
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        if (!dataSaving) {
+            Text(
+                text = if (failed) "Không tải được video Douyin." else "Đang tải video Douyin…",
+                color = tv.dimmed,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+        Text(
+            text = "Mở trên Douyin",
+            color = tv.link,
+            fontSize = 12.sp,
+            modifier = Modifier.clickable { openLink(embed.href) }
+        )
+    }
+}
+
+private fun safeOembedImage(value: String): String? {
+    val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
+    if (uri.scheme?.lowercase() != "https") return null
+    if (uri.userInfo != null || (uri.port > 0 && uri.port != 443)) return null
+    val host = uri.host?.lowercase().orEmpty()
+    val allowed = Regex("^(?:live\\.staticflickr\\.com|staticflickr\\.com|farm(?:[1-6]|[89])\\.staticflickr\\.com)$")
+        .matches(host)
+    return if (allowed) value else null
+}
+
+@Composable
+private fun OEmbedBlock(
+    embed: MediaEmbed,
+    modifier: Modifier = Modifier,
+    active: Boolean = true
+) {
+    val tv = tvColors()
+    val openLink = rememberLinkHandler()
+    var imageUrl by remember(embed.site, embed.key) { mutableStateOf("") }
+    var title by remember(embed.site, embed.key) { mutableStateOf("") }
+    var webPage by remember(embed.site, embed.key) { mutableStateOf("") }
+    LaunchedEffect(embed.site, embed.key, active) {
+        if (!active || imageUrl.isNotBlank()) return@LaunchedEffect
+        try {
+            val data = TuiVozApp.graph.api.oembed(embed.site, embed.key)
+            val candidate = safeOembedImage(data.str("url").ifBlank { data.str("thumbnail_url") })
+            if (candidate != null) {
+                imageUrl = candidate
+                title = data.str("title")
+                data.str("web_page").takeIf { it.startsWith("https://www.flickr.com/") }?.let { webPage = it }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+    val targetHref = webPage.ifBlank { embed.href }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+    ) {
+        if (imageUrl.isNotBlank()) {
+            TvImage(
+                url = imageUrl,
+                contentDescription = title.ifBlank { "Flickr" },
+                modifier = Modifier
+                    .widthIn(max = 683.dp)
+                    .fillMaxWidth()
+                    .clickable { openLink(targetHref) },
+                contentScale = ContentScale.Fit
+            )
+        }
+        if (targetHref.isNotBlank()) {
+            Text(
+                text = if (embed.site == "flickr") "Xem trên Flickr" else "Mở trên ${embed.label.ifBlank { "nguồn gốc" }}",
+                color = tv.link,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .padding(top = 5.dp)
+                    .clickable { openLink(targetHref) }
+            )
+        }
+    }
+}
+
+@Composable
 private fun UnfurlCard(
     unfurl: UnfurlData,
     modifier: Modifier = Modifier
 ) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val openLink = rememberLinkHandler()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1015,7 +1757,7 @@ private fun UnfurlCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = unfurl.url.isNotBlank()) {
-                                if (unfurl.url.isNotBlank()) openUrl(context, unfurl.url)
+                                if (unfurl.url.isNotBlank()) openLink(unfurl.url)
                             }
                             .padding(bottom = 4.dp)
                     )
@@ -1086,6 +1828,7 @@ private fun HtmlTextView(
     val tv = tvColors()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val openLink = rememberLinkHandler()
     val apiBase = TuiVozApp.graph.api.baseUrl
     val dataSaving = LocalDataSaving.current
     val attachmentThumbs = LocalAttachmentThumbs.current
@@ -1125,7 +1868,7 @@ private fun HtmlTextView(
                 } catch (_: Exception) {
                     Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY)
                 }
-                view.text = styleLinks(parsed, linkColor)
+                view.text = styleLinks(parsed, linkColor, openLink)
             }
             render()
         }
@@ -1139,10 +1882,12 @@ private fun QuoteBlock(
     imageCache: ConcurrentHashMap<String, Drawable>,
     modifier: Modifier = Modifier,
     textColorOverride: Color? = null,
-    showDownload: Boolean = true
+    onImageClick: ((String) -> Unit)? = null,
+    showDownload: Boolean = true,
+    active: Boolean = true
 ) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val openLink = rememberLinkHandler()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1157,7 +1902,7 @@ private fun QuoteBlock(
         if (block.quoteSourceText.isNotBlank()) {
             var sourceModifier = Modifier.padding(bottom = 4.dp)
             if (block.quoteSourceHref.isNotBlank()) {
-                sourceModifier = sourceModifier.clickable { openUrl(context, block.quoteSourceHref) }
+                sourceModifier = sourceModifier.clickable { openLink(block.quoteSourceHref) }
             }
             Text(
                 text = block.quoteSourceText,
@@ -1182,7 +1927,9 @@ private fun QuoteBlock(
             fontSizeSp = 15f * postScale,
             imageCache = imageCache,
             textColorOverride = textColorOverride,
-            showDownload = showDownload
+            onImageClick = onImageClick,
+            showDownload = showDownload,
+            active = active
         )
     }
 }
@@ -1193,8 +1940,10 @@ private fun SpoilerBlock(
     fontSizeSp: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
     textColorOverride: Color? = null,
+    onImageClick: ((String) -> Unit)? = null,
     indent: Boolean = false,
-    showDownload: Boolean = true
+    showDownload: Boolean = true,
+    active: Boolean = true
 ) {
     val tv = tvColors()
     val postScale = LocalPostScale.current
@@ -1236,8 +1985,10 @@ private fun SpoilerBlock(
                 fontSizeSp = fontSizeSp,
                 imageCache = imageCache,
                 textColorOverride = textColorOverride,
+                onImageClick = onImageClick,
                 spoilerIndent = true,
-                showDownload = showDownload
+                showDownload = showDownload,
+                active = active
             )
         }
     }
@@ -1252,7 +2003,8 @@ private fun HtmlBlocksContent(
     textColorOverride: Color? = null,
     onImageClick: ((String) -> Unit)? = null,
     spoilerIndent: Boolean = false,
-    showDownload: Boolean = true
+    showDownload: Boolean = true,
+    active: Boolean = true
 ) {
     val blocks = remember(html) { parseBlocks(html) }
     Column(modifier = modifier.fillMaxWidth()) {
@@ -1264,8 +2016,10 @@ private fun HtmlBlocksContent(
                     fontSizeSp = fontSizeSp,
                     imageCache = imageCache,
                     textColorOverride = textColorOverride,
+                    onImageClick = onImageClick,
                     indent = spoilerIndent,
-                    showDownload = showDownload
+                    showDownload = showDownload,
+                    active = active
                 )
                 unfurl != null -> UnfurlCard(unfurl = unfurl)
                 block.imageUrl.isNotBlank() -> PostImageBlock(
@@ -1281,8 +2035,11 @@ private fun HtmlBlocksContent(
                     postScale = LocalPostScale.current,
                     imageCache = imageCache,
                     textColorOverride = textColorOverride,
-                    showDownload = showDownload
+                    onImageClick = onImageClick,
+                    showDownload = showDownload,
+                    active = active
                 )
+                block.embed != null -> MediaEmbedBlock(embed = block.embed!!, active = active)
                 block.textHtml != null -> HtmlTextView(
                     html = block.textHtml,
                     fontSizeSp = fontSizeSp,
@@ -1304,16 +2061,43 @@ fun BbCodeView(
     onImageClick: ((String) -> Unit)? = null,
     dataSaving: Boolean = false,
     attachmentThumbs: Map<Long, Attachment> = emptyMap(),
-    allowImageDownload: Boolean = true
+    allowImageDownload: Boolean = true,
+    enableGallery: Boolean = true,
+    active: Boolean = true
 ) {
     val postScale = LocalPostScale.current
     val apiBase = TuiVozApp.graph.api.baseUrl
+    val screenActive = LocalScreenActive.current
     val imageCache = remember { ConcurrentHashMap<String, Drawable>() }
-    val sourceHtml = remember(html, bbcode, apiBase) {
+    var smilies by remember { mutableStateOf<List<Smilie>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        try {
+            val loaded = TuiVozApp.graph.catalogs.smilies()
+            SmilieCache.register(loaded)
+            smilies = loaded
+        } catch (_: Exception) { }
+    }
+    val sourceHtml = remember(html, bbcode, apiBase, smilies) {
         val raw = html?.takeIf { it.isNotBlank() } ?: BbCode.fallbackHtml(bbcode.orEmpty())
         val normalized = normalizeHtml(raw, apiBase)
         val restored = restoreSpoilersHtml(normalized, bbcode.orEmpty())
-        applyBbcodeImageSizes(restored, bbcode.orEmpty())
+        val sized = applyBbcodeImageSizes(restored, bbcode.orEmpty())
+        stripSmilieSizeMarker(SmilieHtml.inject(sized, smilies))
+    }
+    val galleryItems = remember(sourceHtml, attachmentThumbs, enableGallery) {
+        if (enableGallery) galleryItemsFromHtml(sourceHtml, attachmentThumbs) else emptyList()
+    }
+    var localGalleryOpen by remember { mutableStateOf(false) }
+    var localGalleryStart by remember { mutableStateOf(0) }
+    val imageClick: ((String) -> Unit)? = remember(onImageClick, enableGallery, galleryItems) {
+        when {
+            onImageClick != null -> onImageClick
+            !enableGallery || galleryItems.isEmpty() -> null
+            else -> { url ->
+                localGalleryStart = galleryItems.indexOfFirst { it.url == url }.coerceAtLeast(0)
+                localGalleryOpen = true
+            }
+        }
     }
     CompositionLocalProvider(
         LocalDataSaving provides dataSaving,
@@ -1326,7 +2110,15 @@ fun BbCodeView(
             imageCache = imageCache,
             modifier = modifier,
             textColorOverride = textColorOverride,
-            onImageClick = onImageClick
+            onImageClick = imageClick,
+            active = active && screenActive
+        )
+    }
+    if (localGalleryOpen) {
+        GalleryOverlay(
+            items = galleryItems,
+            startIndex = localGalleryStart,
+            onDismiss = { localGalleryOpen = false }
         )
     }
 }

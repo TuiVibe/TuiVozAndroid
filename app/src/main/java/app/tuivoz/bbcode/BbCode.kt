@@ -75,6 +75,34 @@ private fun sigSafeFont(value: String): String? {
     }
 }
 
+/** Public watch URL for [MEDIA=<site>]key[/MEDIA], mirroring web editorCodec.js preview. */
+private fun mediaWatchUrl(site: String, key: String): String? {
+    val rawSite = site.trim().lowercase()
+    val k = key.trim()
+    return when {
+        rawSite == "douyin" ->
+            if (Regex("^\\d{6,25}$").matches(k)) "https://www.douyin.com/video/$k" else null
+        rawSite == "facebook" ->
+            if (Regex("^\\d+$").matches(k)) "https://www.facebook.com/watch/?v=$k" else null
+        rawSite == "dailymotion" ->
+            if (Regex("^[\\w-]+$").matches(k)) "https://www.dailymotion.com/video/$k" else null
+        rawSite == "flickr" ->
+            if (Regex("^[\\w-]{3,32}$").matches(k)) "https://flic.kr/p/$k" else null
+        rawSite == "youtube" && Regex("^[\\w-]{11}$").matches(k) -> "https://www.youtube.com/watch?v=$k"
+        rawSite == "twitter" || rawSite == "x" ->
+            if (Regex("^\\d+$").matches(k)) "https://x.com/i/status/$k" else null
+        rawSite == "tiktok" ->
+            if (Regex("^\\d+$").matches(k)) "https://www.tiktok.com/@_/video/$k" else null
+        rawSite == "reddit" ->
+            if (Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(k)) "https://www.reddit.com/r/$k" else null
+        rawSite == "imgur" ->
+            if (Regex("^[\\w-]{5,12}$").matches(k)) "https://imgur.com/$k" else null
+        rawSite == "vimeo" ->
+            if (Regex("^\\d+$").matches(k)) "https://vimeo.com/$k" else null
+        else -> sigSafeUrl(k)
+    }
+}
+
 private fun parseSigNodes(source: String): List<SigNode> {
     val root = SigTag("root", "", "")
     val stack = mutableListOf(root)
@@ -104,7 +132,7 @@ private fun parseSigNodes(source: String): List<SigNode> {
         ) trimmedArg.substring(1, trimmedArg.length - 1) else trimmedArg
         val node = SigTag(tag, arg, rawAttrs)
         stack.last().children.add(node)
-        if (tag == "hr") continue
+        if (tag == "hr" || tag == "br") continue
         if (tag in sigAtomicTags) {
             val close = Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE).find(source, offset)
             if (close != null) {
@@ -128,12 +156,37 @@ private fun renderSigNodes(nodes: List<SigNode>): String = buildString {
     }
 }
 
+private fun sigTextOf(nodes: List<SigNode>): String = buildString {
+    for (node in nodes) {
+        when (node) {
+            is SigText -> append(node.text)
+            is SigTag -> if (node.tag in sigAtomicTags) {
+                node.children.forEach { child -> if (child is SigText) append(child.text) }
+            } else {
+                append(sigTextOf(node.children))
+            }
+        }
+    }
+}
+
+private fun parseImageSize(attrs: String): Pair<Int?, Int?> {
+    val size = Regex("(?:^|\\s)(?:size\\s*=|=\\s*)\\s*\"?(\\d+)(?:x(\\d+))?\"?", RegexOption.IGNORE_CASE).find(attrs)
+    val widthAttr = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
+    val heightAttr = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
+    val sizeW = size?.groupValues?.get(1)?.toIntOrNull()
+    val sizeH = size?.groupValues?.get(2)?.toIntOrNull() ?: sizeW
+    val w = widthAttr?.groupValues?.get(1)?.toIntOrNull() ?: sizeW
+    val h = heightAttr?.groupValues?.get(1)?.toIntOrNull() ?: sizeH
+    return w to h
+}
+
 private fun renderSigTag(node: SigTag): String {
     val tag = node.tag
     if (tag == "*") return "<li>${renderSigNodes(node.children)}</li>"
     if (tag in sigAtomicTags) {
-        val raw = node.children.joinToString("") { if (it is SigText) it.text else "" }
-        return "<code>${sigEscape(raw)}</code>"
+        val raw = sigTextOf(node.children)
+        return if (tag == "icode" || tag == "plain") "<code>${sigEscape(raw)}</code>"
+        else "<pre>${sigEscape(raw)}</pre>"
     }
     val body = renderSigNodes(node.children)
     return when (tag) {
@@ -143,31 +196,76 @@ private fun renderSigTag(node: SigTag): String {
         "s" -> "<s>$body</s>"
         "hr" -> "<hr/>"
         "br" -> "<br/>"
+        "embed", "media" -> {
+            val rawText = sigTextOf(node.children).trim()
+            if (tag == "media" && node.arg.isNotBlank() && rawText.isNotBlank()) {
+                "<div data-media-site-id=\"${sigEscape(node.arg.lowercase())}\" data-media-key=\"${sigEscape(rawText)}\"></div>"
+            } else {
+                val url = if (tag == "media") mediaWatchUrl(node.arg, rawText) else sigSafeUrl(rawText)
+                if (url != null) "<a href=\"${sigEscape(url)}\">${sigEscape(url)}</a>" else body
+            }
+        }
         "left" -> "<div style=\"text-align:left\">$body</div>"
         "center" -> "<div style=\"text-align:center\">$body</div>"
         "right" -> "<div style=\"text-align:right\">$body</div>"
-        "list" -> "<ul>$body</ul>"
+        "justify" -> "<div style=\"text-align:justify\">$body</div>"
+        "list" -> {
+            val listTag = if (node.arg.trim() == "1") "ol" else "ul"
+            "<$listTag>$body</$listTag>"
+        }
+        "table" -> "<table>$body</table>"
+        "tr" -> "<tr>$body</tr>"
+        "td", "th" -> "<${node.tag}>$body</${node.tag}>"
         "color" -> sigSafeColor(node.arg)?.let { "<font color=\"$it\">$body</font>" } ?: body
         "size" -> sigSafeSize(node.arg)?.let { "<span style=\"font-size:$it\">$body</span>" } ?: body
         "font" -> sigSafeFont(node.arg)?.let { "<span style=\"font-family:$it\">$body</span>" } ?: body
         "url" -> {
-            val rawText = node.children.joinToString("") { child ->
-                when (child) {
-                    is SigText -> child.text
-                    is SigTag -> "[${child.tag}]"
-                }
-            }.trim()
+            val rawText = sigTextOf(node.children).trim()
             val href = sigSafeUrl(node.arg.ifBlank { rawText })
             if (href != null) {
                 val label = if (node.arg.isNotBlank()) body else sigEscape(href)
                 "<a href=\"${sigEscape(href)}\">$label</a>"
             } else body
         }
-        "img" -> {
-            val srcText = node.children.joinToString("") { if (it is SigText) it.text else "" }.trim()
-            sigSafeUrl(srcText)?.let { "<img src=\"${sigEscape(it)}\" />" } ?: ""
+        "user" -> {
+            val id = node.arg.trim()
+            if (!Regex("^[A-Za-z0-9._-]+$").matches(id)) body
+            else "<a href=\"${sigEscape("https://voz.vn/u/$id/")}\">$body</a>"
         }
-        "quote", "spoiler" -> body
+        "img" -> {
+            val srcText = sigTextOf(node.children).trim()
+            val (w, h) = parseImageSize(node.attrs)
+            val extra = buildString {
+                if (w != null && w > 0) append(" data-bb-width=\"$w\"")
+                if (h != null && h > 0) append(" data-bb-height=\"$h\"")
+            }
+            sigSafeUrl(srcText)?.let { "<img src=\"${sigEscape(it)}\"$extra />" } ?: ""
+        }
+        "attach" -> {
+            val id = Regex("\\d+").find(sigTextOf(node.children).trim())?.value
+            if (id == null) body else {
+                val (w, h) = parseImageSize(node.attrs)
+                val extra = buildString {
+                    if (w != null && w > 0) append(" data-bb-width=\"$w\"")
+                    if (h != null && h > 0) append(" data-bb-height=\"$h\"")
+                }
+                "<img src=\"https://voz.vn/attachments/$id/\" alt=\"Ảnh đính kèm\"$extra />"
+            }
+        }
+        "ispoiler" -> "<span style=\"background-color:#888;color:#888\">$body</span>"
+        "quote" -> {
+            val name = node.arg
+                .split(Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE))
+                .firstOrNull()
+                .orEmpty()
+                .trim()
+            if (name.isBlank()) "<blockquote>$body</blockquote>"
+            else "<blockquote class=\"xfBb-quote\" data-name=\"${sigEscape(name)}\">$body</blockquote>"
+        }
+        "spoiler" -> {
+            val title = node.arg.ifBlank { "Spoiler" }
+            "<details class=\"post-spoiler\"><summary>${sigEscape(title)}</summary>$body</details>"
+        }
         else -> sigEscape("[${node.tag}${node.attrs}]") + body + sigEscape("[/${node.tag}]")
     }
 }
@@ -180,11 +278,26 @@ data class BbImageTag(
     val raw: String
 )
 
+/** IMG or [ATTACH] media tag parsed for the visual editor. */
+data class BbMediaTag(
+    val range: IntRange,
+    val kind: BbMediaKind,
+    val url: String,
+    val attachId: Long?,
+    val width: Int?,
+    val height: Int?,
+    val attrs: String,
+    val raw: String
+)
+
+enum class BbMediaKind { IMG, ATTACH }
+
 object BbCode {
     private val quoteRe = Regex("\\[quote(?:=[^\\]]*)?\\][\\s\\S]*?\\[/quote\\]", RegexOption.IGNORE_CASE)
     private val tagRe = Regex("\\[/?[a-z*][^\\]]*\\]", RegexOption.IGNORE_CASE)
     private val quoteDepthRe = Regex("\\[(/?)quote(?:=[^\\]]*)?\\]", RegexOption.IGNORE_CASE)
     private val imageRe = Regex("\\[img([^\\]]*)\\]([\\s\\S]*?)\\[/img\\]", RegexOption.IGNORE_CASE)
+    private val mediaRe = Regex("\\[(img|attach)([^\\]]*)\\]([\\s\\S]*?)\\[/\\1\\]", RegexOption.IGNORE_CASE)
 
     fun toPlain(bbcode: String?): String =
         bbcode.orEmpty()
@@ -230,15 +343,29 @@ object BbCode {
         return "[IMG width=\"${w}px\"]$url[/IMG]"
     }
 
-    private fun parseImageSize(attrs: String): Pair<Int?, Int?> {
-        val size = Regex("(?:^|\\s)(?:size\\s*=|=\\s*)\\s*\"?(\\d+)(?:x(\\d+))?\"?", RegexOption.IGNORE_CASE).find(attrs)
-        val widthAttr = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
-        val heightAttr = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
-        val sizeW = size?.groupValues?.get(1)?.toIntOrNull()
-        val sizeH = size?.groupValues?.get(2)?.toIntOrNull() ?: sizeW
-        val w = widthAttr?.groupValues?.get(1)?.toIntOrNull() ?: sizeW
-        val h = heightAttr?.groupValues?.get(1)?.toIntOrNull() ?: sizeH
-        return w to h
+    /** Strips size/width/height attrs and appends the resized spec, matching web `sizedAttrs`. */
+    private fun sizedAttrs(rawAttrs: String, width: Int, height: Int?): String {
+        val w = width.coerceAtLeast(16)
+        val rest = rawAttrs
+            .replace(Regex("\\s*(?:size|width|height)\\s*=\\s*\"[^\"]*\"", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^\\s*=\\s*([a-zA-Z]+)\\s*")) { match -> " type=\"${match.groupValues[1]}\" " }
+            .replace(Regex("=\\s*\\d+(?:x\\d+)?"), "")
+            .trim()
+        val spec = if (height != null && height > 0 && abs(height - w) > 1) {
+            "size=\"${w}x${height}\""
+        } else {
+            "width=\"${w}px\""
+        }
+        return " " + (if (rest.isNotEmpty()) "$rest " else "") + spec
+    }
+
+    /** Rewrites an IMG/ATTACH tag with a new size, preserving non-size attributes and attachment ids. */
+    fun mediaBbcode(tag: BbMediaTag, width: Int, height: Int?): String {
+        val attrs = sizedAttrs(tag.attrs, width, height)
+        return when (tag.kind) {
+            BbMediaKind.IMG -> "[IMG$attrs]${tag.url}[/IMG]"
+            BbMediaKind.ATTACH -> "[ATTACH$attrs]${tag.attachId ?: 0L}[/ATTACH]"
+        }
     }
 
     fun imageTags(bbcode: String?): List<BbImageTag> {
@@ -248,6 +375,32 @@ object BbCode {
             if (url.isEmpty()) return@mapNotNull null
             val (w, h) = parseImageSize(match.groupValues[1])
             BbImageTag(match.range, url, w, h, match.value)
+        }.toList()
+    }
+
+    fun mediaTags(bbcode: String?): List<BbMediaTag> {
+        val source = bbcode.orEmpty()
+        return mediaRe.findAll(source).mapNotNull { match ->
+            val rawKind = match.groupValues[1].lowercase()
+            val attrs = match.groupValues[2]
+            val inner = match.groupValues[3].trim()
+            val (w, h) = parseImageSize(attrs)
+            if (rawKind == "img") {
+                if (inner.isEmpty()) return@mapNotNull null
+                BbMediaTag(match.range, BbMediaKind.IMG, inner, null, w, h, attrs, match.value)
+            } else {
+                val id = Regex("\\d+").find(inner)?.value?.toLongOrNull() ?: return@mapNotNull null
+                BbMediaTag(
+                    match.range,
+                    BbMediaKind.ATTACH,
+                    "https://voz.vn/attachments/$id/",
+                    id,
+                    w,
+                    h,
+                    attrs,
+                    match.value
+                )
+            }
         }.toList()
     }
 
@@ -265,37 +418,5 @@ object BbCode {
         return renderSigNodes(parseSigNodes(source))
     }
 
-    fun fallbackHtml(bbcode: String): String {
-        val escaped = bbcode
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-        var html = escaped
-        html = html.replace(Regex("\\[b\\]([\\s\\S]*?)\\[/b\\]", RegexOption.IGNORE_CASE), "<b>$1</b>")
-        html = html.replace(Regex("\\[i\\]([\\s\\S]*?)\\[/i\\]", RegexOption.IGNORE_CASE), "<i>$1</i>")
-        html = html.replace(Regex("\\[u\\]([\\s\\S]*?)\\[/u\\]", RegexOption.IGNORE_CASE), "<u>$1</u>")
-        html = html.replace(Regex("\\[s\\]([\\s\\S]*?)\\[/s\\]", RegexOption.IGNORE_CASE), "<s>$1</s>")
-        html = html.replace(Regex("\\[url=([^\\]]+)\\]([\\s\\S]*?)\\[/url\\]", RegexOption.IGNORE_CASE), "<a href=\"$1\">$2</a>")
-        html = html.replace(Regex("\\[url\\]([\\s\\S]*?)\\[/url\\]", RegexOption.IGNORE_CASE), "<a href=\"$1\">$1</a>")
-        html = imageRe.replace(html) { match ->
-            val url = match.groupValues[2].trim()
-            val (w, h) = parseImageSize(match.groupValues[1])
-            val extra = buildString {
-                if (w != null && w > 0) append(" data-bb-width=\"$w\"")
-                if (h != null && h > 0) append(" data-bb-height=\"$h\"")
-            }
-            "<img src=\"$url\"$extra />"
-        }
-        html = html.replace(Regex("\\[quote[^\\]]*\\]", RegexOption.IGNORE_CASE), "<blockquote>")
-        html = html.replace(Regex("\\[/quote\\]", RegexOption.IGNORE_CASE), "</blockquote>")
-        html = html.replace(Regex("\\[code[^\\]]*\\]", RegexOption.IGNORE_CASE), "<pre>")
-        html = html.replace(Regex("\\[/code\\]", RegexOption.IGNORE_CASE), "</pre>")
-        html = html.replace(Regex("\\[/(b|i|u|s|color|size|font)\\]", RegexOption.IGNORE_CASE), "")
-        html = html.replace(Regex("\\[(color|size|font)=[^\\]]+\\]", RegexOption.IGNORE_CASE), "")
-        html = html.replace(Regex("\\[\\*\\](.*?)(?=\\n|$)", RegexOption.MULTILINE), "• $1")
-        html = html.replace(Regex("\\[/(list|\\*)\\]", RegexOption.IGNORE_CASE), "")
-        html = html.replace(Regex("\\[list[^\\]]*\\]", RegexOption.IGNORE_CASE), "")
-        html = html.replace("\n", "<br/>")
-        return html
-    }
+    fun fallbackHtml(bbcode: String): String = signatureHtml(bbcode)
 }

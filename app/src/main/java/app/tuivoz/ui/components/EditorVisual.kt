@@ -8,6 +8,7 @@ import android.graphics.ColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -36,6 +37,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +54,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
+import app.tuivoz.bbcode.BbMediaKind
+import app.tuivoz.bbcode.BbMediaTag
+import app.tuivoz.core.Attachment
 import app.tuivoz.core.Fmt
+import app.tuivoz.core.Smilie
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.settings.typefaceFor
@@ -124,12 +130,121 @@ class VisualEditorController {
     }
 }
 
+internal abstract class BbVisualSpan(drawable: Drawable) :
+    DynamicDrawableSpan(DynamicDrawableSpan.ALIGN_BASELINE) {
+    abstract val rawTag: String
+}
+
+private data class SmilieToken(val range: IntRange, val code: String, val smilie: Smilie)
+
+private data class VisualToken(
+    val range: IntRange,
+    val media: BbMediaTag? = null,
+    val smilie: SmilieToken? = null,
+    val raw: String
+)
+
+private class SmilieMatcher(smilies: List<Smilie>) {
+    private val byCode: Map<String, Smilie>
+    private val pattern: Regex?
+
+    init {
+        val map = HashMap<String, Smilie>()
+        for (smilie in smilies) {
+            if (!smilie.imageUrl.startsWith("https://data.voz.vn/")) continue
+            for (code in smilie.codes) {
+                if (code.isNotBlank()) map[code] = smilie
+            }
+        }
+        byCode = map
+        pattern = if (map.isEmpty()) null else Regex(
+            map.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+        )
+    }
+
+    fun find(text: String, start: Int, end: Int): List<SmilieToken> {
+        val regex = pattern ?: return emptyList()
+        if (start >= end) return emptyList()
+        val segment = text.substring(start, end)
+        val out = ArrayList<SmilieToken>()
+        for (match in regex.findAll(segment)) {
+            val code = match.value
+            val smilie = byCode[code] ?: continue
+            val a = match.range.first
+            val b = match.range.last + 1
+            if (!code.startsWith(":") || !code.endsWith(":")) {
+                if (a > 0 && !segment[a - 1].isWhitespace()) continue
+                if (b < segment.length) {
+                    val next = segment[b]
+                    if (!next.isWhitespace() && next != '.' && next != ',' && next != '!' && next != '?') continue
+                }
+            }
+            out.add(SmilieToken((start + a)..(start + b - 1), code, smilie))
+        }
+        return out
+    }
+}
+
+private val visualSkipTags = setOf("code", "pre", "script", "style", "url", "user")
+
+private val bbcodeTokenRe = Regex("\\[(\\/?)([a-z*]+)([^\\]]*)\\]", RegexOption.IGNORE_CASE)
+
+private fun visualTokens(bbcode: String, matcher: SmilieMatcher): List<VisualToken> {
+    val media = BbCode.mediaTags(bbcode)
+    val out = ArrayList<VisualToken>()
+    var last = 0
+    fun addSmilies(start: Int, end: Int) {
+        if (start >= end) return
+        matcher.find(bbcode, start, end).forEach { token ->
+            out.add(VisualToken(token.range, smilie = token, raw = token.code))
+        }
+    }
+    fun addRange(start: Int, end: Int) {
+        if (start >= end) return
+        var pos = start
+        var skipTag: String? = null
+        var skipDepth = 0
+        for (match in bbcodeTokenRe.findAll(bbcode.substring(start, end))) {
+            val tagStart = start + match.range.first
+            val tagEnd = start + match.range.last + 1
+            val closing = match.groupValues[1].isNotEmpty()
+            val tag = match.groupValues[2].lowercase()
+            if (skipTag != null) {
+                if (tag == skipTag) {
+                    if (closing) {
+                        skipDepth--
+                    } else if (!match.value.trimEnd().endsWith("/]")) {
+                        skipDepth++
+                    }
+                    if (skipDepth <= 0) skipTag = null
+                }
+                pos = tagEnd
+                continue
+            }
+            addSmilies(pos, tagStart)
+            if (tag in visualSkipTags && !closing && !match.value.trimEnd().endsWith("/]")) {
+                skipTag = tag
+                skipDepth = 1
+            }
+            pos = tagEnd
+        }
+        addSmilies(pos, end)
+    }
+    for (tag in media) {
+        addRange(last, tag.range.first)
+        out.add(VisualToken(tag.range, media = tag, raw = tag.raw))
+        last = tag.range.last + 1
+    }
+    addRange(last, bbcode.length)
+    return out.sortedBy { it.range.first }
+}
+
 private fun bbcodeOffsetForVisualIndex(editable: Editable, index: Int): Int {
     var offset = 0
     var i = 0
     val limit = index.coerceIn(0, editable.length)
     while (i < limit) {
-        val span = editable.getSpans(i, i + 1, BbImageSpan::class.java).firstOrNull()
+        val span = editable.getSpans(i, i + 1, BbVisualSpan::class.java).firstOrNull()
         if (span != null && editable[i] == PLACEHOLDER_CHAR) {
             offset += span.rawTag.length
         } else {
@@ -140,11 +255,12 @@ private fun bbcodeOffsetForVisualIndex(editable: Editable, index: Int): Int {
     return offset
 }
 
-private fun visualIndexForBbcodeOffset(bbcode: String, offset: Int): Int {
+private fun visualIndexForBbcodeOffset(bbcode: String, offset: Int, smilies: List<Smilie>): Int {
     val target = offset.coerceIn(0, bbcode.length)
+    val matcher = SmilieMatcher(smilies)
     var visual = 0
     var last = 0
-    for (tag in BbCode.imageTags(bbcode)) {
+    for (tag in visualTokens(bbcode, matcher)) {
         if (tag.range.first >= target) break
         visual += tag.range.first - last
         if (target <= tag.range.last + 1) return visual + 1
@@ -159,7 +275,7 @@ private fun serializeVisual(editable: Editable): String {
     val out = StringBuilder()
     var i = 0
     while (i < editable.length) {
-        val spans = editable.getSpans(i, i + 1, BbImageSpan::class.java)
+        val spans = editable.getSpans(i, i + 1, BbVisualSpan::class.java)
         if (editable[i] == PLACEHOLDER_CHAR && spans.isNotEmpty()) {
             out.append(spans[0].rawTag)
         } else {
@@ -219,11 +335,19 @@ internal class VisualImageDrawable(
         val hDp: Int
         when {
             targetWidthDp != null && targetHeightDp != null -> {
-                wDp = targetWidthDp!!.coerceAtLeast(16)
-                hDp = targetHeightDp!!.coerceAtLeast(1)
+                val rawW = targetWidthDp!!.coerceAtLeast(16)
+                val rawH = targetHeightDp!!.coerceAtLeast(1)
+                if (rawW > maxWidthDp) {
+                    val scale = maxWidthDp.toFloat() / rawW.toFloat()
+                    wDp = maxWidthDp.coerceAtLeast(16)
+                    hDp = max(1, (rawH * scale).roundToInt())
+                } else {
+                    wDp = rawW
+                    hDp = rawH
+                }
             }
             targetWidthDp != null -> {
-                wDp = targetWidthDp!!.coerceAtLeast(16)
+                wDp = targetWidthDp!!.coerceIn(16, maxWidthDp)
                 hDp = max(1, (wDp * aspect).roundToInt())
             }
             targetHeightDp != null -> {
@@ -247,7 +371,7 @@ internal class VisualImageDrawable(
     }
 
     private fun load() {
-        val key = if (Fmt.isDataImage(url)) url else Fmt.imageSrc(apiBase, url, proxy)
+        val key = if (Fmt.isDataImage(url)) url else Fmt.postImageUrl(apiBase, url, proxy)
         val cached = visualBitmapCache.get(key)
         if (cached != null && !cached.isRecycled) {
             loaded = BitmapDrawable(context.resources, cached)
@@ -272,7 +396,12 @@ internal class VisualImageDrawable(
             if (Fmt.isDataImage(url)) {
                 Base64.decode(Fmt.dataImageBase64(url), Base64.DEFAULT)
             } else {
-                val request = Request.Builder().url(key).header("Accept", "image/*").build()
+                val builder = Request.Builder().url(key).header("Accept", "image/*").header("User-Agent", app.tuivoz.data.TuiVozApi.BROWSER_UA)
+                val isLocalApi = key.startsWith(apiBase.trimEnd('/') + "/")
+                if (isLocalApi) {
+                    TuiVozApp.graph.api.token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
+                }
+                val request = builder.build()
                 visualImageClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return null
                     response.body?.bytes()
@@ -327,12 +456,13 @@ internal class VisualImageDrawable(
 }
 
 internal class BbImageSpan(
-    val url: String,
+    val media: BbMediaTag,
     var widthDp: Int?,
     var heightDp: Int?,
-    var rawTag: String,
+    override var rawTag: String,
     val imageDrawable: VisualImageDrawable
-) : ImageSpan(imageDrawable, DynamicDrawableSpan.ALIGN_BASELINE) {
+) : BbVisualSpan(imageDrawable) {
+    val url: String get() = media.url
     val aspect: Float get() = imageDrawable.aspect
     val displayWidthDp: Int get() = imageDrawable.displayWidthDp
     val displayHeightDp: Int get() = imageDrawable.displayHeightDp
@@ -340,9 +470,59 @@ internal class BbImageSpan(
     fun updateSize(widthDp: Int, heightDp: Int?) {
         this.widthDp = widthDp
         this.heightDp = heightDp
-        rawTag = BbCode.imageBbcode(url, widthDp, heightDp)
+        rawTag = BbCode.mediaBbcode(media, widthDp, heightDp)
         imageDrawable.setTargetSize(widthDp, heightDp)
     }
+}
+
+private class BbSmilieSpan(
+    override val rawTag: String,
+    val drawable: SmilieEditDrawable
+) : BbVisualSpan(drawable)
+
+private class SmilieEditDrawable(
+    context: Context,
+    private val logicalWidth: Int,
+    private val logicalHeight: Int
+) : Drawable() {
+    private val density = context.resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dst = Rect()
+    var bitmap: Bitmap? = null
+        set(value) {
+            field = value
+            invalidateSelf()
+        }
+    private var alphaValue = 255
+    private var colorFilterValue: ColorFilter? = null
+    private val intrinsicW = max(1, (logicalWidth * density).roundToInt())
+    private val intrinsicH = max(1, (logicalHeight * density).roundToInt())
+
+    init {
+        setBounds(0, 0, intrinsicW, intrinsicH)
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bitmap ?: return
+        dst.set(bounds)
+        paint.alpha = alphaValue
+        paint.colorFilter = colorFilterValue
+        canvas.drawBitmap(b, null, dst, paint)
+    }
+
+    override fun setAlpha(alpha: Int) { alphaValue = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { colorFilterValue = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    override fun getIntrinsicWidth(): Int = intrinsicW
+    override fun getIntrinsicHeight(): Int = intrinsicH
+}
+
+private fun attachmentImageUrl(apiBase: String, id: Long, attachments: Map<Long, Attachment>): String {
+    val att = attachments[id]
+    val direct = att?.directUrl?.trim().orEmpty()
+    if (direct.startsWith("https://data.voz.vn/", ignoreCase = true)) return direct
+    return "$apiBase/api/attachment-download?id=$id&name=x"
 }
 
 private fun buildVisualContent(
@@ -350,29 +530,88 @@ private fun buildVisualContent(
     bbcode: String,
     proxy: Boolean,
     placeholderColor: Int,
+    attachments: Map<Long, Attachment>,
+    smilies: List<Smilie>,
     onChanged: () -> Unit
 ): SpannableStringBuilder {
     val sb = SpannableStringBuilder()
-    val tags = BbCode.imageTags(bbcode)
     val apiBase = TuiVozApp.graph.api.baseUrl
+    val matcher = SmilieMatcher(smilies)
     var last = 0
-    for (tag in tags) {
-        if (tag.range.first > last) sb.append(bbcode.substring(last, tag.range.first))
-        val drawable = VisualImageDrawable(
-            context = context,
-            url = tag.url,
-            apiBase = apiBase,
-            proxy = proxy,
-            placeholderColor = placeholderColor,
-            onChanged = onChanged,
-            initialWidthDp = tag.width,
-            initialHeightDp = tag.height
-        )
-        val span = BbImageSpan(tag.url, tag.width, tag.height, tag.raw, drawable)
+    for (token in visualTokens(bbcode, matcher)) {
+        if (token.range.first > last) sb.append(bbcode.substring(last, token.range.first))
         val start = sb.length
-        sb.append(PLACEHOLDER_CHAR)
-        sb.setSpan(span, start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        last = tag.range.last + 1
+        val media = token.media
+        if (media != null) {
+            val attachment = media.attachId?.let { attachments[it] }
+            val keepRaw = media.kind == BbMediaKind.ATTACH && attachment != null && !attachment.isImage
+            if (keepRaw) {
+                sb.append(media.raw)
+            } else {
+                val url = if (media.kind == BbMediaKind.ATTACH && media.attachId != null) {
+                    attachmentImageUrl(apiBase, media.attachId, attachments)
+                } else {
+                    media.url
+                }
+                val initialW = media.width ?: attachment?.width?.takeIf { it > 0 }
+                val initialH = media.height ?: attachment?.height?.takeIf { it > 0 }
+                val drawable = VisualImageDrawable(
+                    context = context,
+                    url = url,
+                    apiBase = apiBase,
+                    proxy = proxy,
+                    placeholderColor = placeholderColor,
+                    onChanged = onChanged,
+                    initialWidthDp = initialW,
+                    initialHeightDp = initialH
+                )
+                val span = BbImageSpan(media, initialW, initialH, media.raw, drawable)
+                sb.append(PLACEHOLDER_CHAR)
+                sb.setSpan(span, start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else {
+            val smilieToken = token.smilie
+            if (smilieToken != null) {
+                val smilie = smilieToken.smilie
+                val url = smilie.imageUrl
+                val sharp = SmilieCache.sharpUrl(url)
+                val w = smilie.width.takeIf { it > 0 } ?: 24
+                val h = smilie.height.takeIf { it > 0 } ?: 24
+                val drawable = SmilieEditDrawable(context, w, h)
+                val cachedSharp = SmilieCache.cached(sharp)
+                if (cachedSharp != null) {
+                    drawable.bitmap = cachedSharp
+                } else {
+                    val cachedPlain = SmilieCache.cached(url)
+                    if (cachedPlain != null) drawable.bitmap = cachedPlain
+                }
+                if (drawable.bitmap == null) {
+                    Thread {
+                        val loaded = runCatching {
+                            kotlinx.coroutines.runBlocking {
+                                SmilieCache.load(
+                                    context,
+                                    apiBase,
+                                    sharp,
+                                    SmilieCache.fallbackFor(sharp).ifEmpty { url },
+                                    proxy
+                                )
+                            }
+                        }.getOrNull()
+                        if (loaded != null) {
+                            visualMainHandler.post {
+                                drawable.bitmap = loaded
+                                onChanged()
+                            }
+                        }
+                    }.start()
+                }
+                val span = BbSmilieSpan(smilieToken.code, drawable)
+                sb.append(PLACEHOLDER_CHAR)
+                sb.setSpan(span, start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        last = token.range.last + 1
     }
     if (last < bbcode.length) sb.append(bbcode.substring(last))
     return sb
@@ -638,6 +877,8 @@ private class VisualEditText(context: Context) : EditText(context) {
 
 private class VisualEditorState {
     var lastSerialized: String? = null
+    var lastSmilies: List<Smilie>? = null
+    var lastAttachments: Map<Long, Attachment>? = null
     var updating = false
     var editText: EditText? = null
 }
@@ -649,7 +890,8 @@ fun VisualEditor(
     controller: VisualEditorController,
     modifier: Modifier = Modifier,
     placeholder: String = "",
-    minHeight: Dp = 100.dp
+    minHeight: Dp = 100.dp,
+    attachments: Map<Long, Attachment> = emptyMap()
 ) {
     val tv = tvColors()
     val context = LocalContext.current
@@ -661,6 +903,14 @@ fun VisualEditor(
     var badgeSpan by remember { mutableStateOf<BbImageSpan?>(null) }
     var resizeWidth by remember { mutableStateOf("") }
     var resizeError by remember { mutableStateOf<String?>(null) }
+    var smilies by remember { mutableStateOf<List<Smilie>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        try {
+            val loaded = TuiVozApp.graph.catalogs.smilies()
+            SmilieCache.register(loaded)
+            smilies = loaded
+        } catch (_: Exception) { }
+    }
     val density = LocalDensity.current.density
 
     fun emitVisual(editable: Editable) {
@@ -718,7 +968,7 @@ fun VisualEditor(
                 view.typeface = typefaceFor(context, fontName) ?: Typeface.DEFAULT
                 view.setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
                 view.setOverlayScale(uiScale)
-                if (state.lastSerialized != bbcode) {
+                if (state.lastSerialized != bbcode || state.lastSmilies !== smilies || state.lastAttachments != attachments) {
                     state.updating = true
                     view.clearImageSelection()
                     val spanned = buildVisualContent(
@@ -726,14 +976,18 @@ fun VisualEditor(
                         bbcode = bbcode,
                         proxy = settings.proxyImages,
                         placeholderColor = tv.surfaceRaised.toArgb(),
+                        attachments = attachments,
+                        smilies = smilies,
                         onChanged = { view.rebuildTextLayout() }
                     )
                     view.setText(spanned)
                     state.lastSerialized = bbcode
+                    state.lastSmilies = smilies
+                    state.lastAttachments = attachments
                     val pending = controller.pendingCursorOffset
                     controller.pendingCursorOffset = null
                     val index = if (pending != null) {
-                        visualIndexForBbcodeOffset(bbcode, pending)
+                        visualIndexForBbcodeOffset(bbcode, pending, smilies)
                     } else {
                         view.text.length
                     }

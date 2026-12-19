@@ -131,7 +131,7 @@ fun ThreadRow(
                         fontSize = (12 * uiScale).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     val lastPage = thread.lastPage
                     val jumpCount = minOf(3, lastPage)

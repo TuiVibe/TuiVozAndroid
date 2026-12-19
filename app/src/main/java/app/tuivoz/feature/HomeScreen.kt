@@ -64,7 +64,8 @@ private fun buildHomeBlocks(catalog: NodeCatalog): List<HomeBlock> {
 @Composable
 fun HomeScreen(
     onOpenForum: (Long, String) -> Unit,
-    onOpenSearchForum: (Long, String) -> Unit
+    onOpenSearchForum: (Long, String) -> Unit,
+    onOpenThread: (Long, Long?) -> Unit = { _, _ -> }
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -108,7 +109,7 @@ fun HomeScreen(
                     Block(title = block.title) {
                         Column {
                             block.nodes.forEachIndexed { rowIndex, node ->
-                                NodeRow(node, onOpenForum, onOpenSearchForum)
+                                NodeRow(node, onOpenForum, onOpenSearchForum, onOpenThread)
                                 if (rowIndex != block.nodes.lastIndex) DividerLine(color = tv.border)
                             }
                         }
@@ -123,21 +124,26 @@ fun HomeScreen(
 private fun NodeRow(
     node: Node,
     onOpenForum: (Long, String) -> Unit,
-    onOpenSearchForum: (Long, String) -> Unit
+    onOpenSearchForum: (Long, String) -> Unit,
+    onOpenThread: (Long, Long?) -> Unit
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val open: () -> Unit = {
+    val openForum: () -> Unit = {
         if (node.isSearchForum) onOpenSearchForum(node.nodeId, node.title) else onOpenForum(node.nodeId, node.title)
     }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
-            .clickable { open() }
             .padding(10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { openForum() },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier.width(46.dp),
                 contentAlignment = Alignment.CenterStart
@@ -171,7 +177,10 @@ private fun NodeRow(
                     color = if (tv.isDark) tv.text else tv.link,
                     fontSize = (14 * uiScale).sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenThread(node.lastThreadId, node.lastPostId.takeIf { it > 0L }) }
                 )
                 Row {
                     Text(

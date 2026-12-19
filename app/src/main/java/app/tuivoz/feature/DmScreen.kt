@@ -49,6 +49,8 @@ import app.tuivoz.core.obj
 import app.tuivoz.core.objList
 import app.tuivoz.data.conversationIdFrom
 import app.tuivoz.data.findUserByName
+import app.tuivoz.files.SaveDeviceFileResult
+import app.tuivoz.files.rememberSaveAttachment
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.ui.components.Avatar
 import app.tuivoz.ui.components.BbCodeView
@@ -62,6 +64,7 @@ import app.tuivoz.ui.components.RichEditor
 import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvImage
 import app.tuivoz.ui.components.TvTextField
+import app.tuivoz.ui.components.UserBadges
 import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.toast
@@ -325,6 +328,17 @@ fun ConversationScreen(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.clickable(enabled = msg.userId > 0) { onOpenUser(msg.userId) }
                             )
+                            if (!msg.user?.userTitle.isNullOrBlank()) {
+                                Text(
+                                    msg.user?.userTitle.orEmpty(),
+                                    color = tv.text,
+                                    fontSize = (12 * uiScale).sp
+                                )
+                            }
+                            if (!msg.user?.banners.isNullOrEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                UserBadges(msg.user)
+                            }
                             Text(
                                 buildString {
                                     append(Fmt.timeAgo(msg.messageDate))
@@ -453,12 +467,20 @@ private fun AttachmentRow(att: Attachment) {
     val context = LocalContext.current
     val apiBase = TuiVozApp.graph.api.baseUrl
     val url = Fmt.attachmentViewUrl(apiBase, att, inline = att.isImage)
+    val saveAttachment = rememberSaveAttachment { result ->
+        when (result) {
+            is SaveDeviceFileResult.Loading -> toast(context, "Đang tải tệp…")
+            is SaveDeviceFileResult.Success -> toast(context, "Đã lưu ${result.name}")
+            is SaveDeviceFileResult.Error -> toast(context, result.message)
+            SaveDeviceFileResult.Cancelled -> Unit
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
             .background(tv.surfaceCode, RoundedCornerShape(3.dp))
-            .clickable { openUrl(context, url) }
+            .clickable { if (att.isImage) openUrl(context, url) else saveAttachment(att) }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -476,6 +498,18 @@ private fun AttachmentRow(att: Attachment) {
             fontSize = 13.sp,
             modifier = Modifier.weight(1f)
         )
-        Text(Fmt.fileSize(att.fileSize), color = tv.dimmed, fontSize = 11.sp)
+        Text(
+            buildString {
+                when {
+                    att.fileSize > 0 -> append(Fmt.fileSize(att.fileSize))
+                }
+                if (!att.isImage) {
+                    if (isNotEmpty()) append(" · ")
+                    append("Tải xuống")
+                }
+            },
+            color = tv.dimmed,
+            fontSize = 11.sp
+        )
     }
 }

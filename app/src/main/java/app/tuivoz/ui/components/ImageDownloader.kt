@@ -10,6 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
+import app.tuivoz.TuiVozApp
+import app.tuivoz.core.Fmt
 import app.tuivoz.data.DownloadedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -109,5 +112,17 @@ object ImageDownloader {
         } catch (_: Exception) {
             false
         }
+    }
+
+    suspend fun downloadToDownloads(context: Context, source: String): Boolean {
+        val download = if (Fmt.isDataImage(source)) {
+            val subtype = Fmt.dataImageSubtype(source)
+            val mime = if (subtype == "jpg") "image/jpeg" else "image/$subtype"
+            DownloadedImage(Base64.decode(Fmt.dataImageBase64(source), Base64.DEFAULT), mime)
+        } else {
+            TuiVozApp.graph.api.imageDownload(source)
+        }
+        val prepared = prepare(download, source)
+        return save(context, prepared.bytes, prepared.mime, prepared.name)
     }
 }

@@ -62,6 +62,7 @@ import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvHeaderButton
 import app.tuivoz.ui.components.TvTextField
+import app.tuivoz.ui.components.UserBadges
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
@@ -164,6 +165,10 @@ fun UserProfileScreen(
                                 )
                                 if (u.userTitle.isNotBlank()) {
                                     Text(u.userTitle, color = tv.text, fontSize = (13 * uiScale).sp)
+                                }
+                                if (u.banners.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    UserBadges(u)
                                 }
                                 val location = u.raw?.str("location").orEmpty()
                                 if (location.isNotBlank()) {
@@ -425,6 +430,13 @@ fun ProfilePostDetailScreen(
                                     fontWeight = FontWeight.Medium,
                                     textDecoration = if (postBanned) TextDecoration.LineThrough else null
                                 )
+                                if (!p.user?.userTitle.isNullOrBlank()) {
+                                    Text(p.user?.userTitle.orEmpty(), color = tv.text, fontSize = (12 * uiScale).sp)
+                                }
+                                if (!p.user?.banners.isNullOrEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    UserBadges(p.user)
+                                }
                                 Text(Fmt.timeAgo(p.postDate), color = tv.dimmed, fontSize = (12 * uiScale).sp)
                             }
                         }
@@ -451,6 +463,10 @@ fun ProfilePostDetailScreen(
                             fontWeight = FontWeight.Medium,
                             textDecoration = if (commentBanned) TextDecoration.LineThrough else null
                         )
+                        if (!comment.user?.banners.isNullOrEmpty()) {
+                            Spacer(Modifier.width(4.dp))
+                            UserBadges(comment.user)
+                        }
                         Text(" · ${Fmt.timeAgo(comment.commentDate)}", color = tv.dimmed, fontSize = (11 * uiScale).sp)
                     }
                     Spacer(Modifier.height(4.dp))

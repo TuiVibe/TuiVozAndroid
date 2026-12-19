@@ -59,6 +59,8 @@ import app.tuivoz.data.resolveUnreadTarget
 import app.tuivoz.filters.FilterEngine
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.ui.components.Block
+import app.tuivoz.ui.components.BreadcrumbItem
+import app.tuivoz.ui.components.BreadcrumbTrail
 import app.tuivoz.ui.components.EmptyBox
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.FilteredContent
@@ -84,7 +86,9 @@ fun ThreadScreen(
     onOpenPage: (Int) -> Unit,
     onOpenUser: (Long) -> Unit,
     onOpenConversation: (Long) -> Unit = {},
-    onOpenForum: (Long, String) -> Unit
+    onOpenForum: (Long, String) -> Unit,
+    onOpenHome: () -> Unit = {},
+    onForumInfo: (Long, String) -> Unit = { _, _ -> }
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -114,6 +118,7 @@ fun ThreadScreen(
     var unreadResolved by rememberSaveable { mutableStateOf(!initialUnread) }
     var localFocusId by rememberSaveable { mutableStateOf(0L) }
     val effectiveFocus = localFocusId.takeIf { it > 0L } ?: focusPostId
+    var appliedFocusId by rememberSaveable { mutableStateOf(0L) }
 
     var replyText by remember { mutableStateOf("") }
     var replyAttachmentKey by remember { mutableStateOf<String?>(null) }
@@ -217,6 +222,9 @@ fun ThreadScreen(
             val res = graph.api.thread(threadId, requestPage)
             val t = Thread.from(res.obj("thread"))
             thread = t
+            if (t != null && t.nodeId > 0L && t.forumTitle.isNotBlank()) {
+                onForumInfo(t.nodeId, t.forumTitle)
+            }
             val list = Post.list(res)
             posts = list
             val pg = Pagination.from(res.obj("pagination"))
@@ -283,9 +291,11 @@ fun ThreadScreen(
     LaunchedEffect(posts, effectiveFocus) {
         val focus = effectiveFocus ?: return@LaunchedEffect
         if (posts.isEmpty()) return@LaunchedEffect
+        if (appliedFocusId == focus) return@LaunchedEffect
         val index = posts.indexOfFirst { it.postId == focus }
         if (index >= 0) {
             try { listState.animateScrollToItem(index + 1) } catch (_: Exception) { }
+            appliedFocusId = focus
         }
     }
 
@@ -507,7 +517,9 @@ fun ThreadScreen(
                                 attachmentContext = mapOf("post_id" to post.postId),
                                 onAttachmentKeyChange = { editAttachmentKey = it },
                                 minLines = 5,
-                                showAttach = true
+                                showAttach = true,
+                                postAttachments = posts.flatMap { it.attachments }
+                                    .associateBy({ it.attachmentId }, { it }) + post.attachments.associateBy({ it.attachmentId }, { it })
                             )
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -618,7 +630,9 @@ fun ThreadScreen(
                                 onSubmit = { sendReply() },
                                 submitLabel = "Gửi trả lời",
                                 sending = sending,
-                                minLines = 4
+                                minLines = 4,
+                                postAttachments = posts.flatMap { it.attachments }
+                                    .associateBy({ it.attachmentId }, { it })
                             )
                         }
                     } else {
@@ -627,6 +641,22 @@ fun ThreadScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "footer-breadcrumbs") {
+                val forumTitle = t.forumTitle.ifBlank { "Chủ đề" }
+                val openForumClick: (() -> Unit)? = if (t.nodeId > 0L) {
+                    { onOpenForum(t.nodeId, forumTitle) }
+                } else null
+                BreadcrumbTrail(
+                    items = listOf(
+                        BreadcrumbItem("Diễn đàn", onOpenHome),
+                        BreadcrumbItem(forumTitle, openForumClick)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
         } else if (!loading && error == null) {
             item { EmptyBox("Không tìm thấy chủ đề.") }

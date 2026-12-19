@@ -4,14 +4,14 @@ Native Kotlin + Jetpack Compose Android client for the TuiVoz JSON API (`/api/v1
 Package: `app.tuivoz`.
 
 The app talks only to the TuiVoz Vercel host (default `https://tuivoz.vercel.app`), never directly to `voz.vn`.
-All TuiVoz web client-side behavior is ported to Kotlin modules: settings, theme palettes, filters, smilies/emoji picker, sticker albums/recent, BBCode editor, forum proxy helpers.
+All TuiVoz web client-side behavior is ported to Kotlin modules: settings, theme palettes, filters, Voz smilies picker/cache, sticker albums/recent, BBCode editor, forum proxy helpers.
 
 ## Features
 
 - **Auth**: first-run TuiVoz host setup (domain or full link normalized to origin), OAuth2 + PKCE via TuiVoz-hosted `/api/v1/auth/mobile-login` in an in-app WebView, redirect `vozma26://oauth`, encrypted session token storage (Android Keystore AES/GCM), multi-account switch/logout with isolated per-account WebView cookies/localStorage, automatic re-OAuth prompt when session expires, account WebView data removed on manual logout.
 - **Forum**: node tree, forum/search-forum threads, new threads feed, pagination, create thread, sticky/locked/unread markers.
-- **Thread**: post rendering (HTML + BBCode fallback + smilies/images), reactions with catalog/counts/reactor list, bookmark, report, warn, edit/delete post, quote/reply, watch, mark read, move/update/delete thread, attachments upload/delete/download.
-- **Editor**: visual BBCode editor with inline image/sticker preview + web-style resize overlay, source mode toggle, gallery image picker + pik.vn upload, smilies catalog + unicode emoji, sticker picker (recent + albums), attachment key/upload flow.
+- **Thread**: post rendering (HTML + BBCode fallback + smilies/images), TuiVoz web-compatible media embeds (YouTube, Vimeo, Dailymotion, Facebook, Spotify, SoundCloud, TikTok, Douyin, X/Twitter, Reddit, Imgur, Flickr oEmbed) in isolated no-storage WebViews that size to the post and destroy on page/thread/app leave; web-style image gallery/lightbox for post and attachment images (swipe, zoom, download), non-image attachments saved through Android's file picker (`ACTION_CREATE_DOCUMENT`, like JSON backup export), reactions with catalog/counts/reactor list, bookmark, report, warn, edit/delete post, quote/reply, watch, mark read, move/update/delete thread, attachments upload/delete/download.
+- **Editor**: visual BBCode editor with inline `[IMG]`/sticker/`[ATTACH]` images + web-style resize overlay, Voz smilie rendering/cache, full BBCode preview toggle (quotes, users, smilies, attachments), source mode toggle, gallery image picker + pik.vn upload, Voz-only smilie picker (2x sharp, cached), sticker picker (recent + albums), attachment key/upload flow.
 - **Search**: post/thread search, member search, results with pagination.
 - **Alerts & DM**: alerts list/mark read, conversations list/detail/reply/edit/leave/create.
 - **Users**: profile header, wall posts, wall comments, create post/comment, DM from profile.
@@ -33,8 +33,9 @@ app/src/main/java/app/tuivoz/
   filters/                            Filter models/matching engine (web filters/match.js port), FilterStore
   bbcode/                             BBCode quote/plain/fallback HTML helpers
   stickers/                           Sticker models/store, ImageCodec (decode/compress), Imgur import, pik.vn uploader
-  ui/components/                      Common, Form controls, BbCodeView, Editor, EditorVisual, EditorPickers, MemberCardPopup, ThreadRow, PostCard, PostScreenshot
-  webview/                            BaseWebViewScreen, OAuthWebViewScreen, WebProfiles (per-account/guest isolation)
+  ui/components/                      Common, Form controls, BbCodeView, GalleryOverlay, Editor, EditorVisual, EditorPickers, SmilieCache, MemberCardPopup, ThreadRow, PostCard, PostScreenshot
+  files/                              DeviceFiles (JSON/text picker+saver), AttachmentFiles (any-file picker, attachment save-to-device)
+  webview/                            BaseWebViewScreen, OAuthWebViewScreen, WebProfiles (per-account/guest isolation), IsolatedWebView + EmbedWebView (no-storage post media embeds)
   feature/                            Screens + navigation: BaseUrlSetup, Home, Forum, Thread (+ dialogs), Compose, Search, Alerts, DM, Lists, User, Settings shell/tabs, ForumLogin, StickerManagerPanel
 ```
 

@@ -3,6 +3,12 @@ package app.tuivoz.core
 
 import org.json.JSONObject
 
+data class UserBadge(
+    val text: String,
+    val background: String,
+    val color: String
+)
+
 data class User(
     val userId: Long,
     val username: String,
@@ -15,7 +21,8 @@ data class User(
     val canConverse: Boolean,
     val canPostProfile: Boolean,
     val signature: String,
-    val raw: JSONObject? = null
+    val raw: JSONObject? = null,
+    val banners: List<UserBadge> = emptyList()
 ) {
     val bestAvatar: String?
         get() = avatarUrls["m"] ?: avatarUrls["s"] ?: avatarUrls["l"] ?: avatarUrls["o"] ?: avatarUrls["h"] ?: avatarUrls.values.firstOrNull()
@@ -51,7 +58,15 @@ data class User(
                 canConverse = o.bool("can_converse", true),
                 canPostProfile = o.bool("can_post_profile"),
                 signature = o.str("signature"),
-                raw = o
+                raw = o,
+                banners = o.objList("banners").mapNotNull { b ->
+                    val text = b.str("text")
+                    if (text.isBlank()) null else UserBadge(
+                        text = text,
+                        background = b.str("background"),
+                        color = b.str("color")
+                    )
+                }
             )
         }
 
@@ -225,6 +240,7 @@ data class Node(
     val messageCount: Int,
     val lastPostDate: Long,
     val lastThreadId: Long,
+    val lastPostId: Long = 0L,
     val lastThreadTitle: String,
     val lastPostUsername: String,
     val lastPostUserId: Long,
@@ -247,6 +263,7 @@ data class Node(
                 messageCount = data.int("message_count"),
                 lastPostDate = data.long("last_post_date"),
                 lastThreadId = data.long("last_thread_id"),
+                lastPostId = data.long("last_post_id"),
                 lastThreadTitle = data.str("last_thread_title"),
                 lastPostUsername = data.str("last_post_username"),
                 lastPostUserId = data.long("last_post_user_id"),

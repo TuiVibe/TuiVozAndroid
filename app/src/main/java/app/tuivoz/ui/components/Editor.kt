@@ -2,11 +2,9 @@
 package app.tuivoz.ui.components
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,10 +53,13 @@ import androidx.core.content.ContextCompat
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
+import app.tuivoz.core.Attachment
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.int
 import app.tuivoz.core.obj
 import app.tuivoz.core.str
+import app.tuivoz.files.PickDeviceFileResult
+import app.tuivoz.files.rememberPickDeviceFile
 import app.tuivoz.settings.LocalTuiVozFontFamily
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.stickers.PikUploader
@@ -134,7 +135,8 @@ fun RichEditor(
     submitLabel: String = "Gửi",
     sending: Boolean = false,
     minLines: Int = 4,
-    showAttach: Boolean = true
+    showAttach: Boolean = true,
+    postAttachments: Map<Long, Attachment> = emptyMap()
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -149,6 +151,7 @@ fun RichEditor(
     val attachments = remember { mutableStateListOf<UploadedAttachment>() }
     var showSmilies by remember { mutableStateOf(false) }
     var showStickers by remember { mutableStateOf(false) }
+    var showPreview by remember { mutableStateOf(false) }
     var visualMode by remember { mutableStateOf(true) }
     val visualController = remember { VisualEditorController() }
     val history = remember { mutableStateListOf(value) }
@@ -295,37 +298,42 @@ fun RichEditor(
         if (granted) imagePicker.launch("image/*") else imagePermissionLauncher.launch(arrayOf(imagePermission))
     }
 
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val ctx = attachmentContext ?: run {
-            toast(context, "Thiếu ngữ cảnh đính kèm.")
-            return@rememberLauncherForActivityResult
-        }
-        scope.launch {
-            uploading = true
-            try {
-                val key = attachmentKey ?: withContext(Dispatchers.IO) {
-                    val data = api.attachmentKey(ctx)
-                    data.str("key").ifBlank { data.str("attachment_key") }
+    val pickFile = rememberPickDeviceFile { result ->
+        when (result) {
+            is PickDeviceFileResult.Success -> {
+                val ctx = attachmentContext ?: run {
+                    toast(context, "Thiếu ngữ cảnh đính kèm.")
+                    return@rememberPickDeviceFile
                 }
-                if (key.isBlank()) throw IllegalStateException("Không tạo được upload key.")
-                attachmentKey = key
-                onAttachmentKeyChange(key)
-                val (filename, mime, bytes) = withContext(Dispatchers.IO) { readFile(context, uri) }
-                val res = withContext(Dispatchers.IO) { api.uploadAttachment(key, filename, mime, bytes) }
-                val att = res.obj("attachment") ?: res
-                val id = att.int("attachment_id").toLong()
-                if (id <= 0L) throw IllegalStateException("Không đọc được attachment_id.")
-                attachments.add(UploadedAttachment(id, att.str("filename").ifBlank { filename }, key))
-                insertAtCursor("\n${BbCode.attachmentBbcode(id)}\n")
-                toast(context, "Đã tải lên $filename")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                toast(context, e.message ?: "Tải tệp thất bại.")
-            } finally {
-                uploading = false
+                val file = result.file
+                scope.launch {
+                    uploading = true
+                    try {
+                        val key = attachmentKey ?: withContext(Dispatchers.IO) {
+                            val data = api.attachmentKey(ctx)
+                            data.str("key").ifBlank { data.str("attachment_key") }
+                        }
+                        if (key.isBlank()) throw IllegalStateException("Không tạo được upload key.")
+                        attachmentKey = key
+                        onAttachmentKeyChange(key)
+                        val res = withContext(Dispatchers.IO) { api.uploadAttachment(key, file.name, file.mime, file.bytes) }
+                        val att = res.obj("attachment") ?: res
+                        val id = att.int("attachment_id").toLong()
+                        if (id <= 0L) throw IllegalStateException("Không đọc được attachment_id.")
+                        attachments.add(UploadedAttachment(id, att.str("filename").ifBlank { file.name }, key))
+                        insertAtCursor("\n${BbCode.attachmentBbcode(id)}\n")
+                        toast(context, "Đã tải lên ${file.name}")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        toast(context, e.message ?: "Tải tệp thất bại.")
+                    } finally {
+                        uploading = false
+                    }
+                }
             }
+            is PickDeviceFileResult.Error -> toast(context, result.message)
+            PickDeviceFileResult.Cancelled -> Unit
         }
     }
 
@@ -380,6 +388,12 @@ fun RichEditor(
                 EditorToolButton(R.drawable.ic_ed_undo, "Hoàn tác", enabled = historyPos > 0) { undo() }
                 EditorToolButton(R.drawable.ic_ed_redo, "Làm lại", enabled = historyPos < history.lastIndex) { redo() }
                 EditorToolButton(
+                    R.drawable.ic_ed_preview,
+                    if (showPreview) "Ẩn xem trước" else "Xem trước"
+                ) {
+                    showPreview = !showPreview
+                }
+                EditorToolButton(
                     R.drawable.ic_ed_mode,
                     if (visualMode) "Chuyển chế độ BBCode" else "Chuyển chế độ soạn thảo"
                 ) {
@@ -395,7 +409,8 @@ fun RichEditor(
                 controller = visualController,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = placeholder,
-                minHeight = editorMinHeight
+                minHeight = editorMinHeight,
+                attachments = postAttachments
             )
         } else {
             BasicTextField(
@@ -421,6 +436,31 @@ fun RichEditor(
                     }
                 }
             )
+        }
+        if (showPreview) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+                    .padding(10.dp)
+            ) {
+                Text(
+                    "Xem trước",
+                    color = tv.dimmed,
+                    fontSize = (12 * uiScale).sp,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                BbCodeView(
+                    html = null,
+                    bbcode = tfv.text,
+                    modifier = Modifier.fillMaxWidth(),
+                    baseFontSizeSp = 15f,
+                    attachmentThumbs = postAttachments,
+                    enableGallery = false,
+                    allowImageDownload = false
+                )
+            }
         }
         if (attachments.isNotEmpty()) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
@@ -478,7 +518,7 @@ fun RichEditor(
                             .clip(RoundedCornerShape(4.dp))
                             .background(tv.surface)
                             .border(1.dp, tv.border, RoundedCornerShape(4.dp))
-                            .clickable(enabled = !uploading) { pickFile.launch("*/*") }
+                            .clickable(enabled = !uploading) { pickFile() }
                             .padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -570,17 +610,4 @@ fun RichEditor(
             }
         )
     }
-}
-private fun readFile(context: Context, uri: Uri): Triple<String, String, ByteArray> {
-    val resolver = context.contentResolver
-    var name = "attachment"
-    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0) cursor.getString(idx)?.let { name = it }
-        }
-    }
-    val mime = resolver.getType(uri) ?: "application/octet-stream"
-    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("Không đọc được tệp.")
-    return Triple(name, mime, bytes)
 }

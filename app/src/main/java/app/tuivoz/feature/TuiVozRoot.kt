@@ -64,7 +64,11 @@ import app.tuivoz.core.User
 import app.tuivoz.settings.AppSettings
 import app.tuivoz.settings.NavShortcut
 import app.tuivoz.ui.components.Avatar
+import app.tuivoz.ui.components.BreadcrumbItem
+import app.tuivoz.ui.components.BreadcrumbTrail
 import app.tuivoz.ui.components.LoadingBox
+import app.tuivoz.ui.components.LocalLinkHandler
+import app.tuivoz.ui.components.LocalScreenActive
 import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.rememberDataSavingState
 import app.tuivoz.ui.components.toast
@@ -87,6 +91,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     var dmMenuOpen by remember { mutableStateOf(false) }
     var alertsMenuOpen by remember { mutableStateOf(false) }
     var searchMenuOpen by remember { mutableStateOf(false) }
+    var threadForums by remember { mutableStateOf<Map<Long, ForumCrumb>>(emptyMap()) }
     var baseUrlConfigured by remember { mutableStateOf(graph.prefs.hasBaseUrl) }
     val entryIds = remember { AtomicLong(2L) }
     var stack by remember { mutableStateOf(listOf(NavEntry(1L, Screen.Home))) }
@@ -202,6 +207,11 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     val openThreadUnread: (Long) -> Unit = { id -> push(Screen.ThreadDetail(id, 1, null, unread = true)) }
     val openUser: (Long) -> Unit = { push(Screen.UserProfile(it)) }
     val openForum: (Long, String) -> Unit = { id, title -> push(Screen.Forum(id, title)) }
+    val openForumCrumb: (Long, String) -> Unit = { id, title ->
+        val previous = if (stack.size > 1) stack[stack.size - 2].screen else null
+        if (previous is Screen.Forum && previous.nodeId == id) pop()
+        else push(Screen.Forum(id, title))
+    }
     val openSearchForum: (Long, String) -> Unit = { id, title -> push(Screen.SearchForum(id, title)) }
     val openSearchResults: (Long, String, String) -> Unit = { id, query, member -> push(Screen.SearchResults(id, query, member)) }
     val openProfilePost: (Long) -> Unit = { push(Screen.ProfilePostDetail(it)) }
@@ -211,7 +221,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         if (session.loggedIn) push(screen) else guestMode = false
     }
 
-    fun openShortcut(url: String) {
+    val linkHandler: (String) -> Unit = { url ->
         scope.launch {
             try {
                 when (val target = resolveNavTarget(graph.api, url)) {
@@ -235,10 +245,12 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                toast(context, e.message ?: "Không mở được phím tắt.")
+                toast(context, e.message ?: "Không mở được liên kết.")
             }
         }
     }
+
+    fun openShortcut(url: String) = linkHandler(url)
 
     val topEntry = stack.last()
     val currentEntry = shownEntry
@@ -254,7 +266,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         deepLink.value = null
         try {
             when (val target = resolveNavTarget(graph.api, uri.toString())) {
-                is NavTarget.InApp -> reset(target.screen)
+                is NavTarget.InApp -> push(target.screen)
                 is NavTarget.External -> openUrl(context, target.url)
                 is NavTarget.Login -> {
                     loginError = null
@@ -390,7 +402,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                         modifier = Modifier
                             .height(32.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
                             .clickable {
                                 accountMenuOpen = true
                                 dmMenuOpen = false
@@ -601,9 +612,13 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 exit = shrinkVertically()
             ) {
                 Breadcrumbs(
-                    items = breadcrumbsFor(current),
+                    items = breadcrumbsFor(
+                        screen = current,
+                        threadForums = threadForums,
+                        onHome = { reset(Screen.Home) },
+                        onOpenForum = openForumCrumb
+                    ),
                     merged = settings.mergeShortcuts,
-                    onHome = { reset(Screen.Home) },
                     actionLabel = if (crumbAction != null) "Tạo chủ đề mới" else null,
                     onAction = crumbAction
                 )
@@ -635,12 +650,15 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                             stateHolder.SaveableStateProvider(entry.id) {
                                 val markReady = remember(entry.id) { { readyEntryId = entry.id } }
                                 CompositionLocalProvider(
-                                    LocalScreenReady provides markReady
+                                    LocalScreenReady provides markReady,
+                                    LocalLinkHandler provides linkHandler,
+                                    LocalScreenActive provides !hidden
                                 ) {
                                     when (val screen = entry.screen) {
                                         is Screen.Home -> HomeScreen(
                                             onOpenForum = openForum,
-                                            onOpenSearchForum = openSearchForum
+                                            onOpenSearchForum = openSearchForum,
+                                            onOpenThread = openThread
                                         )
                                         is Screen.Forum -> ForumScreen(
                                             nodeId = screen.nodeId,
@@ -677,7 +695,16 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                             onOpenPage = { page -> push(Screen.ThreadDetail(screen.threadId, page)) },
                                             onOpenUser = openUser,
                                             onOpenConversation = openConversation,
-                                            onOpenForum = openForum
+                                            onOpenForum = openForumCrumb,
+                                            onOpenHome = { reset(Screen.Home) },
+                                            onForumInfo = { nodeId, title ->
+                                                if (nodeId > 0L && title.isNotBlank()) {
+                                                    val crumb = ForumCrumb(nodeId, title)
+                                                    if (threadForums[screen.threadId] != crumb) {
+                                                        threadForums = threadForums + (screen.threadId to crumb)
+                                                    }
+                                                }
+                                            }
                                         )
                                         is Screen.ComposeThread -> ComposeThreadScreen(
                                             nodeId = screen.nodeId,
@@ -750,35 +777,53 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     }
 }
 
-private fun breadcrumbsFor(screen: Screen): List<String> = when (screen) {
-    is Screen.Home -> listOf("Diễn đàn")
-    is Screen.Forum -> listOf("Diễn đàn", screen.title.ifBlank { "Diễn đàn" })
-    is Screen.SearchForum -> listOf("Diễn đàn", screen.title.ifBlank { "Diễn đàn" })
-    is Screen.NewThreads -> listOf("Diễn đàn", "Bài mới")
-    is Screen.ThreadDetail -> listOf("Diễn đàn", "Chủ đề")
-    is Screen.ComposeThread -> listOf("Diễn đàn", "Tạo chủ đề")
-    is Screen.Search -> listOf("Diễn đàn", "Tìm kiếm")
-    is Screen.SearchResults -> listOf("Diễn đàn", "Tìm kiếm")
-    is Screen.Alerts -> listOf("Diễn đàn", "Thông báo")
-    is Screen.Dms -> listOf("Diễn đàn", "Hộp thư")
-    is Screen.ConversationDetail -> listOf("Diễn đàn", "Hộp thư")
-    is Screen.Bookmarks -> listOf("Diễn đàn", "Đánh dấu")
-    is Screen.Watched -> listOf("Diễn đàn", "Theo dõi")
-    is Screen.UserProfile -> listOf("Diễn đàn", "Thành viên")
-    is Screen.ProfilePostDetail -> listOf("Diễn đàn", "Bài viết")
-    is Screen.Settings -> listOf("Diễn đàn", "Cài đặt")
-    is Screen.ForumLogin -> listOf("Diễn đàn", "Đăng nhập forum")
+private data class ForumCrumb(val nodeId: Long, val title: String)
+
+private fun breadcrumbsFor(
+    screen: Screen,
+    threadForums: Map<Long, ForumCrumb>,
+    onHome: () -> Unit,
+    onOpenForum: (Long, String) -> Unit
+): List<BreadcrumbItem> {
+    val home = BreadcrumbItem("Diễn đàn", onHome)
+    fun trail(second: String, onSecond: (() -> Unit)? = null): List<BreadcrumbItem> =
+        listOf(home, BreadcrumbItem(second, onSecond))
+
+    return when (screen) {
+        is Screen.Home -> listOf(BreadcrumbItem("Diễn đàn"))
+        is Screen.Forum -> trail(screen.title.ifBlank { "Diễn đàn" })
+        is Screen.SearchForum -> trail(screen.title.ifBlank { "Diễn đàn" })
+        is Screen.NewThreads -> trail("Bài mới")
+        is Screen.ThreadDetail -> {
+            val forum = threadForums[screen.threadId]
+            if (forum != null && forum.title.isNotBlank()) {
+                trail(forum.title, { onOpenForum(forum.nodeId, forum.title) })
+            } else {
+                listOf(home)
+            }
+        }
+        is Screen.ComposeThread -> trail("Tạo chủ đề")
+        is Screen.Search -> trail("Tìm kiếm")
+        is Screen.SearchResults -> trail("Tìm kiếm")
+        is Screen.Alerts -> trail("Thông báo")
+        is Screen.Dms -> trail("Hộp thư")
+        is Screen.ConversationDetail -> trail("Hộp thư")
+        is Screen.Bookmarks -> trail("Đánh dấu")
+        is Screen.Watched -> trail("Theo dõi")
+        is Screen.UserProfile -> trail("Thành viên")
+        is Screen.ProfilePostDetail -> trail("Bài viết")
+        is Screen.Settings -> trail("Cài đặt")
+        is Screen.ForumLogin -> trail("Đăng nhập forum")
+    }
 }
 
 @Composable
 private fun Breadcrumbs(
-    items: List<String>,
+    items: List<BreadcrumbItem>,
     merged: Boolean,
-    onHome: () -> Unit,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    val tv = tvColors()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -786,25 +831,11 @@ private fun Breadcrumbs(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEachIndexed { index, label ->
-                if (index > 0) {
-                    Text(" › ", color = tv.chromeDimmed, fontSize = 14.sp, lineHeight = if (merged) 15.sp else 21.sp)
-                }
-                Text(
-                    label,
-                    color = tv.navFg,
-                    fontSize = 14.sp,
-                    lineHeight = if (merged) 15.sp else 21.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (index == 0 && items.size > 1) Modifier.clickable { onHome() } else Modifier
-                )
-            }
-        }
+        BreadcrumbTrail(
+            items = items,
+            merged = merged,
+            modifier = Modifier.weight(1f)
+        )
         if (actionLabel != null && onAction != null) {
             Row(
                 modifier = Modifier

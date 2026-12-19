@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,10 +45,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +67,9 @@ import app.tuivoz.core.Reaction
 import app.tuivoz.core.ReactorStrip
 import app.tuivoz.core.vozPostUrl
 import app.tuivoz.core.webPostUrl
+import app.tuivoz.files.SaveDeviceFileResult
+import app.tuivoz.files.rememberSaveAttachment
+import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalUiScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -105,6 +113,37 @@ fun PostCard(
     val attachmentThumbs = remember(post.attachments) {
         post.attachments.associate { it.attachmentId to it }
     }
+    val saveAttachment = rememberSaveAttachment { result ->
+        when (result) {
+            is SaveDeviceFileResult.Loading -> toast(context, "Đang tải tệp…")
+            is SaveDeviceFileResult.Success -> toast(context, "Đã lưu ${result.name}")
+            is SaveDeviceFileResult.Error -> toast(context, result.message)
+            SaveDeviceFileResult.Cancelled -> Unit
+        }
+    }
+    val inlineIds = remember(post.message) { BbCode.inlineAttachIds(post.message) }
+    val extras = remember(post.attachments, inlineIds) {
+        post.attachments.filterNot { inlineIds.contains(it.attachmentId) }
+    }
+    val extraImages = remember(extras) { extras.filter { it.isImage } }
+    val extraFiles = remember(extras) { extras.filterNot { it.isImage } }
+    val bodyGallery = remember(post.messageParsed, post.message, apiBase, attachmentThumbs) {
+        collectPostGalleryItems(post.messageParsed, post.message, apiBase, attachmentThumbs)
+    }
+    val postGallery = remember(bodyGallery, extraImages) {
+        val extraItems = extraImages.map { att ->
+            GalleryItem(
+                url = "https://voz.vn/attachments/${att.attachmentId}/",
+                filename = att.filename,
+                attachmentId = att.attachmentId,
+                width = att.width,
+                height = att.height
+            )
+        }
+        bodyGallery + extraItems
+    }
+    var galleryOpen by remember(post.postId) { mutableStateOf(false) }
+    var galleryStart by remember(post.postId) { mutableIntStateOf(0) }
     val user = post.user
     val userBanned = rememberBannedMark(post.userId, user)
     val actionTint = if (tv.isDark) tv.text else tv.link
@@ -114,6 +153,9 @@ fun PostCard(
     var screenshotBytes by remember { mutableStateOf<ByteArray?>(null) }
     var postNumberMenu by remember { mutableStateOf(false) }
     var memberTarget by remember { mutableStateOf<Long?>(null) }
+    var signatureExpanded by remember(post.postId) { mutableStateOf(false) }
+    var signatureContentHeight by remember(post.postId) { mutableIntStateOf(0) }
+    var signatureBoxHeight by remember(post.postId) { mutableIntStateOf(0) }
 
     Column(
         modifier = modifier
@@ -155,6 +197,10 @@ fun PostCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (!user?.banners.isNullOrEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    UserBadges(user, Modifier.fillMaxWidth())
                 }
             }
             if (user != null) {
@@ -314,15 +360,19 @@ fun PostCard(
                 html = post.messageParsed,
                 bbcode = post.message,
                 dataSaving = dataSaving,
-                attachmentThumbs = attachmentThumbs
+                attachmentThumbs = attachmentThumbs,
+                enableGallery = false,
+                onImageClick = { url ->
+                    val start = bodyGallery.indexOfFirst { it.url == url }.coerceAtLeast(0)
+                    galleryStart = start
+                    galleryOpen = postGallery.isNotEmpty()
+                }
             )
-            if (post.attachments.isNotEmpty()) {
-                val inlineIds = BbCode.inlineAttachIds(post.message)
-                val extras = post.attachments.filterNot { inlineIds.contains(it.attachmentId) }
-                if (extras.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Tệp đính kèm", color = tv.text, fontSize = (13 * uiScale).sp, fontWeight = FontWeight.SemiBold)
-                    extras.filter { it.isImage }.chunked(2).forEach { row ->
+            if (extras.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Tệp đính kèm", color = tv.text, fontSize = (13 * uiScale).sp, fontWeight = FontWeight.SemiBold)
+                if (extraImages.isNotEmpty()) {
+                    extraImages.chunked(2).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             row.forEach { att ->
                                 val url = Fmt.attachmentViewUrl(apiBase, att, inline = true)
@@ -338,7 +388,11 @@ fun PostCard(
                                         .height(140.dp)
                                         .clip(RoundedCornerShape(3.dp))
                                         .background(tv.surfaceRaised)
-                                        .clickable { openUrl(context, url) }
+                                        .clickable {
+                                            val extraIndex = extraImages.indexOf(att)
+                                            galleryStart = (bodyGallery.size + extraIndex).coerceAtLeast(0)
+                                            galleryOpen = true
+                                        }
                                 ) {
                                     TvImage(
                                         url = previewUrl,
@@ -352,34 +406,62 @@ fun PostCard(
                         }
                         Spacer(Modifier.height(6.dp))
                     }
-                    extras.filterNot { it.isImage }.forEach { att ->
-                        val url = Fmt.attachmentViewUrl(apiBase, att)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 3.dp)
-                                .background(tv.surfaceCode, RoundedCornerShape(3.dp))
-                                .clickable { openUrl(context, url) }
-                                .padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("📎 ${att.filename.ifBlank { "attachment-${att.attachmentId}" }}", color = tv.text, fontSize = (13 * uiScale).sp, modifier = Modifier.weight(1f))
-                            Text("${Fmt.fileSize(att.fileSize)} · Tải xuống", color = tv.dimmed, fontSize = (11 * uiScale).sp)
-                        }
+                }
+                extraFiles.forEach { att ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .background(tv.surfaceCode, RoundedCornerShape(3.dp))
+                            .clickable { saveAttachment(att) }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("📎 ${att.filename.ifBlank { "attachment-${att.attachmentId}" }}", color = tv.text, fontSize = (13 * uiScale).sp, modifier = Modifier.weight(1f))
+                        Text("${Fmt.fileSize(att.fileSize)} · Tải xuống", color = tv.dimmed, fontSize = (11 * uiScale).sp)
                     }
                 }
             }
             if (!user?.signature.isNullOrBlank()) {
                 val signatureHtml = remember(user?.signature) { BbCode.signatureHtml(user?.signature) }
+                val postScale = LocalPostScale.current
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val signatureMaxHeight = with(density) { (60f * postScale).sp.toDp() }
+                val signatureMaxHeightPx = with(density) { signatureMaxHeight.toPx().toInt() }
                 Spacer(Modifier.height(10.dp))
-                DividerLine(color = tv.border)
+                DashedDividerLine(color = tv.border)
                 Spacer(Modifier.height(8.dp))
-                BbCodeView(
-                    html = signatureHtml,
-                    baseFontSizeSp = 12f,
-                    textColorOverride = tv.dimmed,
-                    allowImageDownload = false
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (signatureExpanded) Modifier else Modifier.heightIn(max = signatureMaxHeight))
+                        .clipToBounds()
+                        .onSizeChanged { signatureBoxHeight = it.height }
+                ) {
+                    Box(Modifier.wrapContentHeight(unbounded = true)) {
+                        Box(Modifier.onSizeChanged { signatureContentHeight = it.height }) {
+                            BbCodeView(
+                                html = signatureHtml,
+                                baseFontSizeSp = 12f,
+                                textColorOverride = tv.dimmed,
+                                allowImageDownload = false,
+                                enableGallery = false
+                            )
+                        }
+                    }
+                }
+                val showSignatureToggle = if (signatureExpanded) signatureContentHeight > signatureMaxHeightPx + 1
+                    else signatureContentHeight > signatureBoxHeight + 1
+                if (showSignatureToggle) {
+                    Text(
+                        text = if (signatureExpanded) "Thu gọn" else "Xem thêm",
+                        color = tv.dimmed,
+                        fontSize = (11 * uiScale).sp,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .clickable { signatureExpanded = !signatureExpanded }
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -532,6 +614,14 @@ fun PostCard(
                 }
             }
         }
+    }
+
+    if (galleryOpen && postGallery.isNotEmpty()) {
+        GalleryOverlay(
+            items = postGallery,
+            startIndex = galleryStart,
+            onDismiss = { galleryOpen = false }
+        )
     }
 
     val target = memberTarget

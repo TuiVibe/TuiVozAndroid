@@ -71,7 +71,9 @@ Android app-link deep links (`MainActivity` + manifest intent filter for `voz.vn
 - Thread post link `https://voz.vn/t/<slug>.<threadId>/post-<postId>` → thread page containing that post, scrolled to the post.
 - Thread link `https://voz.vn/t/<slug>.<threadId>/` → thread page 1 at top.
 - Thread page link `https://voz.vn/t/<slug>.<threadId>/page-<N>/` → thread page `N` at top.
+- Thread page anchor link `https://voz.vn/t/<slug>.<threadId>/page-<N>/#post-<postId>` → thread page `N`, scrolled to the anchor post.
 - `https://voz.vn/t/<slug>.<threadId>/unread` → first unread post via `/unread` resolution.
+Deep links are pushed onto the navigation stack (not reset), so the Android back gesture returns to the screen where the link was opened. In-post links to `voz.vn`/TuiVoz routes (including `/t/...`, `/p/<id>`, `/goto/post?id=<id>`, `/posts/<id>`, and thread post anchors) are intercepted by `LocalLinkHandler` from `BbCodeView` and navigate in-app instead of launching a browser; non-matching hosts still open externally.
 The OS shows the standard "open with" chooser because `voz.vn` does not host Digital Asset Links for this app.
 
 ---
@@ -156,7 +158,8 @@ Manual service locator shared by app and worker:
 ### Authentication
 
 - `feature/BaseUrlSetupScreen.kt` — first-run TuiVoz host setup; accepts bare domain or full link, shows normalized origin preview, saves to `Prefs.baseUrl`.
-- `files/DeviceFiles.kt` — reusable Android Storage Access Framework module: `rememberSaveTextFile`, `rememberPickTextFile`, `rememberPickTextFiles`, `readTextFile`, `writeTextFile`, `displayFileName`, result types. Used by settings backup/restore and sticker export/import.
+- `files/DeviceFiles.kt` — reusable Android Storage Access Framework module for JSON/text: `rememberSaveTextFile`, `rememberPickTextFile`, `rememberPickTextFiles`, `readTextFile`, `writeTextFile`, `displayFileName`, result types. Used by settings backup/restore and sticker export/import.
+- `files/AttachmentFiles.kt` — generic Storage Access Framework module for attachment/arbitrary files: `rememberPickDeviceFile` (`OpenDocument`, returns `DeviceFile` bytes/name/MIME, used by editor attachment upload), `rememberSaveDeviceFile` (`ACTION_CREATE_DOCUMENT` per-file MIME), `rememberSaveAttachment` (downloads `/api/attachment-download?id=...` via `TuiVozApi.attachmentDownload` only after user picks destination), `readDeviceFile`, `writeDeviceFile`, `safeFileName`, `mimeTypeForName`. Used by post/DM attachment rows so tapping a non-image attachment opens Android's save picker like JSON export, instead of an external browser. Editor upload now shares `rememberPickDeviceFile` instead of a private `GetContent` helper.
 - `core/Url.kt` — `normalizeTuiVozBaseUrl()` strips path/query/fragment and keeps scheme + host (+ non-default port).
 - `feature/LoginScreen.kt` — web-style OAuth login screen (no base URL input) via in-app WebView (`webview/OAuthWebViewScreen.kt`), guest mode, and `Thêm tài khoản voz.vn` variant matching TuiVoz web.
 - `webview/WebView.kt` — shared `BaseWebViewScreen` (common WebView settings, toolbar `Đóng`, error retry, WebView history back, per-account/guest profile wiring).
@@ -212,22 +215,33 @@ Manual service locator shared by app and worker:
 
 ### UI components
 
-- `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `ReorderButton`, `toast`, `openUrl`, `parseHexColor`, `tvColors`, `uiSp`.
-- `ui/components/PostCard.kt` — TuiVoz-style post card (dates/numbers via `Fmt`, images via `Fmt.postImageUrl`). When `reactorNames` setting is on and data saving is off, posts with reactions show the web `reactionsBar` strip below the action bar: distinct reaction icons, up to 6 usernames (tap opens profile), "và N người khác", tap strip opens full reactor dialog. Each post scrapes `/api/v1/posts/{id}/reactions` once lazily (ThreadScreen `reactorStrips` cache, invalidated on react).
+- `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `ReorderButton`, `toast`, `openUrl`, `parseHexColor`, `UserBadges`, `tvColors`, `uiSp`. `UserBadges` renders `User.banners` (`text`, `background`, `color`) like web `lib/userBadges.js`, with the `tayto` background override `#dfe7f6` and default foreground `#23497b`.
+- `ui/components/PostCard.kt` — TuiVoz-style post card (dates/numbers via `Fmt`, images via `Fmt.postImageUrl`). Shows `userTitle` and user badges (`UserBadges`, matching web post `message-userMeta`). Inline body images (including quotes/spoilers) and image attachments share the web-style `GalleryOverlay` lightbox (counter, swipe, double-tap/buttons zoom, download to Downloads/TuiVoz); signature images are excluded. Non-image attachments ("Tệp đính kèm" `.zip`, `.apk`, ...) use `rememberSaveAttachment`: tap opens Android save picker, then downloads through the API and writes to the chosen URI. When `reactorNames` setting is on and data saving is off, posts with reactions show the web `reactionsBar` strip below the action bar: distinct reaction icons, up to 6 usernames (tap opens profile), "và N người khác", tap strip opens full reactor dialog. Each post scrapes `/api/v1/posts/{id}/reactions` once lazily (ThreadScreen `reactorStrips` cache, invalidated on react).
 - `data/BannedUsers.kt` + `ui/components/BannedMark.kt` — mirror web `lib/bannedUsers.js` for `bannedUsers` setting. Checks `/api/v1/users/{id}/profile-posts` (XenForo API) and marks banned only when upstream returns error code `this_users_profile_is_not_available`; `member_limits_viewing_profile` counts as not banned; other errors (including 429 throttle) stay uncached. Verdicts cached 7 days in SharedPreferences (`tuivoz_banned`). Modes: `off` no calls, `smart` only on member card/profile, `all` bulk for visible usernames whose payload doesn't already prove a visible profile (`is_staff` false and `can_view_profile`/`can_view_profile_posts` both false). Strikethrough applies to post authors, thread starters, profile header, wall posts/comments, and member card shows "Tài khoản đã bị ban".
 - `ui/components/Form.kt` — shared `tvFieldColors()`, `TvTextField`, `ChoiceChip`, `TvDropdown`.
-- `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; sized `[IMG width/size]` image blocks; BBCode fallback from `BbCode.fallbackHtml`. When `imageDownload` setting is on, large post images (not signatures/smilies/unfurl) get a top-right download button that saves to Downloads/TuiVoz (static WebP converted to JPG; attachment filenames resolved via `/api/v1/attachments/{id}`).
+- `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; sized `[IMG width/size]` image blocks; BBCode fallback from `BbCode.fallbackHtml`. Post image taps open `GalleryOverlay` (all body images in order, `enableGallery = false` for signatures), matching web `ui/lightbox.js`. When `imageDownload` setting is on, large post images (not signatures/smilies/unfurl) get a top-right download button that saves to Downloads/TuiVoz (static WebP converted to JPG; attachment filenames resolved via `/api/v1/attachments/{id}`). Gallery download button uses `ImageDownloader.downloadToDownloads` for both inline and extra attachments.
+- `ui/components/GalleryOverlay.kt` — full-screen image lightbox matching web `ui/lightbox.js`: dark overlay, `1 / N` counter, prev/next buttons on wide screens, horizontal swipe, double-tap and toolbar zoom (1–6x), drag pan when zoomed, close via `×`/back, download button (`ic_download` → green `ic_check`, toast "Đã tải ảnh.") saving via `ImageDownloader`.
 - `ui/components/AvatarStatic.kt` — mirrors web `lib/avatarStatic.js` for `staticAvatars`: sniffs avatar bytes via `/api/image-download?limit=65536` (GIF frame count, animated WebP `ANIM`/`ANMF`, APNG `acTL`), fetches full file only when animated, decodes first frame to Bitmap and caches per URL. `Avatar` swaps to that Bitmap when enabled and data saving is off; static avatars keep original URL. Disabled automatically under data saving.
-- `ui/components/Editor.kt` — BBCode toolbar, gallery image picker (READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE) with pik.vn upload, visual editor mode toggle, attachment picker/upload/delete, smilie/sticker insertion.
-- `ui/components/EditorVisual.kt` — web-style visual editor using Android `EditText` + `ImageSpan`; renders `[IMG]`/sticker inline, selection overlay with dashed border/handles/badge, drag-to-resize and width dialog, source BBCode mode toggle.
-- `ui/components/EditorPickers.kt` — smilie picker dialog (catalog + quick emoji) and sticker picker dialog (recent + albums).
-- `bbcode/BbCode.kt` — quote stripping, quote block, attachment/image BBCode, inline attachment IDs, fallback BBCode → HTML.
+- `ui/components/Editor.kt` — BBCode toolbar, gallery image picker (READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE) with pik.vn upload, visual editor mode toggle, preview toggle (`ic_ed_preview`) rendering the full BBCode via `BbCodeView` with the post's attachment map, attachment picker (`rememberPickDeviceFile` from `files/AttachmentFiles.kt`) / upload / delete, smilie/sticker insertion. `postAttachments` is passed to the visual editor and preview so `[ATTACH]` ids from the edited post or other loaded posts resolve like web's attachment registry (falling back to `/api/attachment-download?id=...`).
+- `ui/components/EditorVisual.kt` — web-style visual editor using Android `EditText` + `ImageSpan`; renders `[IMG]`, resizable `[ATTACH]` attachment images (attachment map / fallback download URL; non-image attachments stay raw BBCode), stickers, and Voz smilie codes inline (cached bitmaps), selection overlay with dashed border/handles/badge, drag-to-resize and width dialog, source BBCode mode toggle. Resizing folds width/height back into the original tag via `BbCode.mediaBbcode` (`[ATTACH ...]id[/ATTACH]` preserves non-size attrs/id like web `sizedAttrs`) and clamps oversized images to the editor width.
+- `ui/components/EditorPickers.kt` — smilie picker dialog (Voz-only catalog, 2x sharp thumbnails, prefetch) and sticker picker dialog (recent + albums).
+- `ui/components/SmilieCache.kt` — memory LruCache + disk cache (`filesDir/smilie_cache`) + background prefetch for Voz smilie bitmaps; resolves 2x URLs to 1x fallback and logical sizes.
+- `bbcode/BbCode.kt` — quote stripping, quote block, attachment/image BBCode, `mediaTags` IMG+ATTACH parser, `mediaBbcode` resized-tag writer, inline attachment IDs, full signature/BBCode → HTML fallback renderer (`[QUOTE]` author names, `[USER]`, `[ATTACH]` images incl. size hints, spoilers, tables, alignment, lists, code, media links).
+- `bbcode/SmilieHtml.kt` — inline smilie-code → `img.smilie` HTML injection (same tokenizer/word-boundary rules as web `lib/smilies.js`, entity-aware offsets). Emits 2x data.voz.vn URLs with logical `#tv=WxH` marker stripped before HTML rendering; `BbCodeView` renders smilies through `SmilieCache` with fixed logical size so 2x bitmaps stay sharp without rendering twice as large.
 
 ### WebView
 
 - `webview/WebView.kt` — `BaseWebViewScreen`: shared toolbar, error/retry row, back handling, WebView recycling. Accepts `profileAccountId` (real account) and `profileGuest` (signed-out forum session).
 - `webview/WebProfiles.kt` — per-account cookie + localStorage isolation with generation guards; guest profile uses slot `0` and writes `prefs.forumCookie`.
 - `webview/OAuthWebViewScreen.kt` — OAuth flow; intercepts `vozma26://oauth` and the HTTPS `/oauth-callback` proxy route.
+- `webview/IsolatedWebView.kt` — no-storage WebView factory/destroy for post media embeds: JavaScript enabled, DOM storage/database/form data/file+content access/third-party cookies/cache disabled, cookies globally suppressed while active (previous accept-cookie state restored), main-frame navigation and non-http(s) subresources blocked; destroy stops loading, clears clients/history/form data/views/cache and calls `destroy()`.
+- `webview/EmbedWebView.kt` — reusable `EmbedWebView` + `EmbedHost`: loads sandboxed `data:` wrapper iframe HTML matching web `media.js` (`sandbox`, `referrerpolicy`, `allow`, `allowfullscreen`), fills assigned slot; creates WebView only when composable active + lifecycle STARTED, destroys on STOP/DESTROY/dispose.
+
+### Post media embeds
+
+- `ui/components/BbCodeView.kt` parses `bbMediaWrapper` / `data-media-site-id`, standalone iframes, Facebook `.fb-video`, Wiki `[MEDIA]` fallback divs, and Douyin direct/short anchors. Supported: YouTube/YouTube-nocookie, Vimeo, Dailymotion, Facebook, Spotify, SoundCloud, TikTok, Douyin, X/Twitter, Reddit, Imgur (sizes match web `media.css`), Flickr oEmbed via `/api/v1/oembed`, and Douyin short-link resolve via `/api/v1/douyin`. Unbuildable embeds fall back to source links; Douyin links under data saving stay links.
+- Data saving mirrors web `VIDEO_SITES`: YouTube, Vimeo, TikTok, Facebook and Twitter show a tap-to-load placeholder; Douyin direct/short links stay placeholders and skip `/api/v1/douyin`. Other content embeds load immediately.
+- `LocalScreenActive` (`ui/components/Common.kt`, provided by `feature/TuiVozRoot.kt` for hidden nav entries) and lifecycle handling ensure hidden screens/page/thread/app background destroy embed WebViews and free memory.
 
 ### Shared helpers (use these instead of re-implementing)
 
@@ -278,10 +292,11 @@ Ported from web filter logic:
 
 ### Smilies / emoji / stickers / editor
 
-- Smilies catalog cached from `/api/v1/smilies`; editor inserts first code.
-- Quick emoji row inserts Unicode emoji directly.
+- Smilies catalog cached from `/api/v1/smilies`; editor picker shows only Voz catalog smilies (`data.voz.vn` URLs) and inserts the first code. No client Unicode emoji row — removed to match the Voz-only picker.
+- Picker thumbnails use the `image_url_2x` variant (web `srcset`/`sizes='24px'` equivalent), display at the smilie's logical Voz size capped at 32dp, and are cached in memory + disk via `SmilieCache` (prefetched when the dialog opens, so later opens/posts don't refetch).
+- Post/message HTML: `bbcode/SmilieHtml.kt` mirrors web `lib/smilies.js` (`splitSmilieText`) — replaces smilie codes outside `a/code/pre/script/style` with `img.smilie` URLs (`data.voz.vn` only, 2x when available), after `normalizeHtml`/spoiler restore/`[IMG]` size pass, skipped inside existing `<img>`; `BbCodeView` fetches the cached catalog, registers fallback/size maps with `SmilieCache`, and reruns injection when it arrives. `HtmlImageGetter` renders smilies via `SmilieCache` at logical size (24/48dp from catalog) instead of Coil refetching or scaling 2x bitmaps double.
 - Stickers: recent + albums stored locally; Imgur album import via `/api/v1/imgur/album/{id}/images`; local image albums resized to 400px and stored as base64 (matching web); pik.vn upload used when inserting base64 stickers into posts.
-- Attachments: `POST /api/v1/attachments/key` → upload multipart → insert `[ATTACH]id[/ATTACH]`; delete calls `/api/v1/attachments/{id}?key=...`.
+- Attachments: `POST /api/v1/attachments/key` → upload multipart → insert `[ATTACH]id[/ATTACH]`; delete calls `/api/v1/attachments/{id}?key=...`. Picking a local file uses `rememberPickDeviceFile` (`files/AttachmentFiles.kt`). Downloading `TuiVozApi.attachmentDownload(id)` calls `GET /api/attachment-download?id=...` with bearer session and returns raw bytes; UI wraps it with `rememberSaveAttachment` so Android's save picker chooses the destination (same UX as JSON backup export / sticker export).
 
 ### Settings & theme
 
@@ -291,7 +306,7 @@ Data saving (`core/DataSaving.kt`, `DataSavingMonitor`) has three modes: `on` (a
 
 Mobile chrome follows TuiVoz web: edge-to-edge with status/navigation bar insets; navigation bar is transparent (contrast scrim disabled, transparent color) and hidden using `BEHAVIOR_DEFAULT` on Android 12+ (back gesture works on first swipe; re-hides when bars appear), transient swipe behavior on older versions. Top chrome always shows account/utility icons (account menu, mail, bell, search; login button when guest). Merged-shortcuts mode puts shortcuts on the same row as those icons; turning merged shortcuts off puts the VOZ logo on the account row and shortcuts on a separate row below it. With `autoHideChrome` the header rows and the breadcrumb row (`Diễn đàn › Chủ đề…`) collapse when scrolling down and reveal when pulling up; an open account menu closes when the bar hides. Breadcrumb row above full-bleed blocks (14dp block gap, no mobile radius), outline node/header icons (`ic_comments`, `ic_search`, `ic_bell`, `ic_mail`, `ic_settings`), node rows without stats/description on phones, and stacked mobile post cards (avatar/name header above content).
 
-Thread list/thread/editor/settings match TuiVoz web markup: orange breadcrumb `Tạo chủ đề mới` CTA, web thread row statuses (sticky/locked), transparent thread header on page background, compact pageNav, post action bar (report/edit/delete/reply/quote icons + reaction name/count), web-style quick-reply/edit editor toolbar (Font Awesome vectors from `editorTools.js`), attach/submit footer row, settings note/tabbed block with web tabs, radio option cards, toggle cards, size sliders, and form inputs. Launcher icon uses TuiVoz `voz-icon-512.png` on `#23497C` adaptive background; header logo uses the web `voz-lockup.svg` paths.
+Thread list/thread/editor/settings match TuiVoz web markup: orange breadcrumb `Tạo chủ đề mới` CTA, web thread row statuses (sticky/locked), transparent thread header on page background, compact pageNav, post action bar (report/edit/delete/reply/quote icons + reaction name/count), thread breadcrumb `Diễn đàn › <forum>` updated from the loaded thread and repeated at the bottom after the reply box, web-style quick-reply/edit editor toolbar (Font Awesome vectors from `editorTools.js`), attach/submit footer row, settings note/tabbed block with web tabs, radio option cards, toggle cards, size sliders, and form inputs. Launcher icon uses TuiVoz `voz-icon-512.png` on `#23497C` adaptive background; header logo uses the web `voz-lockup.svg` paths.
 
 Fonts copied from TuiVoz web (WOFF2 converted to Android TTF/OTF under `app/src/main/res/font/`) and wired through `settings/Theme.kt` for Compose UI, text fields, editor, and post body TextView.
 
@@ -314,7 +329,8 @@ TuiVozAndroid/
 │       │   ├── MainActivity.kt
 │       │   ├── TuiVozApp.kt
 │       │   ├── bbcode/
-│       │   │   └── BbCode.kt
+│       │   │   ├── BbCode.kt
+│       │   │   └── SmilieHtml.kt
 │       │   ├── core/
 │       │   │   ├── AppGraph.kt
 │       │   │   ├── Cookies.kt
@@ -358,6 +374,7 @@ TuiVozAndroid/
 │       │   │   ├── FilterModels.kt
 │       │   │   └── FilterStore.kt
 │       │   ├── files/
+│       │   │   ├── AttachmentFiles.kt
 │       │   │   └── DeviceFiles.kt
 │       │   ├── settings/
 │       │   │   ├── AppSettings.kt
@@ -378,11 +395,14 @@ TuiVozAndroid/
 │       │   │   ├── MemberCardPopup.kt
 │       │   │   ├── PostCard.kt
 │       │   │   ├── PostScreenshot.kt
+│       │   │   ├── SmilieCache.kt
 │       │   │   └── ThreadRow.kt
 │       │   ├── webview/
 │       │   │   ├── WebView.kt
 │       │   │   ├── OAuthWebViewScreen.kt
-│       │   │   └── WebProfiles.kt
+│       │   │   ├── WebProfiles.kt
+│       │   │   ├── IsolatedWebView.kt
+│       │   │   └── EmbedWebView.kt
 │       │   └── res/
 │           ├── drawable/
 │           │   ├── ic_bell.xml

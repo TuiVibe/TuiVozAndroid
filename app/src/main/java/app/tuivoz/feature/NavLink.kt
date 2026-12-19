@@ -102,13 +102,30 @@ suspend fun resolveNavTarget(api: TuiVozApi, rawUrl: String): NavTarget {
     if (host.isNotEmpty() && host !in hosts) return NavTarget.External(absolute)
 
     val segments = uri.pathSegments.filter { it.isNotEmpty() }.toMutableList()
+    if (segments.firstOrNull()?.equals("forum", ignoreCase = true) == true) segments.removeAt(0)
+
     var page = 1
-    val last = segments.lastOrNull().orEmpty()
-    Regex("^page-(\\d+)$").matchEntire(last)?.let { match ->
-        page = match.groupValues[1].toIntOrNull()?.coerceAtLeast(1) ?: 1
-        segments.removeAt(segments.lastIndex)
+    var pageFromPath = false
+    uri.getQueryParameter("page")?.toIntOrNull()?.takeIf { it > 0 }?.let {
+        page = it
+        pageFromPath = true
     }
-    uri.getQueryParameter("page")?.toIntOrNull()?.takeIf { it > 0 }?.let { page = it }
+    val pageIndex = segments.indexOfFirst { Regex("^page-\\d+$").matches(it) }
+    if (pageIndex >= 0) {
+        Regex("^page-(\\d+)$").matchEntire(segments[pageIndex])?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?.coerceAtLeast(1)?.let { page = it }
+        pageFromPath = true
+        segments.removeAt(pageIndex)
+    }
+    var pathPostId: Long? = null
+    val postIndex = segments.indexOfFirst { Regex("^post-\\d+$").matches(it) }
+    if (postIndex >= 0) {
+        pathPostId = Regex("^post-(\\d+)$").matchEntire(segments[postIndex])?.groupValues?.getOrNull(1)?.toLongOrNull()
+        segments.removeAt(postIndex)
+    }
+    val fragmentPostId = Regex("post-(\\d+)")
+        .find(uri.fragment.orEmpty())?.groupValues?.getOrNull(1)?.toLongOrNull()
+    val queryPostId = uri.getQueryParameter("post")?.toLongOrNull()
 
     val head = segments.getOrNull(0).orEmpty()
     val second = segments.getOrNull(1).orEmpty()
@@ -121,6 +138,10 @@ suspend fun resolveNavTarget(api: TuiVozApi, rawUrl: String): NavTarget {
             val postId = second.toLong()
             postLocationTarget(api, postId, postId, absolute)
         }
+        (head == "post" || head == "posts") && second.toLongOrNull() != null -> {
+            val postId = second.toLong()
+            postLocationTarget(api, postId, postId, absolute)
+        }
         head == "goto" && second == "post" -> {
             val postId = uri.getQueryParameter("id")?.toLongOrNull()
                 ?: return NavTarget.External(absolute)
@@ -130,14 +151,17 @@ suspend fun resolveNavTarget(api: TuiVozApi, rawUrl: String): NavTarget {
         head == "f" && id > 0L -> NavTarget.InApp(Screen.Forum(id))
         head == "s" && id > 0L -> NavTarget.InApp(Screen.SearchForum(id))
         head == "t" && id > 0L -> {
-            val postSegment = Regex("^post-(\\d+)$").matchEntire(third)?.groupValues?.getOrNull(1)?.toLongOrNull()
             if (third == "unread") {
                 NavTarget.InApp(Screen.ThreadDetail(id, 1, null, unread = true))
             } else {
-                val focus = postSegment
-                    ?: uri.getQueryParameter("post")?.toLongOrNull()
-                    ?: Regex("^post-(\\d+)$").find(uri.fragment.orEmpty())?.groupValues?.getOrNull(1)?.toLongOrNull()
-                NavTarget.InApp(Screen.ThreadDetail(id, page, focus))
+                val focus = pathPostId ?: fragmentPostId ?: queryPostId
+                when {
+                    focus != null && !pageFromPath -> {
+                        val target = postLocationTarget(api, focus, focus, absolute)
+                        if (target is NavTarget.External) NavTarget.InApp(Screen.ThreadDetail(id, page, focus)) else target
+                    }
+                    else -> NavTarget.InApp(Screen.ThreadDetail(id, page, focus))
+                }
             }
         }
         head == "new" -> NavTarget.InApp(Screen.NewThreads, reset = true)

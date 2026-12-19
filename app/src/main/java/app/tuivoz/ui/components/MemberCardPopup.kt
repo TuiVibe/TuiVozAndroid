@@ -162,6 +162,10 @@ fun MemberCardPopup(
                                         lineHeight = (20 * uiScale).sp
                                     )
                                 }
+                                if (display.banners.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    UserBadges(display)
+                                }
                                 if (banned) {
                                     Text(
                                         text = "Tài khoản đã bị ban",
