@@ -340,7 +340,7 @@ fun Avatar(user: User?, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick
     } else rawUrl
     val freeze = settings.staticAvatars && !dataSaving && url != null
     val still by produceState<android.graphics.Bitmap?>(initialValue = null, url, freeze) {
-        value = if (freeze && url != null) AvatarStatic.stillFor(url) else null
+        value = if (freeze) AvatarStatic.stillFor(url) else null
     }
     val click = onClick
     val clickMod = if (click != null) modifier.clickable { click() } else modifier
