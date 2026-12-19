@@ -71,7 +71,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     val context = LocalContext.current
     val settings by graph.settings.settings.collectAsState()
     val session by graph.appState.session.collectAsState()
-    val dataSaving by rememberDataSavingState()
+    val dataSaving = rememberDataSavingState()
     var dataSavingWasAuto by remember { mutableStateOf(false) }
     var guestMode by remember { mutableStateOf(true) }
     var loginError by remember { mutableStateOf<String?>(null) }
