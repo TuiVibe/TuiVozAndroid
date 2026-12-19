@@ -92,6 +92,7 @@ fun MemberCardPopup(
     val cardWidth = minOf(360.dp, (config.screenWidthDp - 16).coerceAtLeast(200).dp)
     val cardMaxHeight = (config.screenHeightDp - 16).coerceAtLeast(160).dp
     val display = user
+    val banned = rememberBannedMark(userId, display, onDemand = true)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -147,7 +148,7 @@ fun MemberCardPopup(
                                     fontSize = (20 * uiScale).sp,
                                     lineHeight = (28 * uiScale).sp,
                                     fontWeight = FontWeight.Bold,
-                                    textDecoration = if (display.isBanned) TextDecoration.LineThrough else null,
+                                    textDecoration = if (banned) TextDecoration.LineThrough else null,
                                     modifier = Modifier.clickable {
                                         onDismiss()
                                         onOpenProfile(userId)
@@ -159,6 +160,15 @@ fun MemberCardPopup(
                                         color = tv.text,
                                         fontSize = (14 * uiScale).sp,
                                         lineHeight = (20 * uiScale).sp
+                                    )
+                                }
+                                if (banned) {
+                                    Text(
+                                        text = "Tài khoản đã bị ban",
+                                        color = if (tv.isDark) androidx.compose.ui.graphics.Color(0xFFF2B8B5) else androidx.compose.ui.graphics.Color(0xFFB3261E),
+                                        fontSize = (12 * uiScale).sp,
+                                        lineHeight = (18 * uiScale).sp,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                                 if (display.registerDate > 0) {

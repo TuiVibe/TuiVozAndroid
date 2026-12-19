@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +59,7 @@ import app.tuivoz.bbcode.BbCode
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Post
 import app.tuivoz.core.Reaction
+import app.tuivoz.core.ReactorStrip
 import app.tuivoz.core.vozPostUrl
 import app.tuivoz.core.webPostUrl
 import app.tuivoz.settings.LocalUiScale
@@ -66,6 +70,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PostCard(
     post: Post,
@@ -85,16 +90,23 @@ fun PostCard(
     onWarn: (() -> Unit)? = null,
     onReact: (Int) -> Unit = {},
     onBookmark: () -> Unit = {},
-    onReactionsClick: () -> Unit = {}
+    onReactionsClick: () -> Unit = {},
+    reactorStrip: ReactorStrip? = null,
+    onLoadReactorStrip: () -> Unit = {}
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val dataSaving = rememberDataSaving()
     val full = settings.fullNumbers != "off"
     val apiBase = TuiVozApp.graph.api.baseUrl
+    val attachmentThumbs = remember(post.attachments) {
+        post.attachments.associate { it.attachmentId to it }
+    }
     val user = post.user
+    val userBanned = rememberBannedMark(post.userId, user)
     val actionTint = if (tv.isDark) tv.text else tv.link
     var postBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var capturing by remember { mutableStateOf(false) }
@@ -129,7 +141,7 @@ fun PostCard(
                     fontSize = (16 * uiScale).sp,
                     lineHeight = (24 * uiScale).sp,
                     fontWeight = FontWeight.SemiBold,
-                    textDecoration = if (settings.bannedUsers == "all" && user?.isBanned == true) TextDecoration.LineThrough else null,
+                    textDecoration = if (userBanned) TextDecoration.LineThrough else null,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(enabled = post.userId > 0) { memberTarget = post.userId }
@@ -147,7 +159,7 @@ fun PostCard(
             }
             if (user != null) {
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.width((104 * uiScale).dp)) {
+                Column(Modifier.width(((if (full) 126 else 104) * uiScale).dp)) {
                     StatLine("Bài viết", Fmt.num(user.messageCount, full), uiScale)
                     StatLine("Điểm", Fmt.num(user.reactionScore, full), uiScale)
                     if (user.registerDate > 0) StatLine("Tham gia", Fmt.joinDate(user.registerDate, full), uiScale)
@@ -298,7 +310,12 @@ fun PostCard(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            BbCodeView(html = post.messageParsed, bbcode = post.message)
+            BbCodeView(
+                html = post.messageParsed,
+                bbcode = post.message,
+                dataSaving = dataSaving,
+                attachmentThumbs = attachmentThumbs
+            )
             if (post.attachments.isNotEmpty()) {
                 val inlineIds = BbCode.inlineAttachIds(post.message)
                 val extras = post.attachments.filterNot { inlineIds.contains(it.attachmentId) }
@@ -309,6 +326,12 @@ fun PostCard(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             row.forEach { att ->
                                 val url = Fmt.attachmentViewUrl(apiBase, att, inline = true)
+                                val thumb = att.thumbnailUrl.takeIf { it.isNotBlank() }
+                                val previewUrl = if (dataSaving && att.isImage && thumb != null) {
+                                    Fmt.imageSrc(apiBase, thumb, settings.proxyImages)
+                                } else {
+                                    att.thumbnailUrl.takeIf { it.isNotBlank() }?.let { Fmt.avatarUrl(it) } ?: url
+                                }
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -318,7 +341,7 @@ fun PostCard(
                                         .clickable { openUrl(context, url) }
                                 ) {
                                     TvImage(
-                                        url = att.thumbnailUrl.takeIf { it.isNotBlank() }?.let { Fmt.avatarUrl(it) } ?: url,
+                                        url = previewUrl,
                                         contentDescription = att.filename,
                                         modifier = Modifier.fillMaxWidth().height(140.dp),
                                         contentScale = ContentScale.Fit
@@ -354,7 +377,8 @@ fun PostCard(
                 BbCodeView(
                     html = signatureHtml,
                     baseFontSizeSp = 12f,
-                    textColorOverride = tv.dimmed
+                    textColorOverride = tv.dimmed,
+                    allowImageDownload = false
                 )
             }
             Row(
@@ -416,6 +440,95 @@ fun PostCard(
                     }
                     PostIconAction(R.drawable.ic_quote, "Trích dẫn", actionTint, onQuote)
                     PostIconAction(R.drawable.ic_reply, "Trả lời", actionTint, onReply)
+                }
+            }
+            val totalReactions = post.reactionCounts.values.sum()
+            val showStrip = settings.reactorNames && !dataSaving && totalReactions > 0
+            if (showStrip) {
+                val strip = reactorStrip
+                LaunchedEffect(post.postId, strip == null) {
+                    if (strip == null) onLoadReactorStrip()
+                }
+                val users = strip?.users.orEmpty()
+                val stripLoading = strip == null || strip.loading
+                if (stripLoading || users.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(tv.quoteBg)
+                            .clickable { onReactionsClick() }
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (stripLoading) {
+                            Text(
+                                text = "Đang tải thành viên…",
+                                color = tv.dimmed,
+                                fontSize = (12 * uiScale).sp,
+                                lineHeight = (18 * uiScale).sp
+                            )
+                        } else {
+                            val byId = reactions.associateBy { it.reactionId }
+                            val iconIds = users.map { it.reactionId }.filter { it > 0 }.distinct()
+                            if (iconIds.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    iconIds.forEach { id ->
+                                        val r = byId[id]
+                                        if (r != null && r.imageUrl.isNotBlank()) {
+                                            TvImage(
+                                                url = Fmt.avatarUrl(r.imageUrl),
+                                                contentDescription = r.title,
+                                                modifier = Modifier.size((16 * uiScale).dp),
+                                                contentScale = ContentScale.Fit
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val shown = users.take(6)
+                            val more = users.size - shown.size
+                            FlowRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                shown.forEachIndexed { index, u ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = u.username,
+                                            color = tv.link,
+                                            fontSize = (12 * uiScale).sp,
+                                            lineHeight = (18 * uiScale).sp,
+                                            modifier = Modifier.clickable { onUserClick(u.userId) }
+                                        )
+                                        if (index < shown.lastIndex || more > 0) {
+                                            Text(
+                                                text = ",",
+                                                color = tv.dimmed,
+                                                fontSize = (12 * uiScale).sp,
+                                                lineHeight = (18 * uiScale).sp
+                                            )
+                                        }
+                                    }
+                                }
+                                if (more > 0) {
+                                    Text(
+                                        text = "và $more người khác",
+                                        color = tv.dimmed,
+                                        fontSize = (12 * uiScale).sp,
+                                        lineHeight = (18 * uiScale).sp,
+                                        textDecoration = TextDecoration.Underline
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

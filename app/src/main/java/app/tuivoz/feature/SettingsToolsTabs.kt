@@ -272,6 +272,4 @@ fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
     if (forumStatus.isNotBlank()) {
         Text(forumStatus, color = tv.text, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     }
-    Spacer(Modifier.height(8.dp))
-    HintText("Push native dùng polling alerts/DM. Web Push cần forum cookie + subscription Web Push chuẩn (Android dùng FCM riêng).")
 }

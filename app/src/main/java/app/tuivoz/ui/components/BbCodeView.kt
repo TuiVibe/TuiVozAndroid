@@ -34,8 +34,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +45,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -53,14 +57,19 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
+import app.tuivoz.core.Attachment
 import app.tuivoz.core.Fmt
+import app.tuivoz.core.dataSavingSafeImageSrc
+import app.tuivoz.data.DownloadedImage
 import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.typefaceFor
@@ -68,7 +77,9 @@ import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -127,12 +138,18 @@ private class RemoteDrawable(
     override fun getIntrinsicHeight(): Int = targetHeight
 }
 
+private val LocalDataSaving = staticCompositionLocalOf { false }
+private val LocalAttachmentThumbs = staticCompositionLocalOf<Map<Long, Attachment>> { emptyMap() }
+private val LocalAllowImageDownload = staticCompositionLocalOf { true }
+
 private class HtmlImageGetter(
     private val context: android.content.Context,
     private val apiBase: String,
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val textView: TextView,
     private val cache: ConcurrentHashMap<String, Drawable>,
+    private val dataSaving: Boolean,
+    private val attachmentThumbs: Map<Long, Attachment>,
     private val onImageLoaded: () -> Unit
 ) : Html.ImageGetter {
     private val density: Float get() = textView.resources.displayMetrics.density
@@ -172,10 +189,12 @@ private class HtmlImageGetter(
                 holder
             } catch (_: Exception) { null }
         }
-        val resolved = Fmt.postImageUrl(
+        val resolved = dataSavingSafeImageSrc(
             apiBase,
             raw,
-            TuiVozApp.graph.settings.settings.value.proxyImages
+            TuiVozApp.graph.settings.settings.value.proxyImages,
+            dataSaving,
+            attachmentThumbs
         )
         val placeholder = RemoteDrawable(48, 48)
         placeholder.fit(maxWidth, density)
@@ -802,18 +821,25 @@ private fun PostImageBlock(
     widthPx: Int? = null,
     heightPx: Int? = null,
     onClick: (() -> Unit)? = null,
+    showDownload: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val config = LocalConfiguration.current
     val apiBase = TuiVozApp.graph.api.baseUrl
+    val dataSaving = LocalDataSaving.current
+    val attachmentThumbs = LocalAttachmentThumbs.current
+    val allowDownload = LocalAllowImageDownload.current
+    var downloading by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
     val maxWidthDp = remember(config.screenWidthDp, settings.imageOptimize) {
         val available = (config.screenWidthDp - 20).coerceAtLeast(120).dp
         if (settings.imageOptimize) minOf(available, 500.dp) else available
     }
-    val finalSrc = remember(rawUrl, settings.proxyImages, apiBase) {
-        Fmt.postImageUrl(apiBase, rawUrl, settings.proxyImages)
+    val finalSrc = remember(rawUrl, settings.proxyImages, apiBase, dataSaving, attachmentThumbs) {
+        dataSavingSafeImageSrc(apiBase, rawUrl, settings.proxyImages, dataSaving, attachmentThumbs)
     }
     val isData = Fmt.isDataImage(finalSrc)
     val model by produceState<Any?>(initialValue = if (isData) null else finalSrc, finalSrc) {
@@ -841,34 +867,102 @@ private fun PostImageBlock(
         href.isNotBlank() -> baseModifier.clickable { openUrl(context, href) }
         else -> baseModifier
     }
-    SubcomposeAsyncImage(
-        model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
-        contentDescription = null,
-        contentScale = ContentScale.Fit,
-        modifier = clickModifier
-    ) {
-        val state = painter.state
-        if (state is AsyncImagePainter.State.Success) {
-            val intrinsic = state.painter.intrinsicSize
-            val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
-                intrinsic.width.isFinite() && intrinsic.height.isFinite()
-            ) intrinsic.width / intrinsic.height else 1.5f
-            val imageModifier = when {
-                widthDp != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
-                heightDp != null -> Modifier.fillMaxHeight().aspectRatio(ratio)
-                else -> {
-                    // Web CSS: natural image pixels as CSS px (dp), capped by available width.
-                    val naturalWidth = intrinsic.width.coerceAtLeast(1f)
-                    val targetWidth = minOf(naturalWidth, maxWidthDp.value).dp
-                    Modifier.width(targetWidth).aspectRatio(ratio)
+    val downloader: (() -> Unit)? = if (showDownload && allowDownload && settings.imageDownload) {
+        {
+            if (!downloading) {
+                downloading = true
+                scope.launch {
+                    try {
+                        val source = if (isData) rawUrl else Fmt.normalizeImageUrl(apiBase, rawUrl)
+                        val ok = withContext(Dispatchers.IO) {
+                            val download = if (Fmt.isDataImage(source)) {
+                                val subtype = Fmt.dataImageSubtype(source)
+                                val mime = if (subtype == "jpg") "image/jpeg" else "image/$subtype"
+                                DownloadedImage(Base64.decode(Fmt.dataImageBase64(source), Base64.DEFAULT), mime)
+                            } else {
+                                TuiVozApp.graph.api.imageDownload(source)
+                            }
+                            val prepared = ImageDownloader.prepare(download, source)
+                            ImageDownloader.save(context, prepared.bytes, prepared.mime, prepared.name)
+                        }
+                        if (ok) {
+                            saved = true
+                            toast(context, "Đã tải ảnh.")
+                            delay(1600)
+                            saved = false
+                        } else {
+                            toast(context, "Không tải được ảnh.")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        toast(context, "Không tải được ảnh.")
+                    } finally {
+                        downloading = false
+                    }
                 }
             }
-            Image(
-                painter = state.painter,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = imageModifier.clip(RoundedCornerShape(3.dp))
-            )
+        }
+    } else null
+    Box(contentAlignment = Alignment.Center) {
+        SubcomposeAsyncImage(
+            model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = clickModifier
+        ) {
+            val state = painter.state
+            if (state is AsyncImagePainter.State.Success) {
+                val intrinsic = state.painter.intrinsicSize
+                val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                    intrinsic.width.isFinite() && intrinsic.height.isFinite()
+                ) intrinsic.width / intrinsic.height else 1.5f
+                val imageModifier = when {
+                    widthDp != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
+                    heightDp != null -> Modifier.fillMaxHeight().aspectRatio(ratio)
+                    else -> {
+                        // Web CSS: natural image pixels as CSS px (dp), capped by available width.
+                        val naturalWidth = intrinsic.width.coerceAtLeast(1f)
+                        val targetWidth = minOf(naturalWidth, maxWidthDp.value).dp
+                        Modifier.width(targetWidth).aspectRatio(ratio)
+                    }
+                }
+                Box {
+                    Image(
+                        painter = state.painter,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = imageModifier.clip(RoundedCornerShape(3.dp))
+                    )
+                    val action = downloader
+                    val large = intrinsic.width > 0f && intrinsic.height > 0f &&
+                        (minOf(intrinsic.width, intrinsic.height) >= 96f || intrinsic.width * intrinsic.height >= 20_000f)
+                    if (action != null && large) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(5.dp)
+                                .size(26.dp)
+                                .alpha(if (downloading) 0.35f else 1f)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (saved) Color(0xE6168043) else Color(0x80102138),
+                                    RoundedCornerShape(4.dp)
+                                )
+                                .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(4.dp))
+                                .clickable(enabled = !downloading) { action() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_download),
+                                contentDescription = if (saved) "Đã tải ảnh" else "Tải ảnh",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -993,6 +1087,8 @@ private fun HtmlTextView(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val apiBase = TuiVozApp.graph.api.baseUrl
+    val dataSaving = LocalDataSaving.current
+    val attachmentThumbs = LocalAttachmentThumbs.current
     val fontName = LocalTuiVozFontName.current
     val baseTypeface = remember(context, fontName) {
         typefaceFor(context, fontName) ?: Typeface.DEFAULT
@@ -1021,7 +1117,7 @@ private fun HtmlTextView(
             view.setLinkTextColor(linkColor)
             view.applyExactLineHeight(1.5f)
             fun render() {
-                val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache) {
+                val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache, dataSaving, attachmentThumbs) {
                     view.post { render() }
                 }
                 val parsed = try {
@@ -1042,7 +1138,8 @@ private fun QuoteBlock(
     postScale: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
     modifier: Modifier = Modifier,
-    textColorOverride: Color? = null
+    textColorOverride: Color? = null,
+    showDownload: Boolean = true
 ) {
     val tv = tvColors()
     val context = LocalContext.current
@@ -1084,7 +1181,8 @@ private fun QuoteBlock(
             html = block.quoteHtml,
             fontSizeSp = 15f * postScale,
             imageCache = imageCache,
-            textColorOverride = textColorOverride
+            textColorOverride = textColorOverride,
+            showDownload = showDownload
         )
     }
 }
@@ -1095,7 +1193,8 @@ private fun SpoilerBlock(
     fontSizeSp: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
     textColorOverride: Color? = null,
-    indent: Boolean = false
+    indent: Boolean = false,
+    showDownload: Boolean = true
 ) {
     val tv = tvColors()
     val postScale = LocalPostScale.current
@@ -1137,7 +1236,8 @@ private fun SpoilerBlock(
                 fontSizeSp = fontSizeSp,
                 imageCache = imageCache,
                 textColorOverride = textColorOverride,
-                spoilerIndent = true
+                spoilerIndent = true,
+                showDownload = showDownload
             )
         }
     }
@@ -1151,7 +1251,8 @@ private fun HtmlBlocksContent(
     modifier: Modifier = Modifier,
     textColorOverride: Color? = null,
     onImageClick: ((String) -> Unit)? = null,
-    spoilerIndent: Boolean = false
+    spoilerIndent: Boolean = false,
+    showDownload: Boolean = true
 ) {
     val blocks = remember(html) { parseBlocks(html) }
     Column(modifier = modifier.fillMaxWidth()) {
@@ -1163,7 +1264,8 @@ private fun HtmlBlocksContent(
                     fontSizeSp = fontSizeSp,
                     imageCache = imageCache,
                     textColorOverride = textColorOverride,
-                    indent = spoilerIndent
+                    indent = spoilerIndent,
+                    showDownload = showDownload
                 )
                 unfurl != null -> UnfurlCard(unfurl = unfurl)
                 block.imageUrl.isNotBlank() -> PostImageBlock(
@@ -1171,13 +1273,15 @@ private fun HtmlBlocksContent(
                     href = block.imageHref,
                     widthPx = block.imageWidth,
                     heightPx = block.imageHeight,
-                    onClick = onImageClick?.let { callback -> { callback(block.imageUrl) } }
+                    onClick = onImageClick?.let { callback -> { callback(block.imageUrl) } },
+                    showDownload = showDownload
                 )
                 block.isQuote -> QuoteBlock(
                     block = block,
                     postScale = LocalPostScale.current,
                     imageCache = imageCache,
-                    textColorOverride = textColorOverride
+                    textColorOverride = textColorOverride,
+                    showDownload = showDownload
                 )
                 block.textHtml != null -> HtmlTextView(
                     html = block.textHtml,
@@ -1197,7 +1301,10 @@ fun BbCodeView(
     modifier: Modifier = Modifier,
     baseFontSizeSp: Float = 16f,
     textColorOverride: Color? = null,
-    onImageClick: ((String) -> Unit)? = null
+    onImageClick: ((String) -> Unit)? = null,
+    dataSaving: Boolean = false,
+    attachmentThumbs: Map<Long, Attachment> = emptyMap(),
+    allowImageDownload: Boolean = true
 ) {
     val postScale = LocalPostScale.current
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -1208,12 +1315,18 @@ fun BbCodeView(
         val restored = restoreSpoilersHtml(normalized, bbcode.orEmpty())
         applyBbcodeImageSizes(restored, bbcode.orEmpty())
     }
-    HtmlBlocksContent(
-        html = sourceHtml,
-        fontSizeSp = baseFontSizeSp * postScale,
-        imageCache = imageCache,
-        modifier = modifier,
-        textColorOverride = textColorOverride,
-        onImageClick = onImageClick
-    )
+    CompositionLocalProvider(
+        LocalDataSaving provides dataSaving,
+        LocalAttachmentThumbs provides attachmentThumbs,
+        LocalAllowImageDownload provides allowImageDownload
+    ) {
+        HtmlBlocksContent(
+            html = sourceHtml,
+            fontSizeSp = baseFontSizeSp * postScale,
+            imageCache = imageCache,
+            modifier = modifier,
+            textColorOverride = textColorOverride,
+            onImageClick = onImageClick
+        )
+    }
 }

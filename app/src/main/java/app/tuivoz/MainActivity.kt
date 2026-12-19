@@ -1,11 +1,8 @@
 /** Main activity: hosts Compose root and OAuth deep-link state. */
 package app.tuivoz
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -29,11 +26,6 @@ class MainActivity : ComponentActivity() {
         )
         oauthUri.value = oauthFromIntent(intent)
         deepLink.value = threadLinkFromIntent(intent)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
-        }
         val graph = TuiVozApp.graph
         setContent {
             val settings by graph.settings.settings.collectAsState()

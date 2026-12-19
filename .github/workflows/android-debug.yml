@@ -1,4 +1,4 @@
-name: Android Debug APK
+name: Android Release APK
 
 on:
   workflow_dispatch:
@@ -26,13 +26,13 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > release.jks
 
-      - name: Build debug APK
+      - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleDebug --no-daemon \
+          gradle assembleRelease --no-daemon \
             -PreleaseStoreFile="$GITHUB_WORKSPACE/release.jks" \
             -PreleaseStorePassword="$KEYSTORE_PASSWORD" \
             -PreleaseKeyAlias="$KEY_ALIAS" \
@@ -40,8 +40,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tuivoz-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: tuivoz-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Upload APK to Telegram
@@ -49,11 +49,11 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          APP_NAME: TuiVoz Debug
+          APP_NAME: TuiVoz Release
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
-          apks=(**/build/outputs/apk/debug/*.apk)
+          apks=(**/build/outputs/apk/release/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then
             echo "No APK found, skipping Telegram upload"
             exit 0

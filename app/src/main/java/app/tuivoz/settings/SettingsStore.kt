@@ -45,7 +45,6 @@ class SettingsStore(context: Context) {
     fun setBannedUsers(mode: String) = update { it.copy(bannedUsers = mode) }
     fun setFullNumbers(mode: String) = update { it.copy(fullNumbers = mode) }
     fun setVozSupport(v: Boolean) = update { it.copy(vozSupport = v) }
-    fun setPushEnabled(v: Boolean) = update { it.copy(pushEnabled = v) }
     fun setReactorNames(v: Boolean) = update { it.copy(reactorNames = v) }
     fun setProxyImages(v: Boolean) = update { it.copy(proxyImages = v) }
     fun setImageOptimize(v: Boolean) = update { it.copy(imageOptimize = v) }

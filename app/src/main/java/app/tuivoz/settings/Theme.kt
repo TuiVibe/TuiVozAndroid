@@ -150,6 +150,12 @@ fun TuiVozColors.toMaterialScheme(): ColorScheme = if (isDark) {
         surfaceVariant = surfaceRaised,
         onSurfaceVariant = dimmed,
         outline = border,
+        outlineVariant = borderFaint,
+        surfaceContainer = contentBg,
+        surfaceContainerLow = contentBgAlt,
+        surfaceContainerHigh = contentBg,
+        surfaceContainerHighest = contentBg,
+        surfaceContainerLowest = contentBg,
         error = dangerText,
         onError = onDark
     )
@@ -166,6 +172,12 @@ fun TuiVozColors.toMaterialScheme(): ColorScheme = if (isDark) {
         surfaceVariant = surfaceRaised,
         onSurfaceVariant = dimmed,
         outline = border,
+        outlineVariant = borderFaint,
+        surfaceContainer = contentBg,
+        surfaceContainerLow = contentBgAlt,
+        surfaceContainerHigh = contentBg,
+        surfaceContainerHighest = contentBg,
+        surfaceContainerLowest = contentBg,
         error = dangerText,
         onError = onDark
     )

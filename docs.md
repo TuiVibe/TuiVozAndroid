@@ -1,7 +1,7 @@
 # TuiVoz Android — Architecture & File Guide
 
 Native Android client for the TuiVoz JSON API (`/api/v1/*`).
-Package: `app.tuivoz`. Built with Kotlin, Jetpack Compose, Material 3, OkHttp, Coil, WorkManager.
+Package: `app.tuivoz`. Built with Kotlin, Jetpack Compose, Material 3, OkHttp, Coil.
 
 The app only talks to the TuiVoz host. It never calls `voz.vn` directly; all forum access goes through TuiVoz proxy endpoints.
 
@@ -46,13 +46,13 @@ TuiVozApp (Application)
   │    ├─ CatalogRepository (nodes/smilies/reactions cache)
   │    ├─ SettingsStore / FilterStore / StickerStore (StateFlow + JSON)
   │    └─ ...
-  └─ WorkManager periodic UnreadPollWorker (alerts/DM polling)
+  └─ ...
 ```
 
 ### Startup flow
 
-1. `TuiVozApp.onCreate()` creates `AppGraph` and schedules `UnreadPollWorker` every 15 minutes with network constraint.
-2. `MainActivity.onCreate()` captures `vozma26://oauth` deep links and `voz.vn/t/...` app links and requests `POST_NOTIFICATIONS` on Android 13+.
+1. `TuiVozApp.onCreate()` creates `AppGraph`.
+2. `MainActivity.onCreate()` captures `vozma26://oauth` deep links and `voz.vn/t/...` app links.
 3. `TuiVozRoot` checks `graph.prefs.hasBaseUrl`. On first launch (no saved TuiVoz host), `BaseUrlSetupScreen` asks for the TuiVoz link/domain; `normalizeTuiVozBaseUrl()` strips path/query/fragment to the origin (e.g. `https://tuivoz.vercel.app`) and saves it.
 4. `TuiVozRoot` calls `graph.appState.refresh(silent = true)`.
    - No token → session `loaded = true`, `loggedIn = false` → guest home (unless user opens login).
@@ -91,7 +91,7 @@ Thin OkHttp client for all `/api/v1/*` endpoints exposed by TuiVoz. Responsibili
 - GET query arrays use `key[]=...`; booleans use `1`/`0`.
 - Multipart helpers for attachments and pik.vn upload.
 - OAuth helpers: `/auth/pkce`, `/auth/authorize`, `/auth/exchange`, `/auth/status`, `/auth/switch`, `/auth/logout`.
-- Endpoint groups: forums/threads/posts, attachments, conversations/messages, alerts, users/profile wall, search, analytics/media, forum proxy helpers (`keep-alive`, `session`, `push/config`, `push/subscription`, `support/beacon`, `support/sam-telemetry`).
+- Endpoint groups: forums/threads/posts, attachments, conversations/messages, alerts, users/profile wall, search, analytics/media, forum proxy helpers (`keep-alive`, `session`, `support/beacon`, `support/sam-telemetry`).
 
 All methods return a `JSONObject` (already unwrapped `data`).
 
@@ -208,9 +208,11 @@ Manual service locator shared by app and worker:
 ### UI components
 
 - `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `ReorderButton`, `toast`, `openUrl`, `parseHexColor`, `tvColors`, `uiSp`.
-- `ui/components/PostCard.kt` — TuiVoz-style post card (dates/numbers via `Fmt`, images via `Fmt.postImageUrl`).
+- `ui/components/PostCard.kt` — TuiVoz-style post card (dates/numbers via `Fmt`, images via `Fmt.postImageUrl`). When `reactorNames` setting is on and data saving is off, posts with reactions show the web `reactionsBar` strip below the action bar: distinct reaction icons, up to 6 usernames (tap opens profile), "và N người khác", tap strip opens full reactor dialog. Each post scrapes `/api/v1/posts/{id}/reactions` once lazily (ThreadScreen `reactorStrips` cache, invalidated on react).
+- `data/BannedUsers.kt` + `ui/components/BannedMark.kt` — mirror web `lib/bannedUsers.js` for `bannedUsers` setting. Checks `/api/v1/users/{id}/profile-posts` (XenForo API) and marks banned only when upstream returns error code `this_users_profile_is_not_available`; `member_limits_viewing_profile` counts as not banned; other errors (including 429 throttle) stay uncached. Verdicts cached 7 days in SharedPreferences (`tuivoz_banned`). Modes: `off` no calls, `smart` only on member card/profile, `all` bulk for visible usernames whose payload doesn't already prove a visible profile (`is_staff` false and `can_view_profile`/`can_view_profile_posts` both false). Strikethrough applies to post authors, thread starters, profile header, wall posts/comments, and member card shows "Tài khoản đã bị ban".
 - `ui/components/Form.kt` — shared `tvFieldColors()`, `TvTextField`, `ChoiceChip`, `TvDropdown`.
-- `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; sized `[IMG width/size]` image blocks; BBCode fallback from `BbCode.fallbackHtml`.
+- `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; sized `[IMG width/size]` image blocks; BBCode fallback from `BbCode.fallbackHtml`. When `imageDownload` setting is on, large post images (not signatures/smilies/unfurl) get a top-right download button that saves to Downloads/TuiVoz (static WebP converted to JPG; attachment filenames resolved via `/api/v1/attachments/{id}`).
+- `ui/components/AvatarStatic.kt` — mirrors web `lib/avatarStatic.js` for `staticAvatars`: sniffs avatar bytes via `/api/image-download?limit=65536` (GIF frame count, animated WebP `ANIM`/`ANMF`, APNG `acTL`), fetches full file only when animated, decodes first frame to Bitmap and caches per URL. `Avatar` swaps to that Bitmap when enabled and data saving is off; static avatars keep original URL. Disabled automatically under data saving.
 - `ui/components/Editor.kt` — BBCode toolbar, gallery image picker (READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE) with pik.vn upload, visual editor mode toggle, attachment picker/upload/delete, smilie/sticker insertion.
 - `ui/components/EditorVisual.kt` — web-style visual editor using Android `EditText` + `ImageSpan`; renders `[IMG]`/sticker inline, selection overlay with dashed border/handles/badge, drag-to-resize and width dialog, source BBCode mode toggle.
 - `ui/components/EditorPickers.kt` — smilie picker dialog (catalog + quick emoji) and sticker picker dialog (recent + albums).
@@ -242,10 +244,6 @@ Manual service locator shared by app and worker:
 - `stickers/StickerStore.kt` — album/recent persistence, reorder, rename, image update, restore.
 - `stickers/StickerServices.kt` — Imgur album import via TuiVoz API; local image-to-base64 (400px WebP, GIF passthrough); pik.vn image resize/compress/SHA-256/multipart upload.
 
-### Work
-
-- `work/UnreadPollWorker.kt` — periodic polling replacement for web push. Refreshes auth/unread counts, posts Android notifications when alert/DM counts increase, stores last counts in `Prefs`.
-
 ---
 
 ## 5. Key behavior details
@@ -260,7 +258,7 @@ Manual service locator shared by app and worker:
 
 ### Forum proxy cookies
 
-Forum-only endpoints (`/api/v1/forum/*`, `/api/v1/push/*`, `/api/v1/support/*`) need `xf_*` cookies. `ForumLoginScreen` loads `<baseUrl>/forum/login/`, waits for `onPageFinished`, flushes `CookieManager`, extracts `xf_*`, and stores them. `TuiVozApi.request(..., forum = true)` sends them as a `Cookie` header.
+Forum-only endpoints (`/api/v1/forum/*`, `/api/v1/support/*`) need `xf_*` cookies. `ForumLoginScreen` loads `<baseUrl>/forum/login/`, waits for `onPageFinished`, flushes `CookieManager`, extracts `xf_*`, and stores them. `TuiVozApi.request(..., forum = true)` sends them as a `Cookie` header.
 
 ### Filters
 
@@ -284,7 +282,9 @@ Ported from web filter logic:
 
 Defaults mirror TuiVoz web: theme modes, fonts, 80–200% scales in 5% steps, infinite scroll, data saving, banned user mode, full numbers, feature toggles, anonymous mode/mimic, shortcuts, filters, stickers. Settings persist locally only.
 
-Mobile chrome mirrors TuiVoz web: edge-to-edge with status/navigation bar insets, web SVG `voz-lockup` logo, merged-shortcuts mode hides logo + nav bar (shortcuts inline in header), non-merged mode shows logo + 36dp nav bar with 3dp orange active underline, breadcrumb row above full-bleed blocks (14dp block gap, no mobile radius), outline node/header icons (`ic_comments`, `ic_search`, `ic_bell`, `ic_mail`, `ic_settings`), node rows without stats/description on phones, and stacked mobile post cards (avatar/name header above content).
+Data saving (`core/DataSaving.kt`, `DataSavingMonitor`) has three modes: `on` (always), `off`, and `auto`. Auto follows Android network state: active when the active network transport is cellular (4G/5G) or when Android's system Data Saver (`restrictBackgroundStatus`) is enabled; WiFi stays inactive. A `ConnectivityManager.NetworkCallback` updates `StateFlow` on network changes; a one-time toast fires on auto activation. While active: `TuiVozRoot` skips support beacons, avatars use the small (`s`) variant, and post/signature/quote images and attachment previews swap to `thumbnail_url` via `dataSavingSafeImageSrc` (plain 1x thumbnail, original opens on tap).
+
+Mobile chrome follows TuiVoz web: edge-to-edge with status/navigation bar insets, merged-shortcuts mode shows the shortcut strip plus account/icons in the header (logo and nav bar hidden), while turning merged shortcuts off shows only the shortcut bar (logo, nav items, account and icons hidden). With `autoHideChrome` the header/shortcut bar collapse when scrolling down and reveal when pulling up, and an open account menu closes when the bar hides. Breadcrumb row above full-bleed blocks (14dp block gap, no mobile radius), outline node/header icons (`ic_comments`, `ic_search`, `ic_bell`, `ic_mail`, `ic_settings`), node rows without stats/description on phones, and stacked mobile post cards (avatar/name header above content).
 
 Thread list/thread/editor/settings match TuiVoz web markup: orange breadcrumb `Tạo chủ đề mới` CTA, web thread row statuses (sticky/locked), transparent thread header on page background, compact pageNav, post action bar (report/edit/delete/reply/quote icons + reaction name/count), web-style quick-reply/edit editor toolbar (Font Awesome vectors from `editorTools.js`), attach/submit footer row, settings note/tabbed block with web tabs, radio option cards, toggle cards, size sliders, and form inputs. Launcher icon uses TuiVoz `voz-icon-512.png` on `#23497C` adaptive background; header logo uses the web `voz-lockup.svg` paths.
 
@@ -377,9 +377,7 @@ TuiVozAndroid/
 │       │   │   ├── WebView.kt
 │       │   │   ├── OAuthWebViewScreen.kt
 │       │   │   └── WebProfiles.kt
-│       │   └── work/
-│       │       └── UnreadPollWorker.kt
-│       └── res/
+│       │   └── res/
 │           ├── drawable/
 │           │   ├── ic_bell.xml
 │           │   ├── ic_comments.xml
@@ -468,7 +466,6 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
   - Catalog cache separated per API base URL and invalidated on server change.
   - `PikUploader` SHA-256 hex formatting uses `Locale.US` and masks bytes.
   - Backup restore now restores recent stickers too.
-  - Notification permission requested on Android 13+.
   - First-run host setup strips pasted long TuiVoz links to their origin; host is editable later in Settings → Hệ thống.
   - Shared form colors/controls, editor pickers, settings tabs, thread dialogs, and lookup helpers extracted into focused files.
 
@@ -476,7 +473,7 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
 
 ## 10. Known limitations / notes
 
-- No native Web Push: Android uses periodic alerts/DM polling (`UnreadPollWorker`). FCM/Web Push subscription is not implemented.
+- Push notifications removed: no notification permission, no polling worker, no Android notifications.
 - Forum proxy features require logging in through the in-app WebView to capture `xf_*` cookies. Each account has its own WebView cookies + localStorage profile, so adding an account opens a fresh WebView session and signing out removes that account's WebView data.
 - Some web-only HTML proxy features (advanced search HTML, supporter `xfmg.php`, SAM telemetry UI) are only exposed as TuiVoz API calls/links, not full web pages.
 - Bundled fonts converted from TuiVoz web WOFF2 files; selection applies to Compose UI, inputs, editor, and post body.

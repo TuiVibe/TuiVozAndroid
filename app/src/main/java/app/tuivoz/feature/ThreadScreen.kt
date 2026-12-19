@@ -47,6 +47,7 @@ import app.tuivoz.core.Pagination
 import app.tuivoz.core.Post
 import app.tuivoz.core.Reaction
 import app.tuivoz.core.ReactionUser
+import app.tuivoz.core.ReactorStrip
 import app.tuivoz.core.Thread
 import app.tuivoz.core.bool
 import app.tuivoz.core.int
@@ -126,6 +127,7 @@ fun ThreadScreen(
     var reactorPost by remember { mutableStateOf<Post?>(null) }
     var reactorUsers by remember { mutableStateOf<List<ReactionUser>>(emptyList()) }
     var reactorLoading by remember { mutableStateOf(false) }
+    var reactorStrips by remember { mutableStateOf<Map<Long, ReactorStrip>>(emptyMap()) }
     var showThreadMenu by remember { mutableStateOf(false) }
     var showEditThread by remember { mutableStateOf(false) }
     var showMoveThread by remember { mutableStateOf(false) }
@@ -197,6 +199,7 @@ fun ThreadScreen(
         userGestured = false
         try {
             var requestPage = pageRequest
+            reactorStrips = emptyMap()
             if (!unreadResolved) {
                 unreadResolved = true
                 try {
@@ -285,6 +288,10 @@ fun ThreadScreen(
         }
     }
 
+    LaunchedEffect(settings.reactorNames) {
+        if (!settings.reactorNames) reactorStrips = emptyMap()
+    }
+
     fun appendQuote(post: Post) {
         if (!session.loggedIn) {
             toast(context, "Đăng nhập để trả lời.")
@@ -321,6 +328,7 @@ fun ThreadScreen(
             try {
                 val res = graph.api.react(post.postId, reactionId)
                 val action = res.str("action")
+                reactorStrips = reactorStrips - post.postId
                 posts = posts.map { p ->
                     if (p.postId != post.postId) p else {
                         val counts = p.reactionCounts.toMutableMap()
@@ -388,6 +396,30 @@ fun ThreadScreen(
             } finally {
                 reactorLoading = false
             }
+        }
+    }
+
+    fun loadReactorStrip(postId: Long) {
+        if (reactorStrips.containsKey(postId)) return
+        reactorStrips = reactorStrips + (postId to ReactorStrip(loading = true, users = emptyList()))
+        scope.launch {
+            val users = try {
+                val res = graph.api.postReactions(postId)
+                res.objList("users").map {
+                    ReactionUser(
+                        userId = it.long("user_id"),
+                        username = it.str("username"),
+                        reactionId = it.int("reaction_id"),
+                        reactionTitle = it.str("reaction_title"),
+                        avatarUrl = it.str("avatar_url")
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            reactorStrips = reactorStrips + (postId to ReactorStrip(loading = false, users = users))
         }
     }
 
@@ -523,7 +555,9 @@ fun ThreadScreen(
                             onWarn = if (warnings.isNotEmpty()) ({ warnPost = post }) else null,
                             onReact = { reactionId -> react(post, reactionId) },
                             onBookmark = { bookmark(post) },
-                            onReactionsClick = { loadReactors(post) }
+                            onReactionsClick = { loadReactors(post) },
+                            reactorStrip = reactorStrips[post.postId],
+                            onLoadReactorStrip = { loadReactorStrip(post.postId) }
                         )
                     }
                 }
@@ -719,6 +753,7 @@ fun ThreadScreen(
     if (reactorPost != null) {
         ReactorsDialog(
             users = reactorUsers,
+            reactions = reactions,
             loading = reactorLoading,
             onDismiss = { reactorPost = null }
         )

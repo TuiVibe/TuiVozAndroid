@@ -96,7 +96,7 @@ fun SystemSettingsTab(graph: AppGraph) {
             label = SettingsDefaults.DATA_SAVING_LABELS[mode] ?: mode,
             selected = settings.dataSaving == mode,
             desc = when (mode) {
-                "auto" -> "Bật khi trình duyệt báo đang dùng dữ liệu di động, Data Saver, hoặc mạng 2G (Chrome và trình duyệt Chromium trên Android). Firefox không đọc được tín hiệu này — dùng Bật/Tắt thủ công. WiFi và máy tính giữ nguyên như bình thường."
+                "auto" -> "Bật khi đang dùng dữ liệu di động (4G/5G) hoặc khi bật Tiết kiệm dữ liệu của Android. WiFi giữ nguyên như bình thường."
                 "on" -> "Áp dụng mọi biện pháp tiết kiệm ở mọi nơi, mọi thiết bị."
                 else -> "Không bao giờ tiết kiệm, kể cả khi thiết bị báo."
             }
@@ -121,12 +121,12 @@ fun SystemSettingsTab(graph: AppGraph) {
     SettingSwitch(
         label = "Tự ẩn thanh trên cùng khi cuộn xuống",
         checked = settings.autoHideChrome,
-        desc = "Thanh chứa logo, phím tắt và avatar tự thu lại khi cuộn xuống, hiện lại khi cuộn lên (giống voz.vn mobile). Tắt mục này để luôn hiển thị."
+        desc = "Thanh trên cùng tự thu lại khi cuộn xuống, hiện lại khi cuộn lên (giống voz.vn mobile). Tắt mục này để luôn hiển thị."
     ) { graph.settings.setAutoHideChrome(it) }
     SettingSwitch(
         label = "Hiển thị thanh phím tắt chung với tên người dùng",
         checked = settings.mergeShortcuts,
-        desc = "Gộp phím tắt lên cùng hàng với tên người dùng, hộp thư, thông báo và tìm kiếm — ẩn logo VOZ và thanh phím tắt riêng. Phím tắt không vừa màn hình tự gom vào nút “…” (không xuống dòng)."
+        desc = "Gộp phím tắt lên cùng hàng với tên người dùng, hộp thư, thông báo và tìm kiếm — ẩn logo VOZ và thanh phím tắt riêng. Tắt mục này để chỉ hiện thanh phím tắt."
     ) { graph.settings.setMergeShortcuts(it) }
 
     SectionTitle("Chế độ ẩn danh")
@@ -256,13 +256,6 @@ fun SystemSettingsTab(graph: AppGraph) {
         checked = settings.vozSupport,
         desc = "Khi đăng nhập, mỗi lần chuyển trang TuiVoz gửi một báo cáo “quảng cáo không bị chặn” tới voz.vn qua proxy forum (giống beacon kiểm tra adblock của voz.vn), đồng thời mô phỏng một lượt xem quảng cáo thật mỗi vài giờ (siropu track-view) để lượt dùng app được tính vào điểm ủng hộ như đọc voz.vn trực tiếp. Cần đăng nhập voz qua proxy forum một lần trước. Tắt thì không gửi gì cả."
     ) { graph.settings.setVozSupport(it) }
-
-    SectionTitle("Thông báo đẩy")
-    SettingSwitch(
-        label = "Nhận thông báo voz",
-        checked = settings.pushEnabled,
-        desc = "Nhận thông báo từ voz.vn (trả lời, tag, hội thoại) ngay cả khi đóng tab."
-    ) { graph.settings.setPushEnabled(it) }
 
     SectionTitle("Máy chủ API (TuiVoz)")
     HintText("Link TuiVoz dùng để gọi API. Có thể dán domain hoặc link đầy đủ; app sẽ tự lấy domain gốc.")

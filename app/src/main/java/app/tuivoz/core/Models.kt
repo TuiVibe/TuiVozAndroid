@@ -20,6 +20,19 @@ data class User(
     val bestAvatar: String?
         get() = avatarUrls["m"] ?: avatarUrls["s"] ?: avatarUrls["l"] ?: avatarUrls["o"] ?: avatarUrls["h"] ?: avatarUrls.values.firstOrNull()
 
+    val isStaff: Boolean
+        get() = raw?.bool("is_staff") == true
+
+    val canViewProfile: Boolean?
+        get() = raw?.opt("can_view_profile") as? Boolean
+
+    val canViewProfilePosts: Boolean?
+        get() = raw?.opt("can_view_profile_posts") as? Boolean
+
+    /** Matches web bannedUsers.js: flags only mark "worth asking", error code decides. */
+    val mayBeBanned: Boolean
+        get() = !isStaff && canViewProfile == false && canViewProfilePosts == false
+
     companion object {
         fun from(o: JSONObject?): User? {
             if (o == null) return null
@@ -537,6 +550,11 @@ data class ReactionUser(
     val reactionId: Int,
     val reactionTitle: String,
     val avatarUrl: String
+)
+
+data class ReactorStrip(
+    val loading: Boolean,
+    val users: List<ReactionUser>
 )
 
 data class SearchResultRow(

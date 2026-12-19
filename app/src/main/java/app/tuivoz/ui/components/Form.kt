@@ -43,7 +43,11 @@ fun tvFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedBorderColor = tvColors().border,
     focusedLabelColor = tvColors().link,
     unfocusedLabelColor = tvColors().dimmed,
-    cursorColor = tvColors().link
+    cursorColor = tvColors().link,
+    focusedContainerColor = tvColors().surface,
+    unfocusedContainerColor = tvColors().surface,
+    disabledContainerColor = tvColors().surface,
+    errorContainerColor = tvColors().surface
 )
 
 @Composable

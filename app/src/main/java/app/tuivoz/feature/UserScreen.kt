@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.TuiVozApp
@@ -56,6 +57,7 @@ import app.tuivoz.ui.components.EmptyBox
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.PaginationBar
+import app.tuivoz.ui.components.rememberBannedMark
 import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvHeaderButton
@@ -128,6 +130,7 @@ fun UserProfileScreen(
 
     val me = session.me
     val isMe = me?.userId == userId
+    val profileBanned = rememberBannedMark(userId, user, onDemand = true)
 
     val listState = rememberRestorableListState(
         ready = !loading && posts.isNotEmpty(),
@@ -151,7 +154,13 @@ fun UserProfileScreen(
                             Avatar(user = u, size = 80.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(u.username, color = tv.text, fontSize = (22 * uiScale).sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    u.username,
+                                    color = tv.text,
+                                    fontSize = (22 * uiScale).sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textDecoration = if (profileBanned) TextDecoration.LineThrough else null
+                                )
                                 if (u.userTitle.isNotBlank()) {
                                     Text(u.userTitle, color = tv.text, fontSize = (13 * uiScale).sp)
                                 }
@@ -400,13 +409,20 @@ fun ProfilePostDetailScreen(
         val p = post
         if (p != null) {
             item {
+                val postBanned = rememberBannedMark(p.userId, p.user)
                 Block(title = "Bài trên tường") {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Avatar(user = p.user, size = 36.dp, onClick = if (p.userId > 0) ({ onOpenUser(p.userId) }) else null)
                             Spacer(Modifier.width(8.dp))
                             Column {
-                                Text(p.username, color = tv.link, fontSize = (15 * uiScale).sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    p.username,
+                                    color = tv.link,
+                                    fontSize = (15 * uiScale).sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textDecoration = if (postBanned) TextDecoration.LineThrough else null
+                                )
                                 Text(Fmt.timeAgo(p.postDate), color = tv.dimmed, fontSize = (12 * uiScale).sp)
                             }
                         }
@@ -416,6 +432,7 @@ fun ProfilePostDetailScreen(
                 }
             }
             items(comments) { comment ->
+                val commentBanned = rememberBannedMark(comment.userId, comment.user)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -425,7 +442,13 @@ fun ProfilePostDetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(user = comment.user, size = 28.dp, onClick = if (comment.userId > 0) ({ onOpenUser(comment.userId) }) else null)
                         Spacer(Modifier.width(8.dp))
-                        Text(comment.username, color = tv.link, fontSize = (13 * uiScale).sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            comment.username,
+                            color = tv.link,
+                            fontSize = (13 * uiScale).sp,
+                            fontWeight = FontWeight.Medium,
+                            textDecoration = if (commentBanned) TextDecoration.LineThrough else null
+                        )
                         Text(" · ${Fmt.timeAgo(comment.commentDate)}", color = tv.dimmed, fontSize = (11 * uiScale).sp)
                     }
                     Spacer(Modifier.height(4.dp))
@@ -480,6 +503,7 @@ private fun ProfilePostRow(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
+    val banned = rememberBannedMark(post.userId, post.user)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -490,7 +514,13 @@ private fun ProfilePostRow(
             Avatar(user = post.user, size = 34.dp, onClick = if (post.userId > 0) ({ onOpenUser(post.userId) }) else null)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(post.username, color = tv.link, fontSize = (14 * uiScale).sp, fontWeight = FontWeight.Medium)
+                Text(
+                    post.username,
+                    color = tv.link,
+                    fontSize = (14 * uiScale).sp,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = if (banned) TextDecoration.LineThrough else null
+                )
                 Text(Fmt.timeAgo(post.postDate), color = tv.dimmed, fontSize = (11 * uiScale).sp)
             }
         }
@@ -508,7 +538,14 @@ private fun ProfilePostRow(
                 Avatar(user = comment.user, size = 22.dp, onClick = if (comment.userId > 0) ({ onOpenUser(comment.userId) }) else null)
                 Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(comment.username, color = tv.link, fontSize = (12 * uiScale).sp, fontWeight = FontWeight.Medium)
+                    val commentBanned = rememberBannedMark(comment.userId, comment.user)
+                    Text(
+                        comment.username,
+                        color = tv.link,
+                        fontSize = (12 * uiScale).sp,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = if (commentBanned) TextDecoration.LineThrough else null
+                    )
                     BbCodeView(html = comment.messageParsed, bbcode = comment.message)
                 }
             }

@@ -83,6 +83,21 @@ fun toast(context: android.content.Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
 
+/** True when data saving is on, or auto mode is active (cellular 4G/5G or Android Data Saver). */
+@Composable
+fun rememberDataSavingState(): Boolean {
+    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val auto by TuiVozApp.graph.dataSaving.autoActive.collectAsState()
+    return when (settings.dataSaving) {
+        "on" -> true
+        "off" -> false
+        else -> auto
+    }
+}
+
+@Composable
+fun rememberDataSaving(): Boolean = rememberDataSavingState()
+
 fun openUrl(context: android.content.Context, url: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -316,7 +331,17 @@ fun EmptyBox(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun Avatar(user: User?, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val tv = tvColors()
-    val url = Fmt.avatarUrl(user?.bestAvatar)
+    val dataSaving = rememberDataSavingState()
+    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val rawUrl = Fmt.avatarUrl(user?.bestAvatar)
+    val url = if (dataSaving && rawUrl != null) {
+        val thumb = user?.avatarUrls?.get("s")
+        Fmt.avatarUrl(thumb?.takeIf { it.isNotBlank() } ?: rawUrl)
+    } else rawUrl
+    val freeze = settings.staticAvatars && !dataSaving && url != null
+    val still by produceState<android.graphics.Bitmap?>(initialValue = null, url, freeze) {
+        value = if (freeze && url != null) AvatarStatic.stillFor(url) else null
+    }
     val click = onClick
     val clickMod = if (click != null) modifier.clickable { click() } else modifier
     Box(
@@ -328,8 +353,9 @@ fun Avatar(user: User?, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick
         contentAlignment = Alignment.Center
     ) {
         if (url != null) {
+            val model: Any = still ?: url
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+                model = ImageRequest.Builder(LocalContext.current).data(model).crossfade(true).build(),
                 contentDescription = user?.username,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(CircleShape)

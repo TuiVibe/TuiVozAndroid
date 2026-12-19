@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,8 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tuivoz.core.Fmt
+import app.tuivoz.core.Reaction
 import app.tuivoz.core.ReactionUser
 import app.tuivoz.core.Thread
 import app.tuivoz.core.User
@@ -32,6 +36,7 @@ import app.tuivoz.core.long
 import app.tuivoz.core.str
 import app.tuivoz.ui.components.Avatar
 import app.tuivoz.ui.components.LoadingBox
+import app.tuivoz.ui.components.TvImage
 import app.tuivoz.ui.components.TvTextField
 import app.tuivoz.ui.components.tvColors
 import org.json.JSONObject
@@ -81,8 +86,9 @@ fun WarnPostDialog(warnings: List<JSONObject>, onDismiss: () -> Unit, onWarn: (L
 }
 
 @Composable
-fun ReactorsDialog(users: List<ReactionUser>, loading: Boolean, onDismiss: () -> Unit) {
+fun ReactorsDialog(users: List<ReactionUser>, reactions: List<Reaction>, loading: Boolean, onDismiss: () -> Unit) {
     val tv = tvColors()
+    val byId = remember(reactions) { reactions.associateBy { it.reactionId } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Người đã bày tỏ cảm xúc") },
@@ -109,7 +115,17 @@ fun ReactorsDialog(users: List<ReactionUser>, loading: Boolean, onDismiss: () ->
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(u.username, color = tv.link, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                            Text(u.reactionTitle, color = tv.dimmed, fontSize = 12.sp)
+                            val reaction = byId[u.reactionId]
+                            if (reaction != null && reaction.imageUrl.isNotBlank()) {
+                                TvImage(
+                                    url = Fmt.avatarUrl(reaction.imageUrl),
+                                    contentDescription = reaction.title.ifBlank { u.reactionTitle },
+                                    modifier = Modifier.size(18.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                            } else if (u.reactionTitle.isNotBlank()) {
+                                Text(u.reactionTitle, color = tv.dimmed, fontSize = 12.sp)
+                            }
                         }
                     }
                 }

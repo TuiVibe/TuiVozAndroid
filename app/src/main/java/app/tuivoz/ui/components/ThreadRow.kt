@@ -55,6 +55,7 @@ fun ThreadRow(
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val full = settings.fullNumbers == "all"
     val starter = thread.user
+    val starterBanned = rememberBannedMark(thread.userId, starter)
     var memberTarget by remember { mutableStateOf<Long?>(null) }
     Column(
         modifier = modifier
@@ -107,7 +108,7 @@ fun ThreadRow(
                 }
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val banned = settings.bannedUsers == "all" && starter?.isBanned == true
+                    val banned = starterBanned
                     Text(
                         text = thread.username,
                         color = tv.dimmed,

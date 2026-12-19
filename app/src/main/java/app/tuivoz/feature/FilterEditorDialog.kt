@@ -115,6 +115,9 @@ fun FilterEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = tv.contentBg,
+        titleContentColor = tv.text,
+        textContentColor = tv.text,
         title = { Text(if (editing) "Sửa bộ lọc" else "Thêm bộ lọc") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
@@ -289,7 +292,15 @@ fun FilterEditorDialog(
                 }, primary = false, small = true)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = enabled, onCheckedChange = { enabled = it })
+                    Checkbox(
+                        checked = enabled,
+                        onCheckedChange = { enabled = it },
+                        colors = androidx.compose.material3.CheckboxDefaults.colors(
+                            checkedColor = tv.link,
+                            uncheckedColor = tv.dimmed,
+                            checkmarkColor = tv.surface
+                        )
+                    )
                     Text("Bật bộ lọc này", color = tv.text, fontSize = 13.sp)
                 }
                 if (error != null) {

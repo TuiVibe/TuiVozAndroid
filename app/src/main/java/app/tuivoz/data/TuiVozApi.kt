@@ -1,6 +1,7 @@
 /** Complete JSON API v1 client for TuiVoz host. */
 package app.tuivoz.data
 
+import app.tuivoz.core.Fmt
 import app.tuivoz.core.Prefs
 import app.tuivoz.core.SecureSessionStore
 import app.tuivoz.core.int
@@ -27,7 +28,7 @@ class ApiException(
     val details: JSONObject? = null
 ) : Exception(message)
 
-data class DownloadedImage(val bytes: ByteArray, val contentType: String)
+data class DownloadedImage(val bytes: ByteArray, val contentType: String, val filename: String = "", val totalBytes: Long = 0L)
 
 class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
     private val client = OkHttpClient.Builder()
@@ -426,17 +427,30 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
     suspend fun oembed(site: String, key: String): JSONObject = request("/api/v1/oembed", query = mapOf("site" to site, "key" to key))
     suspend fun imgurAlbum(albumId: String): JSONObject = request("/api/v1/imgur/album/$albumId/images", auth = false)
 
-    suspend fun imageDownload(original: String): DownloadedImage = withContext(Dispatchers.IO) {
-        val endpoint = (baseUrl.trimEnd('/') + "/api/image-download").toHttpUrlOrNull()?.newBuilder()
-            ?.addQueryParameter("url", original)?.build()
-            ?: throw ApiException("bad_base_url", "API base URL không hợp lệ.", 0)
-        val req = Request.Builder()
+    suspend fun imageDownload(original: String, limit: Int = 0): DownloadedImage = withContext(Dispatchers.IO) {
+        val base = baseUrl.trimEnd('/')
+        val attachmentId = Fmt.attachmentIdFromUrl(original)?.takeIf { !original.contains("data.voz.vn", ignoreCase = true) }
+        var filename = ""
+        val endpoint = if (attachmentId != null) {
+            runCatching { attachment(attachmentId) }.getOrNull()?.let { payload ->
+                val att = payload.obj("attachment") ?: payload
+                filename = att.str("filename")
+            }
+            "$base/api/attachment-download".toHttpUrlOrNull()?.newBuilder()
+                ?.addQueryParameter("id", attachmentId.toString())?.build()
+        } else {
+            "$base/api/image-download".toHttpUrlOrNull()?.newBuilder()
+                ?.addQueryParameter("url", original)
+                ?.apply { if (limit > 0) addQueryParameter("limit", limit.toString()) }
+                ?.build()
+        } ?: throw ApiException("bad_base_url", "API base URL không hợp lệ.", 0)
+        val builder = Request.Builder()
             .url(endpoint)
             .header("Accept", "image/*")
             .header("User-Agent", BROWSER_UA)
-            .build()
+        token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
         val response = try {
-            client.newCall(req).execute()
+            client.newCall(builder.build()).execute()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -448,7 +462,8 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
                 throw ApiException("image_download_failed", "Không tải được ảnh.", res.code)
             }
             val bytes = res.body?.bytes() ?: throw ApiException("image_download_failed", "Ảnh rỗng.", res.code)
-            DownloadedImage(bytes, type)
+            val total = res.header("X-Image-Total")?.trim()?.toLongOrNull() ?: 0L
+            DownloadedImage(bytes, type, filename, total)
         }
     }
 
@@ -469,16 +484,6 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
 
     suspend fun forumKeepAlive(): JSONObject = request("/api/v1/forum/keep-alive", "POST", forum = true)
     suspend fun forumSession(): JSONObject = request("/api/v1/forum/session", forum = true)
-
-    suspend fun pushConfig(): JSONObject = request("/api/v1/push/config", forum = true)
-
-    suspend fun pushSubscription(body: JSONObject, unsubscribe: Boolean = false): JSONObject {
-        val payload = JSONObject().put("endpoint", body.str("endpoint")).put("key", body.str("key")).put("token", body.str("token"))
-            .put("encoding", body.str("encoding").ifBlank { "aesgcm" })
-            .put("unsubscribed", if (unsubscribe) "1" else "0")
-        if (body.has("_xfToken")) payload.put("_xfToken", body.str("_xfToken"))
-        return request("/api/v1/push/subscription", if (unsubscribe) "DELETE" else "POST", body = payload, forum = true)
-    }
 
     suspend fun supportBeacon(device: String = "d"): JSONObject =
         request("/api/v1/support/beacon", "POST", body = JSONObject().put("device", device), auth = false, forum = true)
