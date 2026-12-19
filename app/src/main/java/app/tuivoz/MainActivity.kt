@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
+        window.navigationBarColor = Color.TRANSPARENT
         hideNavigationBar()
         oauthUri.value = oauthFromIntent(intent)
         deepLink.value = threadLinkFromIntent(intent)
@@ -54,7 +55,12 @@ class MainActivity : ComponentActivity() {
 
     private fun hideNavigationBar() {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.systemBarsBehavior = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        } else {
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        controller.setAppearanceLightNavigationBars(false)
         controller.hide(WindowInsetsCompat.Type.navigationBars())
     }
 

@@ -126,7 +126,7 @@ fun SystemSettingsTab(graph: AppGraph) {
     SettingSwitch(
         label = "Hiển thị thanh phím tắt chung với tên người dùng",
         checked = settings.mergeShortcuts,
-        desc = "Gộp phím tắt lên cùng hàng với tên người dùng, hộp thư, thông báo và tìm kiếm. Tắt mục này để tách phím tắt thành thanh riêng bên dưới hàng tài khoản."
+        desc = "Gộp phím tắt lên cùng hàng với tên người dùng, hộp thư, thông báo và tìm kiếm. Tắt mục này để hiện logo VOZ trên hàng tài khoản và tách phím tắt thành thanh riêng bên dưới."
     ) { graph.settings.setMergeShortcuts(it) }
 
     SectionTitle("Chế độ ẩn danh")
