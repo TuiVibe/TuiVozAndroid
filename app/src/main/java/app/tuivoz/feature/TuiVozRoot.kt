@@ -266,16 +266,130 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         resetKey = currentEntry.id to current::class
     )
     val chromeHidden = chromeHide.hidden
-    val hasChrome = settings.mergeShortcuts || settings.navShortcuts.isNotEmpty()
-
-    LaunchedEffect(chromeHidden) {
-        if (chromeHidden) accountMenuOpen = false
+    val accountActions: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (session.loggedIn && session.me != null) {
+                val me = session.me!!
+                val shown = displayUser(me, settings)
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable { accountMenuOpen = true }
+                            .padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Avatar(user = shown, size = 24.dp)
+                        Text(
+                            shown.username,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 110.dp)
+                        )
+                    }
+                    AccountMenu(
+                        expanded = accountMenuOpen,
+                        onDismiss = { accountMenuOpen = false },
+                        shown = shown,
+                        me = me,
+                        accounts = session.accounts,
+                        onProfile = {
+                            accountMenuOpen = false
+                            if (me.userId > 0) openUser(me.userId)
+                        },
+                        onBookmarks = {
+                            accountMenuOpen = false
+                            reset(Screen.Bookmarks)
+                        },
+                        onWatched = {
+                            accountMenuOpen = false
+                            reset(Screen.Watched)
+                        },
+                        onSettings = {
+                            accountMenuOpen = false
+                            reset(Screen.Settings)
+                        },
+                        onSwitch = { acc ->
+                            accountMenuOpen = false
+                            scope.launch {
+                                try {
+                                    graph.appState.switchAccount(acc.userId)
+                                    stack = listOf(NavEntry(1L, Screen.Home))
+                                    toast(context, "Đã chuyển sang ${acc.username}")
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    toast(context, e.message ?: "Chuyển thất bại.")
+                                }
+                            }
+                        },
+                        onRemove = { acc ->
+                            scope.launch {
+                                graph.appState.logout(acc.userId)
+                                if (!graph.appState.isLoggedIn) {
+                                    guestMode = true
+                                    loginOverlay = false
+                                    stack = listOf(NavEntry(1L, Screen.Home))
+                                }
+                                toast(context, "Đã đăng xuất tài khoản đó")
+                            }
+                        },
+                        onAdd = {
+                            accountMenuOpen = false
+                            loginError = null
+                            loginOverlay = true
+                        },
+                        onLogout = {
+                            accountMenuOpen = false
+                            scope.launch {
+                                graph.appState.logout(me.userId)
+                                if (!graph.appState.isLoggedIn) {
+                                    guestMode = true
+                                    loginOverlay = false
+                                    stack = listOf(NavEntry(1L, Screen.Home))
+                                    toast(context, "Đã đăng xuất")
+                                } else {
+                                    toast(context, "Đã đăng xuất — chuyển sang tài khoản còn lại")
+                                }
+                            }
+                        }
+                    )
+                }
+                HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
+                HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
+                HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
+            } else {
+                Text(
+                    "Đăng nhập",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(tv.blockHeaderBg)
+                        .clickable { guestMode = false }
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+                HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
+                HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
+                HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
+            }
+        }
     }
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(if (chromeHidden || !hasChrome) tv.pageBg else tv.headerBg)
+            .background(if (chromeHidden) tv.pageBg else tv.headerBg)
             .statusBarsPadding()
     ) {
         if (settings.mergeShortcuts) {
@@ -302,140 +416,43 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        if (session.loggedIn && session.me != null) {
-                            val me = session.me!!
-                            val shown = displayUser(me, settings)
-                            Box {
-                                Row(
-                                    modifier = Modifier
-                                        .height(32.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color.White.copy(alpha = 0.14f))
-                                        .clickable { accountMenuOpen = true }
-                                        .padding(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Avatar(user = shown, size = 24.dp)
-                                    Text(
-                                        shown.username,
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        lineHeight = 21.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 110.dp)
-                                    )
-                                }
-                                AccountMenu(
-                                    expanded = accountMenuOpen,
-                                    onDismiss = { accountMenuOpen = false },
-                                    shown = shown,
-                                    me = me,
-                                    accounts = session.accounts,
-                                    onProfile = {
-                                        accountMenuOpen = false
-                                        if (me.userId > 0) openUser(me.userId)
-                                    },
-                                    onBookmarks = {
-                                        accountMenuOpen = false
-                                        reset(Screen.Bookmarks)
-                                    },
-                                    onWatched = {
-                                        accountMenuOpen = false
-                                        reset(Screen.Watched)
-                                    },
-                                    onSettings = {
-                                        accountMenuOpen = false
-                                        reset(Screen.Settings)
-                                    },
-                                    onSwitch = { acc ->
-                                        accountMenuOpen = false
-                                        scope.launch {
-                                            try {
-                                                graph.appState.switchAccount(acc.userId)
-                                                stack = listOf(NavEntry(1L, Screen.Home))
-                                                toast(context, "Đã chuyển sang ${acc.username}")
-                                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                                throw e
-                                            } catch (e: Exception) {
-                                                toast(context, e.message ?: "Chuyển thất bại.")
-                                            }
-                                        }
-                                    },
-                                    onRemove = { acc ->
-                                        scope.launch {
-                                            graph.appState.logout(acc.userId)
-                                            if (!graph.appState.isLoggedIn) {
-                                                guestMode = true
-                                                loginOverlay = false
-                                                stack = listOf(NavEntry(1L, Screen.Home))
-                                            }
-                                            toast(context, "Đã đăng xuất tài khoản đó")
-                                        }
-                                    },
-                                    onAdd = {
-                                        accountMenuOpen = false
-                                        loginError = null
-                                        loginOverlay = true
-                                    },
-                                    onLogout = {
-                                        accountMenuOpen = false
-                                        scope.launch {
-                                            graph.appState.logout(me.userId)
-                                            if (!graph.appState.isLoggedIn) {
-                                                guestMode = true
-                                                loginOverlay = false
-                                                stack = listOf(NavEntry(1L, Screen.Home))
-                                                toast(context, "Đã đăng xuất")
-                                            } else {
-                                                toast(context, "Đã đăng xuất — chuyển sang tài khoản còn lại")
-                                            }
-                                        }
-                                    }
-                                )
-                            }
-                            HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
-                            HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
-                            HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
-                        } else {
-                            Text(
-                                "Đăng nhập",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(tv.blockHeaderBg)
-                                    .clickable { guestMode = false }
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                            HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
-                            HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
-                            HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
-                        }
-                    }
+                    accountActions()
                 }
             }
-        } else if (settings.navShortcuts.isNotEmpty()) {
+        } else {
             AnimatedVisibility(
                 visible = !chromeHidden,
                 enter = expandVertically(),
                 exit = shrinkVertically()
             ) {
-                HeaderShortcuts(
-                    shortcuts = settings.navShortcuts,
-                    onOpen = { openShortcut(it) },
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(tv.headerBg)
                         .height(44.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    accountActions()
+                }
+            }
+            if (settings.navShortcuts.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = !chromeHidden,
+                    enter = expandVertically(),
+                    exit = shrinkVertically()
+                ) {
+                    HeaderShortcuts(
+                        shortcuts = settings.navShortcuts,
+                        onOpen = { openShortcut(it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tv.headerBg)
+                            .height(44.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
         Column(
@@ -443,7 +460,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 .weight(1f)
                 .fillMaxWidth()
                 .background(tv.pageBg)
-                .navigationBarsPadding()
                 .imePadding()
                 .nestedScroll(chromeHide.connection)
         ) {
@@ -452,13 +468,19 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 is Screen.SearchForum -> ({ push(Screen.ComposeThread(current.nodeId, current.title)) })
                 else -> null
             }
-            Breadcrumbs(
-                items = breadcrumbsFor(current),
-                merged = settings.mergeShortcuts,
-                onHome = { reset(Screen.Home) },
-                actionLabel = if (crumbAction != null) "Tạo chủ đề mới" else null,
-                onAction = crumbAction
-            )
+            AnimatedVisibility(
+                visible = !chromeHidden,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                Breadcrumbs(
+                    items = breadcrumbsFor(current),
+                    merged = settings.mergeShortcuts,
+                    onHome = { reset(Screen.Home) },
+                    actionLabel = if (crumbAction != null) "Tạo chủ đề mới" else null,
+                    onAction = crumbAction
+                )
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 stateHolder.SaveableStateProvider(currentEntry.id) {
                 when (val screen = current) {

@@ -3,7 +3,8 @@
     <style name="Theme.TuiVoz" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/tuivoz_chrome</item>
         <item name="android:statusBarColor">@color/tuivoz_chrome</item>
-        <item name="android:navigationBarColor">@color/tuivoz_chrome</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

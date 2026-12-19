@@ -121,12 +121,12 @@ fun SystemSettingsTab(graph: AppGraph) {
     SettingSwitch(
         label = "Tự ẩn thanh trên cùng khi cuộn xuống",
         checked = settings.autoHideChrome,
-        desc = "Thanh trên cùng tự thu lại khi cuộn xuống, hiện lại khi cuộn lên (giống voz.vn mobile). Tắt mục này để luôn hiển thị."
+        desc = "Ẩn thanh trên cùng và hàng breadcrumb (Diễn đàn › Chủ đề…) khi cuộn xuống, hiện lại khi cuộn lên (giống voz.vn mobile). Tắt mục này để luôn hiển thị."
     ) { graph.settings.setAutoHideChrome(it) }
     SettingSwitch(
         label = "Hiển thị thanh phím tắt chung với tên người dùng",
         checked = settings.mergeShortcuts,
-        desc = "Gộp phím tắt lên cùng hàng với tên người dùng, hộp thư, thông báo và tìm kiếm — ẩn logo VOZ và thanh phím tắt riêng. Tắt mục này để chỉ hiện thanh phím tắt."
+        desc = "Gộp phím tắt lên cùng hàng với tên người dùng, hộp thư, thông báo và tìm kiếm. Tắt mục này để tách phím tắt thành thanh riêng bên dưới hàng tài khoản."
     ) { graph.settings.setMergeShortcuts(it) }
 
     SectionTitle("Chế độ ẩn danh")
