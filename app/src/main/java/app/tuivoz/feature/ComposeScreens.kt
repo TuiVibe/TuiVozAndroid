@@ -73,6 +73,8 @@ fun ComposeThreadScreen(
         } catch (_: Exception) { }
     }
 
+    ScreenReadyWhen(true)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp),

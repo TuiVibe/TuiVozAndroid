@@ -136,6 +136,7 @@ fun UserProfileScreen(
         ready = !loading && posts.isNotEmpty(),
         resetKey = "user-$userId-$page"
     )
+    ScreenReadyWhen(user != null || (!loading && (error != null || wallError != null)))
 
     LazyColumn(
         state = listState,
@@ -397,6 +398,7 @@ fun ProfilePostDetailScreen(
         ready = !loading && comments.isNotEmpty(),
         resetKey = "profile-post-$profilePostId-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,

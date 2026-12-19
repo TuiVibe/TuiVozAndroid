@@ -74,6 +74,8 @@ fun SearchScreen(onResults: (Long, String, String) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    ScreenReadyWhen(true)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = PaddingValues(bottom = 40.dp)
@@ -208,6 +210,7 @@ fun SearchResultsScreen(
         ready = !loading && rows.isNotEmpty(),
         resetKey = "search-$searchId-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,

@@ -53,6 +53,7 @@ fun SettingsScreen(
     var tab by rememberSaveable { mutableStateOf("appearance") }
 
     val listState = rememberRestorableListState(ready = true, resetKey = "settings-$tab")
+    ScreenReadyWhen(true)
 
     LazyColumn(
         state = listState,

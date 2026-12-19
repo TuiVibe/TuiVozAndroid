@@ -113,6 +113,7 @@ fun ForumScreen(
         ready = !loading && (threads.isNotEmpty() || sticky.isNotEmpty()),
         resetKey = "forum-$nodeId-$isSearchForum-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,
@@ -224,6 +225,7 @@ fun NewThreadsScreen(
         ready = !loading && threads.isNotEmpty(),
         resetKey = "new-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,

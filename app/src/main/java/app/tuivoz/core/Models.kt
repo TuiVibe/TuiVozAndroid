@@ -357,6 +357,9 @@ data class Alert(
     val eventDate: Long,
     val readDate: Long,
     val alertUrl: String,
+    val alertText: String = "",
+    val reactionTitle: String = "",
+    val action: String = "",
     val raw: JSONObject? = null
 ) {
     val isUnread: Boolean get() = readDate == 0L
@@ -376,6 +379,9 @@ data class Alert(
                 eventDate = o.long("event_date"),
                 readDate = o.long("read_date"),
                 alertUrl = o.str("alert_url"),
+                alertText = o.str("alert_text"),
+                reactionTitle = o.str("reaction_title"),
+                action = o.str("action"),
                 raw = o
             )
         }

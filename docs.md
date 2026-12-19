@@ -65,7 +65,7 @@ TuiVozApp (Application)
 
 ### Navigation
 
-`Screen` sealed class in `feature/Navigation.kt`; `TuiVozRoot` owns a simple back stack (`List<Screen>`). Back button pops; header/nav items reset to root screens. Shortcut and deep-link URLs are parsed by `feature/NavLink.kt` (`resolveNavTarget`), which mirrors TuiVoz web routes. Deep links from custom shortcuts (`/f/...`, `/t/...`, `/s/...`, `/new`, `/search`, `/direct-messages`, `/alerts`, `/bookmarks`, `/watched`, `/cai-dat`) are handled in `openShortcut`.
+`Screen` sealed class in `feature/Navigation.kt`; `TuiVozRoot` owns a simple back stack (`List<NavEntry>`). Back button pops; header/nav items reset to root screens. When a new screen is pushed, the current screen stays visible while the next screen is composed and loads in the background; the swap happens once the next screen calls `ScreenReadyWhen(true)` (loading finished or error shown), avoiding blank loading flashes. `pop()` swaps back immediately to keep back navigation instant. Shortcut and deep-link URLs are parsed by `feature/NavLink.kt` (`resolveNavTarget`), which mirrors TuiVoz web routes. Deep links from custom shortcuts (`/f/...`, `/t/...`, `/s/...`, `/new`, `/search`, `/direct-messages`, `/alerts`, `/bookmarks`, `/watched`, `/cai-dat`) are handled in `openShortcut`.
 
 Android app-link deep links (`MainActivity` + manifest intent filter for `voz.vn`/`www.voz.vn` `/t/` URLs) open in-app:
 - Thread post link `https://voz.vn/t/<slug>.<threadId>/post-<postId>` → thread page containing that post, scrolled to the post.
@@ -181,6 +181,11 @@ Manual service locator shared by app and worker:
 ### Search, alerts, DM, lists, users
 
 - `feature/SearchScreen.kt` — search form (keywords OR member, post/thread type, date/relevance order) + results screen with pagination and filters.
+- `feature/HeaderMenus.kt` — top-bar preview menus mirroring TuiVoz web header menus:
+  - Hộp thư: first 6 conversations, avatar links to member, row opens conversation and marks visible unread conversations read, footer "Xem tất cả hộp thư" → `Screen.Dms`.
+  - Thông báo: first 6 alerts (unread first, newest first), reaction-alert title with inline reaction image, row opens target and marks that alert read, circle/check-circle toggle marks read/unread and reorders, footer "Xem tất cả thông báo" → `Screen.Alerts`.
+  - Tìm kiếm: quick keywords/member form, runs the same search flow as `SearchScreen`, links "Tìm kiếm nâng cao…" (opens `baseUrl + /forum/search/`) and "Trang tìm kiếm" → `Screen.Search`.
+  - Guest: Hộp thư/Thông báo show "Đăng nhập để xem" link; menus close when top chrome auto-hides.
 - `feature/AlertsScreen.kt` — alerts list, mark one/all read, deep navigation to post/profile post/profile post comment/conversation/user.
 - `feature/DmScreen.kt` — conversation list, new conversation dialog, conversation detail, reply/edit, leave conversation, attachments.
 - `feature/ListsScreens.kt` — bookmarks and watched threads.
@@ -333,6 +338,7 @@ TuiVozAndroid/
 │       │   │   ├── FilterEditorDialog.kt
 │       │   │   ├── ForumLoginScreen.kt
 │       │   │   ├── ForumScreen.kt
+│       │   │   ├── HeaderMenus.kt
 │       │   │   ├── HomeScreen.kt
 │       │   │   ├── ListsScreens.kt
 │       │   │   ├── LoginScreen.kt

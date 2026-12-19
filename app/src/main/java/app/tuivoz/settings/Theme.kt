@@ -63,6 +63,7 @@ data class TuiVozColors(
     val editorSubmitHover: Color,
     val editorButtonFg: Color,
     val unreadBg: Color,
+    val unreadBgStrong: Color,
     val infoBg: Color,
     val dangerText: Color,
     val dangerBg: Color,
@@ -90,7 +91,7 @@ private val LightColors = TuiVozColors(
     surfaceHover = Color(0xFFF4F5F5), surfaceAccent = Color(0xFFDFE7F6), surfaceAccentHover = Color(0xFFCFDCF2), surfaceTint = Color(0xFFDCE3ED),
     surfaceCode = Color(0xFFEDF0F5), surfaceQuote = Color(0xFFEEF3F9), editorBg = Color(0xFFEFF0F0), editorMoreBg = Color(0xFFE7E8E9),
     editorSubmitBg = Color(0xFF407BC9), editorSubmitHover = Color(0xFF3569AD), editorButtonFg = Color(0xD9122640),
-    unreadBg = Color(0xFFFFF8F2), infoBg = Color(0xFFEEF3FB), dangerText = Color(0xFFA12626), dangerBg = Color(0xFFFDEAEA),
+    unreadBg = Color(0xFFFFF8F2), unreadBgStrong = Color(0xFFFFF2E5), infoBg = Color(0xFFEEF3FB), dangerText = Color(0xFFA12626), dangerBg = Color(0xFFFDEAEA),
     dangerBorder = Color(0xFFE0B4B4), successText = Color(0xFF256B25), successBg = Color(0xFFEAF6EA), onDark = Color.White,
     onAccent = Color.White, chipFg = Color(0xFFE6E8EA), chipBg = Color(0xFF2B3138), footerBg = Color(0xFF102138),
     footerFg = Color(0xFFEBF1F9), nodeIcon = Color(0xFFA1A6AE), isDark = false
@@ -107,7 +108,7 @@ private val DarkColors = TuiVozColors(
     surfaceHover = Color(0xFF303536), surfaceAccent = Color(0xFF343A3B), surfaceAccentHover = Color(0xFF414849), surfaceTint = Color(0xFF353B3C),
     surfaceCode = Color(0xFF25292A), surfaceQuote = Color(0xFF292E2F), editorBg = Color(0xFF1B1E1F), editorMoreBg = Color(0xFF17191A),
     editorSubmitBg = Color(0xFF407BC9), editorSubmitHover = Color(0xFF3569AD), editorButtonFg = Color(0xFFC8CED8),
-    unreadBg = Color(0xFF33291F), infoBg = Color(0xFF253041), dangerText = Color(0xFFFF9A9A), dangerBg = Color(0xFF3A2426),
+    unreadBg = Color(0xFF33291F), unreadBgStrong = Color(0xFF3A2D20), infoBg = Color(0xFF253041), dangerText = Color(0xFFFF9A9A), dangerBg = Color(0xFF3A2426),
     dangerBorder = Color(0xFF6B3B3B), successText = Color(0xFF8FD48F), successBg = Color(0xFF23331F), onDark = Color.White,
     onAccent = Color(0xFF1B1F24), chipFg = Color(0xFFE6E8EA), chipBg = Color(0xFF333A44), footerBg = Color(0xFF102138),
     footerFg = Color(0xFFEBF1F9), nodeIcon = Color(0xFF7D8590), isDark = true
@@ -125,7 +126,7 @@ private val MochaColors = DarkColors.copy(
     surfaceAccentHover = Color(0xFF334062), surfaceTint = Color(0xFF3D4266), surfaceCode = Color(0xFF181825),
     surfaceQuote = Color(0xFF313244), editorBg = Color(0xFF11111B), editorMoreBg = Color(0xFF0D0D16),
     editorSubmitBg = Color(0xFF89B4FA), editorSubmitHover = Color(0xFF74A8FC), editorButtonFg = Color(0xFFBAC2DE),
-    unreadBg = Color(0xFF3A3040), infoBg = Color(0xFF27324A), dangerText = Color(0xFFF38BA8),
+    unreadBg = Color(0xFF3A3040), unreadBgStrong = Color(0xFF453642), infoBg = Color(0xFF27324A), dangerText = Color(0xFFF38BA8),
     dangerBg = Color(0xFF3A2430), dangerBorder = Color(0xFF6B3B50), successText = Color(0xFFA6E3A1),
     successBg = Color(0xFF23331F), chipFg = Color(0xFFCDD6F4), chipBg = Color(0xFF313244),
     onAccent = Color(0xFF11111B), nodeIcon = Color(0xFF9399B2), isDark = true

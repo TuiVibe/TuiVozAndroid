@@ -127,6 +127,7 @@ fun AlertsScreen(
         ready = !loading && alerts.isNotEmpty(),
         resetKey = "alerts-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,
@@ -170,13 +171,15 @@ fun AlertsScreen(
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = buildString {
-                                        if (alert.username.isNotBlank()) append(alert.username)
-                                        if (alert.contentAction.isNotBlank()) {
-                                            if (isNotEmpty()) append(" ")
-                                            append(alert.contentAction.replace('_', ' '))
+                                    text = alert.alertText.ifBlank {
+                                        buildString {
+                                            if (alert.username.isNotBlank()) append(alert.username)
+                                            if (alert.contentAction.isNotBlank()) {
+                                                if (isNotEmpty()) append(" ")
+                                                append(alert.contentAction.replace('_', ' '))
+                                            }
+                                            if (alert.contentTitle.isNotBlank()) append(" — ${alert.contentTitle}")
                                         }
-                                        if (alert.contentTitle.isNotBlank()) append(" — ${alert.contentTitle}")
                                     }.ifBlank { "Thông báo #${alert.alertId}" },
                                     color = tv.text,
                                     fontSize = (14 * uiScale).sp,

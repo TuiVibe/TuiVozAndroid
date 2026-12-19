@@ -94,6 +94,7 @@ fun BookmarksScreen(
         ready = !loading && rows.isNotEmpty(),
         resetKey = "bookmarks-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,
@@ -195,6 +196,7 @@ fun WatchedScreen(
         ready = !loading && threads.isNotEmpty(),
         resetKey = "watched-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,

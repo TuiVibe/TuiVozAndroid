@@ -32,10 +32,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,9 +45,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -79,18 +84,32 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     var loginError by remember { mutableStateOf<String?>(null) }
     var loginOverlay by remember { mutableStateOf(false) }
     var accountMenuOpen by remember { mutableStateOf(false) }
+    var dmMenuOpen by remember { mutableStateOf(false) }
+    var alertsMenuOpen by remember { mutableStateOf(false) }
+    var searchMenuOpen by remember { mutableStateOf(false) }
     var baseUrlConfigured by remember { mutableStateOf(graph.prefs.hasBaseUrl) }
     val entryIds = remember { AtomicLong(2L) }
     var stack by remember { mutableStateOf(listOf(NavEntry(1L, Screen.Home))) }
+    var shownEntry by remember { mutableStateOf(NavEntry(1L, Screen.Home)) }
+    var readyEntryId by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
     val push: (Screen) -> Unit = { stack = stack + NavEntry(entryIds.getAndIncrement(), it) }
-    val pop: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
+    val pop: () -> Unit = {
+        if (stack.size > 1) {
+            val next = stack.dropLast(1)
+            stack = next
+            shownEntry = next.last()
+        }
+    }
     val replace: (Screen) -> Unit = { stack = stack.dropLast(1) + NavEntry(entryIds.getAndIncrement(), it) }
-    val reset: (Screen) -> Unit = { stack = listOf(NavEntry(entryIds.getAndIncrement(), it)) }
+    val reset: (Screen) -> Unit = {
+        stack = listOf(NavEntry(entryIds.getAndIncrement(), it))
+    }
     var previousEntryIds by remember { mutableStateOf(emptySet<Long>()) }
-    LaunchedEffect(stack) {
+    LaunchedEffect(stack, shownEntry.id) {
         val active = stack.mapTo(HashSet()) { it.id }
+        active += shownEntry.id
         (previousEntryIds - active).forEach { stateHolder.removeState(it) }
         previousEntryIds = active
     }
@@ -121,7 +140,9 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 loginError = null
                 guestMode = false
                 loginOverlay = false
-                stack = listOf(NavEntry(1L, Screen.Home))
+                val home = NavEntry(1L, Screen.Home)
+                stack = listOf(home)
+                shownEntry = home
                 toast(context, "Đăng nhập thành công.")
             } else {
                 loginError = err
@@ -186,8 +207,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     val openProfilePost: (Long) -> Unit = { push(Screen.ProfilePostDetail(it)) }
     val openConversation: (Long) -> Unit = { push(Screen.ConversationDetail(it)) }
 
-    fun requireLoginOrReset(screen: Screen) {
-        if (session.loggedIn) reset(screen) else guestMode = false
+    fun requireLoginOrPush(screen: Screen) {
+        if (session.loggedIn) push(screen) else guestMode = false
     }
 
     fun openShortcut(url: String) {
@@ -219,8 +240,14 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         }
     }
 
-    val currentEntry = stack.last()
+    val topEntry = stack.last()
+    val currentEntry = shownEntry
     val current = currentEntry.screen
+    LaunchedEffect(topEntry.id, readyEntryId) {
+        if (readyEntryId == topEntry.id && shownEntry.id != topEntry.id) {
+            shownEntry = topEntry
+        }
+    }
     LaunchedEffect(deepLink.value, session.loaded, baseUrlConfigured) {
         val uri = deepLink.value ?: return@LaunchedEffect
         if (!baseUrlConfigured || !session.loaded) return@LaunchedEffect
@@ -268,6 +295,88 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         resetKey = currentEntry.id to current::class
     )
     val chromeHidden = chromeHide.hidden
+    LaunchedEffect(chromeHidden) {
+        if (chromeHidden) {
+            accountMenuOpen = false
+            dmMenuOpen = false
+            alertsMenuOpen = false
+            searchMenuOpen = false
+        }
+    }
+    val headerMenuIcons: @Composable () -> Unit = {
+        val openLogin: () -> Unit = {
+            dmMenuOpen = false
+            alertsMenuOpen = false
+            loginError = null
+            if (session.loggedIn) loginOverlay = true else guestMode = false
+        }
+        Box {
+            HeaderIcon(R.drawable.ic_mail, session.unreadConversations) {
+                accountMenuOpen = false
+                dmMenuOpen = true
+                alertsMenuOpen = false
+                searchMenuOpen = false
+            }
+            DmHeaderMenu(
+                expanded = dmMenuOpen,
+                onDismiss = { dmMenuOpen = false },
+                loggedIn = session.loggedIn,
+                onLogin = openLogin,
+                onOpenConversation = openConversation,
+                onOpenUser = openUser,
+                onOpenAll = {
+                    dmMenuOpen = false
+                    requireLoginOrPush(Screen.Dms)
+                },
+                scope = scope
+            )
+        }
+        Box {
+            HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) {
+                accountMenuOpen = false
+                alertsMenuOpen = true
+                dmMenuOpen = false
+                searchMenuOpen = false
+            }
+            AlertsHeaderMenu(
+                expanded = alertsMenuOpen,
+                onDismiss = { alertsMenuOpen = false },
+                loggedIn = session.loggedIn,
+                onLogin = openLogin,
+                onOpenThread = openThread,
+                onOpenProfilePost = openProfilePost,
+                onOpenConversation = openConversation,
+                onOpenUser = openUser,
+                onOpenAll = {
+                    alertsMenuOpen = false
+                    requireLoginOrPush(Screen.Alerts)
+                },
+                scope = scope
+            )
+        }
+        Box {
+            HeaderIcon(R.drawable.ic_search, 0) {
+                accountMenuOpen = false
+                searchMenuOpen = true
+                dmMenuOpen = false
+                alertsMenuOpen = false
+            }
+            SearchHeaderMenu(
+                expanded = searchMenuOpen,
+                onDismiss = { searchMenuOpen = false },
+                onOpenResults = openSearchResults,
+                onOpenSearchPage = {
+                    searchMenuOpen = false
+                    push(Screen.Search)
+                },
+                onOpenAdvanced = {
+                    searchMenuOpen = false
+                    openUrl(context, graph.api.baseUrl.trimEnd('/') + "/forum/search/")
+                },
+                scope = scope
+            )
+        }
+    }
     val accountActions: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -282,7 +391,12 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                             .height(32.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(Color.White.copy(alpha = 0.14f))
-                            .clickable { accountMenuOpen = true }
+                            .clickable {
+                                accountMenuOpen = true
+                                dmMenuOpen = false
+                                alertsMenuOpen = false
+                                searchMenuOpen = false
+                            }
                             .padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -311,22 +425,24 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                         },
                         onBookmarks = {
                             accountMenuOpen = false
-                            reset(Screen.Bookmarks)
+                            push(Screen.Bookmarks)
                         },
                         onWatched = {
                             accountMenuOpen = false
-                            reset(Screen.Watched)
+                            push(Screen.Watched)
                         },
                         onSettings = {
                             accountMenuOpen = false
-                            reset(Screen.Settings)
+                            push(Screen.Settings)
                         },
                         onSwitch = { acc ->
                             accountMenuOpen = false
                             scope.launch {
                                 try {
                                     graph.appState.switchAccount(acc.userId)
-                                    stack = listOf(NavEntry(1L, Screen.Home))
+                                    val home = NavEntry(1L, Screen.Home)
+                                    stack = listOf(home)
+                                    shownEntry = home
                                     toast(context, "Đã chuyển sang ${acc.username}")
                                 } catch (e: kotlinx.coroutines.CancellationException) {
                                     throw e
@@ -341,7 +457,9 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                 if (!graph.appState.isLoggedIn) {
                                     guestMode = true
                                     loginOverlay = false
-                                    stack = listOf(NavEntry(1L, Screen.Home))
+                                    val home = NavEntry(1L, Screen.Home)
+                                    stack = listOf(home)
+                                    shownEntry = home
                                 }
                                 toast(context, "Đã đăng xuất tài khoản đó")
                             }
@@ -358,7 +476,9 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                 if (!graph.appState.isLoggedIn) {
                                     guestMode = true
                                     loginOverlay = false
-                                    stack = listOf(NavEntry(1L, Screen.Home))
+                                    val home = NavEntry(1L, Screen.Home)
+                                    stack = listOf(home)
+                                    shownEntry = home
                                     toast(context, "Đã đăng xuất")
                                 } else {
                                     toast(context, "Đã đăng xuất — chuyển sang tài khoản còn lại")
@@ -367,9 +487,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                         }
                     )
                 }
-                HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
-                HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
-                HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
+                headerMenuIcons()
             } else {
                 Text(
                     "Đăng nhập",
@@ -381,9 +499,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                         .clickable { guestMode = false }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 )
-                HeaderIcon(R.drawable.ic_mail, session.unreadConversations) { requireLoginOrReset(Screen.Dms) }
-                HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) { requireLoginOrReset(Screen.Alerts) }
-                HeaderIcon(R.drawable.ic_search, 0) { reset(Screen.Search) }
+                headerMenuIcons()
             }
         }
     }
@@ -493,109 +609,142 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                stateHolder.SaveableStateProvider(currentEntry.id) {
-                when (val screen = current) {
-                is Screen.Home -> HomeScreen(
-                    onOpenForum = openForum,
-                    onOpenSearchForum = openSearchForum
-                )
-                is Screen.Forum -> ForumScreen(
-                    nodeId = screen.nodeId,
-                    isSearchForum = false,
-                    onOpenThread = openThreadPage,
-                    onOpenUnread = openThreadUnread,
-                    onOpenUser = openUser,
-                    onOpenConversation = openConversation,
-                    onOpenForum = openForum,
-                    onOpenSearchForum = openSearchForum
-                )
-                is Screen.SearchForum -> ForumScreen(
-                    nodeId = screen.nodeId,
-                    isSearchForum = true,
-                    onOpenThread = openThreadPage,
-                    onOpenUnread = openThreadUnread,
-                    onOpenUser = openUser,
-                    onOpenConversation = openConversation,
-                    onOpenForum = openForum,
-                    onOpenSearchForum = openSearchForum
-                )
-                is Screen.NewThreads -> NewThreadsScreen(
-                    onOpenThread = openThreadPage,
-                    onOpenUnread = openThreadUnread,
-                    onOpenUser = openUser,
-                    onOpenConversation = openConversation
-                )
-                is Screen.ThreadDetail -> ThreadScreen(
-                    threadId = screen.threadId,
-                    initialPage = screen.page,
-                    focusPostId = screen.focusPostId,
-                    initialUnread = screen.unread,
-                    onBack = pop,
-                    onOpenPage = { page -> push(Screen.ThreadDetail(screen.threadId, page)) },
-                    onOpenUser = openUser,
-                    onOpenConversation = openConversation,
-                    onOpenForum = openForum
-                )
-                is Screen.ComposeThread -> ComposeThreadScreen(
-                    nodeId = screen.nodeId,
-                    nodeTitle = screen.nodeTitle,
-                    onCreated = { id -> replace(Screen.ThreadDetail(id)) },
-                    onBack = pop
-                )
-                is Screen.Search -> SearchScreen(onResults = openSearchResults)
-                is Screen.SearchResults -> SearchResultsScreen(
-                    searchId = screen.searchId,
-                    query = screen.query,
-                    member = screen.member,
-                    onOpenThread = { threadId, postId -> openThread(threadId, postId) },
-                    onOpenUser = openUser
-                )
-                is Screen.Alerts -> AlertsScreen(
-                    onOpenThread = openThread,
-                    onOpenProfilePost = openProfilePost,
-                    onOpenConversation = openConversation,
-                    onOpenUser = openUser
-                )
-                is Screen.Dms -> DmListScreen(
-                    onOpenConversation = openConversation,
-                    onOpenUser = openUser
-                )
-                is Screen.ConversationDetail -> ConversationScreen(
-                    conversationId = screen.conversationId,
-                    onBack = pop,
-                    onOpenUser = openUser
-                )
-                is Screen.Bookmarks -> BookmarksScreen(
-                    onOpenThread = { threadId, postId -> openThread(threadId, postId) },
-                    onOpenUser = openUser
-                )
-                is Screen.Watched -> WatchedScreen(
-                    onOpenThread = openThreadPage,
-                    onOpenUnread = openThreadUnread,
-                    onOpenUser = openUser,
-                    onOpenConversation = openConversation
-                )
-                is Screen.UserProfile -> UserProfileScreen(
-                    userId = screen.userId,
-                    onOpenUser = openUser,
-                    onOpenProfilePost = openProfilePost,
-                    onOpenSearchResults = openSearchResults,
-                    onOpenConversation = openConversation
-                )
-                is Screen.ProfilePostDetail -> ProfilePostDetailScreen(
-                    profilePostId = screen.profilePostId,
-                    onOpenUser = openUser
-                )
-                is Screen.Settings -> SettingsScreen(
-                    onOpenForumLogin = { push(Screen.ForumLogin) },
-                    onLoggedOut = {
-                        guestMode = true
-                        stack = listOf(NavEntry(1L, Screen.Home))
+                val visibleEntries = buildList {
+                    if (topEntry.id != shownEntry.id) add(topEntry)
+                    add(shownEntry)
+                }
+                visibleEntries.forEach { entry ->
+                    val hidden = entry.id != shownEntry.id
+                    key(entry.id) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (hidden) {
+                                        Modifier.pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                                }
+                                            }
+                                        }
+                                    } else Modifier
+                                )
+                                .alpha(if (hidden) 0f else 1f)
+                        ) {
+                            stateHolder.SaveableStateProvider(entry.id) {
+                                val markReady = remember(entry.id) { { readyEntryId = entry.id } }
+                                CompositionLocalProvider(
+                                    LocalScreenReady provides markReady
+                                ) {
+                                    when (val screen = entry.screen) {
+                                        is Screen.Home -> HomeScreen(
+                                            onOpenForum = openForum,
+                                            onOpenSearchForum = openSearchForum
+                                        )
+                                        is Screen.Forum -> ForumScreen(
+                                            nodeId = screen.nodeId,
+                                            isSearchForum = false,
+                                            onOpenThread = openThreadPage,
+                                            onOpenUnread = openThreadUnread,
+                                            onOpenUser = openUser,
+                                            onOpenConversation = openConversation,
+                                            onOpenForum = openForum,
+                                            onOpenSearchForum = openSearchForum
+                                        )
+                                        is Screen.SearchForum -> ForumScreen(
+                                            nodeId = screen.nodeId,
+                                            isSearchForum = true,
+                                            onOpenThread = openThreadPage,
+                                            onOpenUnread = openThreadUnread,
+                                            onOpenUser = openUser,
+                                            onOpenConversation = openConversation,
+                                            onOpenForum = openForum,
+                                            onOpenSearchForum = openSearchForum
+                                        )
+                                        is Screen.NewThreads -> NewThreadsScreen(
+                                            onOpenThread = openThreadPage,
+                                            onOpenUnread = openThreadUnread,
+                                            onOpenUser = openUser,
+                                            onOpenConversation = openConversation
+                                        )
+                                        is Screen.ThreadDetail -> ThreadScreen(
+                                            threadId = screen.threadId,
+                                            initialPage = screen.page,
+                                            focusPostId = screen.focusPostId,
+                                            initialUnread = screen.unread,
+                                            onBack = pop,
+                                            onOpenPage = { page -> push(Screen.ThreadDetail(screen.threadId, page)) },
+                                            onOpenUser = openUser,
+                                            onOpenConversation = openConversation,
+                                            onOpenForum = openForum
+                                        )
+                                        is Screen.ComposeThread -> ComposeThreadScreen(
+                                            nodeId = screen.nodeId,
+                                            nodeTitle = screen.nodeTitle,
+                                            onCreated = { id -> replace(Screen.ThreadDetail(id)) },
+                                            onBack = pop
+                                        )
+                                        is Screen.Search -> SearchScreen(onResults = openSearchResults)
+                                        is Screen.SearchResults -> SearchResultsScreen(
+                                            searchId = screen.searchId,
+                                            query = screen.query,
+                                            member = screen.member,
+                                            onOpenThread = { threadId, postId -> openThread(threadId, postId) },
+                                            onOpenUser = openUser
+                                        )
+                                        is Screen.Alerts -> AlertsScreen(
+                                            onOpenThread = openThread,
+                                            onOpenProfilePost = openProfilePost,
+                                            onOpenConversation = openConversation,
+                                            onOpenUser = openUser
+                                        )
+                                        is Screen.Dms -> DmListScreen(
+                                            onOpenConversation = openConversation,
+                                            onOpenUser = openUser
+                                        )
+                                        is Screen.ConversationDetail -> ConversationScreen(
+                                            conversationId = screen.conversationId,
+                                            onBack = pop,
+                                            onOpenUser = openUser
+                                        )
+                                        is Screen.Bookmarks -> BookmarksScreen(
+                                            onOpenThread = { threadId, postId -> openThread(threadId, postId) },
+                                            onOpenUser = openUser
+                                        )
+                                        is Screen.Watched -> WatchedScreen(
+                                            onOpenThread = openThreadPage,
+                                            onOpenUnread = openThreadUnread,
+                                            onOpenUser = openUser,
+                                            onOpenConversation = openConversation
+                                        )
+                                        is Screen.UserProfile -> UserProfileScreen(
+                                            userId = screen.userId,
+                                            onOpenUser = openUser,
+                                            onOpenProfilePost = openProfilePost,
+                                            onOpenSearchResults = openSearchResults,
+                                            onOpenConversation = openConversation
+                                        )
+                                        is Screen.ProfilePostDetail -> ProfilePostDetailScreen(
+                                            profilePostId = screen.profilePostId,
+                                            onOpenUser = openUser
+                                        )
+                                        is Screen.Settings -> SettingsScreen(
+                                            onOpenForumLogin = { push(Screen.ForumLogin) },
+                                            onLoggedOut = {
+                                                guestMode = true
+                                                val home = NavEntry(1L, Screen.Home)
+                                                stack = listOf(home)
+                                                shownEntry = home
+                                            }
+                                        )
+                                        is Screen.ForumLogin -> ForumLoginScreen(onBack = pop)
+                                    }
+                                }
+                            }
+                        }
                     }
-                )
-                is Screen.ForumLogin -> ForumLoginScreen(onBack = pop)
-            }
-            }
+                }
             }
         }
     }

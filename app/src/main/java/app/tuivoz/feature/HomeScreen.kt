@@ -88,6 +88,8 @@ fun HomeScreen(
         }
     }
 
+    ScreenReadyWhen(catalog != null || (!loading && error != null))
+
     when {
         loading && catalog == null -> LoadingBox(Modifier.fillMaxSize())
         error != null && catalog == null -> ErrorBox(error.orEmpty(), Modifier.fillMaxSize()) { reload++ }

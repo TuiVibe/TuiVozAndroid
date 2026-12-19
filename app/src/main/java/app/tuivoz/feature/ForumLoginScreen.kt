@@ -13,6 +13,7 @@ import app.tuivoz.webview.WebProfiles
 
 @Composable
 fun ForumLoginScreen(onBack: () -> Unit) {
+    ScreenReadyWhen(true)
     val graph = TuiVozApp.graph
     val baseUrl = graph.prefs.baseUrl.trimEnd('/')
     val accountId = graph.prefs.activeAccountId

@@ -137,6 +137,7 @@ fun ThreadScreen(
         resetKey = "thread-$threadId"
     )
     val sentinelVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == "infinite-sentinel" }
+    ScreenReadyWhen(!loading || error != null)
 
     LaunchedEffect(settings.infiniteScroll) {
         scrollArmed = settings.infiniteScroll == "on"

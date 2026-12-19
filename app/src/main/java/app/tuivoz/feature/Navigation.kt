@@ -1,7 +1,21 @@
 /** App navigation destinations. */
 package app.tuivoz.feature
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+
 data class NavEntry(val id: Long, val screen: Screen)
+
+val LocalScreenReady = staticCompositionLocalOf<() -> Unit> { {} }
+
+@Composable
+fun ScreenReadyWhen(ready: Boolean) {
+    val markReady = LocalScreenReady.current
+    LaunchedEffect(ready) {
+        if (ready) markReady()
+    }
+}
 
 sealed class Screen {
     data object Home : Screen()

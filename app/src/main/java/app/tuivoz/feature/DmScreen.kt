@@ -108,6 +108,7 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
         ready = !loading && conversations.isNotEmpty(),
         resetKey = "dms-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,
@@ -278,6 +279,7 @@ fun ConversationScreen(
         ready = !loading && messages.isNotEmpty(),
         resetKey = "conv-$conversationId-$page"
     )
+    ScreenReadyWhen(!loading || error != null)
 
     LazyColumn(
         state = listState,
