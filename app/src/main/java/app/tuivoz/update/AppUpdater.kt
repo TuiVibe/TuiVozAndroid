@@ -121,6 +121,7 @@ class AppUpdater(
                 }
                 _state.value = UpdateDownloadState.Downloading(null)
                 downloadApk(info.apkUrl, target)
+                target
             }
             prefs.putString(KEY_PENDING_TAG, info.tag)
             pendingInstall = file
