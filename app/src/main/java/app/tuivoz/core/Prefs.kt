@@ -31,6 +31,12 @@ class Prefs(context: Context) {
         raw.edit().putString(key, value).apply()
     }
 
+    fun getLong(key: String, default: Long = 0L): Long = raw.getLong(key, default)
+
+    fun putLong(key: String, value: Long) {
+        raw.edit().putLong(key, value).apply()
+    }
+
     companion object {
         const val DEFAULT_BASE_URL = "https://tuivoz.vercel.app"
     }

@@ -52,7 +52,9 @@ data class AppSettings(
     val mergeShortcuts: Boolean = true,
     val anonMode: String = "off",
     val anonMimic: AnonMimic? = null,
-    val anonHideReply: Boolean = false
+    val anonHideReply: Boolean = false,
+    val updateCheckEnabled: Boolean = true,
+    val updateCheckIntervalHours: Int = 24
 )
 
 object SettingsDefaults {
@@ -103,6 +105,15 @@ object SettingsDefaults {
     val SCROLL_LABELS = linkedMapOf("on" to "Bật", "manual" to "Kích hoạt theo người dùng yêu cầu", "off" to "Tắt")
     val ANON_MODES = listOf("off", "hide", "mimic")
     val ANON_LABELS = linkedMapOf("off" to "Tắt", "hide" to "Bật", "mimic" to "Tự chọn")
+    const val UPDATE_CHECK_INTERVAL_DEFAULT = 24
+    val UPDATE_CHECK_INTERVALS = listOf(6, 12, 24, 72, 168)
+    val UPDATE_CHECK_INTERVAL_LABELS = linkedMapOf(
+        6 to "6 giờ",
+        12 to "12 giờ",
+        24 to "24 giờ",
+        72 to "3 ngày",
+        168 to "7 ngày"
+    )
 
     val DEFAULT_SHORTCUTS = listOf(
         NavShortcut("f33", "F33", "/f/diem-bao.33/"),
@@ -181,7 +192,10 @@ object SettingsDefaults {
             mergeShortcuts = if (raw.has("mergeShortcuts")) raw.bool("mergeShortcuts") else true,
             anonMode = raw.str("anonMode").takeIf { it in ANON_MODES } ?: base.anonMode,
             anonMimic = normalizeMimic(raw.obj("anonMimic")),
-            anonHideReply = raw.bool("anonHideReply")
+            anonHideReply = raw.bool("anonHideReply"),
+            updateCheckEnabled = if (raw.has("updateCheckEnabled")) raw.bool("updateCheckEnabled") else base.updateCheckEnabled,
+            updateCheckIntervalHours = raw.int("updateCheckIntervalHours", UPDATE_CHECK_INTERVAL_DEFAULT)
+                .takeIf { it in UPDATE_CHECK_INTERVALS } ?: UPDATE_CHECK_INTERVAL_DEFAULT
         )
     }
 
@@ -214,7 +228,9 @@ object SettingsDefaults {
             "autoHideChrome" to s.autoHideChrome,
             "mergeShortcuts" to s.mergeShortcuts,
             "anonMode" to s.anonMode,
-            "anonHideReply" to s.anonHideReply
+            "anonHideReply" to s.anonHideReply,
+            "updateCheckEnabled" to s.updateCheckEnabled,
+            "updateCheckIntervalHours" to s.updateCheckIntervalHours
         )
         s.anonMimic?.let { m ->
             val avatars = JSONObject()

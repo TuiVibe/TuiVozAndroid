@@ -132,6 +132,15 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         graph.appState.refresh(silent = true)
     }
 
+    LaunchedEffect(Unit) {
+        try {
+            graph.updater.checkOnLaunch()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
     LaunchedEffect(session.expired) {
         if (session.expired) {
             guestMode = false
@@ -825,6 +834,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 }
             }
         }
+        UpdateBadgeOverlay(graph = graph, topPadding = 8.dp)
     }
 }
 

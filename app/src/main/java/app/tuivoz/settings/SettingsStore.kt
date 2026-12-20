@@ -58,6 +58,13 @@ class SettingsStore(context: Context) {
     fun setAnonMode(mode: String) = update { it.copy(anonMode = mode) }
     fun setAnonMimic(m: AnonMimic?) = update { it.copy(anonMimic = m) }
     fun setAnonHideReply(v: Boolean) = update { it.copy(anonHideReply = v) }
+    fun setUpdateCheckEnabled(v: Boolean) = update { it.copy(updateCheckEnabled = v) }
+    fun setUpdateCheckIntervalHours(hours: Int) = update {
+        it.copy(
+            updateCheckIntervalHours = hours.takeIf { h -> h in SettingsDefaults.UPDATE_CHECK_INTERVALS }
+                ?: SettingsDefaults.UPDATE_CHECK_INTERVAL_DEFAULT
+        )
+    }
 
     fun addShortcut(name: String, url: String): String? {
         val shortcut = SettingsDefaults.normalizeShortcut(JSONObject().put("name", name).put("url", url))

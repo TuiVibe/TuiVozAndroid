@@ -11,6 +11,7 @@ import app.tuivoz.data.TuiVozApi
 import app.tuivoz.filters.FilterStore
 import app.tuivoz.settings.SettingsStore
 import app.tuivoz.stickers.StickerStore
+import app.tuivoz.update.AppUpdater
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ class AppGraph(context: Context) {
     val banned = BannedUsers(context, api, settings)
     val filters = FilterStore(context)
     val stickers = StickerStore(context)
+    val updater = AppUpdater(context, prefs, settings)
 
     private val requestScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

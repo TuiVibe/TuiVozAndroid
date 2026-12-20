@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideNavigationBar()
+        TuiVozApp.graph.updater.onResume(this)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

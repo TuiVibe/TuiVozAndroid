@@ -315,6 +315,8 @@ fun SystemSettingsTab(graph: AppGraph) {
         desc = "Khi đăng nhập, mỗi lần chuyển trang TuiVoz gửi một báo cáo “quảng cáo không bị chặn” tới voz.vn qua proxy forum (giống beacon kiểm tra adblock của voz.vn), đồng thời mô phỏng một lượt xem quảng cáo thật mỗi vài giờ (siropu track-view) để lượt dùng app được tính vào điểm ủng hộ như đọc voz.vn trực tiếp. Cần đăng nhập voz qua proxy forum một lần trước. Tắt thì không gửi gì cả."
     ) { graph.settings.setVozSupport(it) }
 
+    UpdateSettingsSection(graph)
+
     SectionTitle("Máy chủ API (TuiVoz)")
     HintText("Link TuiVoz dùng để gọi API. Có thể dán domain hoặc link đầy đủ; app sẽ tự lấy domain gốc.")
     TvTextField(

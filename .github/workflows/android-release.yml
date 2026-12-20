@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 1.2.0)"
+        description: "Release version name (e.g. 1.0 or 1.10)."
         required: true
-        default: "1.0.0"
+        default: ""
       version_code:
-        description: "Release version code (integer)"
-        required: true
-        default: "1"
+        description: "Release version code (integer). Leave blank to derive from version_name."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -30,6 +30,31 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          NAME="${{ github.event.inputs.version_name }}"
+          CODE="${{ github.event.inputs.version_code }}"
+          NAME="${NAME#v}"
+          if [ -z "$NAME" ]; then
+            echo "version_name input is required." >&2
+            exit 1
+          fi
+          if [ -z "$CODE" ]; then
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$NAME"
+            MAJOR="$(echo "${MAJOR:-0}" | tr -cd '0-9')"
+            MINOR="$(echo "${MINOR:-0}" | tr -cd '0-9')"
+            PATCH="$(echo "${PATCH:-0}" | tr -cd '0-9')"
+            MAJOR="${MAJOR:-0}"
+            MINOR="${MINOR:-0}"
+            PATCH="${PATCH:-0}"
+            CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$NAME" >> "$GITHUB_OUTPUT"
+
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -41,8 +66,8 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERSION_NAME: ${{ github.event.inputs.version_name }}
-          VERSION_CODE: ${{ github.event.inputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           gradle assembleRelease --no-daemon \
             -PversionName="$VERSION_NAME" \
@@ -60,8 +85,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.version_name }}
-          name: TuiVoz ${{ github.event.inputs.version_name }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: TuiVoz ${{ steps.version.outputs.name }}
           generate_release_notes: true
           files: release-assets/*.apk
           fail_on_unmatched_files: true
