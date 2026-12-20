@@ -81,13 +81,10 @@ fun AppearanceSettingsTab(graph: AppGraph) {
 @Composable
 fun SystemSettingsTab(graph: AppGraph) {
     val tv = tvColors()
-    val context = LocalContext.current.applicationContext
     val settings by graph.settings.settings.collectAsState()
     val scope = rememberCoroutineScope()
     var mimicInput by remember { mutableStateOf("") }
     var mimicError by remember { mutableStateOf<String?>(null) }
-    var baseUrl by remember { mutableStateOf(graph.prefs.baseUrl) }
-    var baseUrlError by remember { mutableStateOf<String?>(null) }
 
     SectionTitle("Tiết kiệm dữ liệu", first = true)
     HintText("Giảm dữ liệu tiêu thụ khi đọc: dừng đếm thông báo nền, danh sách cảm xúc hiện số đếm thay vì tải tên từng người, không kiểm tra ảnh đại diện động, không tự nối trang trước khi cần, không gửi số liệu thống kê.")
@@ -115,51 +112,6 @@ fun SystemSettingsTab(graph: AppGraph) {
             }
         ) { graph.settings.setEmbedPlayback(mode) }
     }
-
-    SectionTitle("Quản lí bộ nhớ tạm")
-    HintText("Khi bật, ảnh trong bài viết, ảnh đại diện và biểu cảm được lưu trong thư mục cache của ứng dụng để lần sau tải nhanh hơn; Android có thể tự xoá khi thiếu bộ nhớ. Dữ liệu JSON của API không được lưu xuống ổ đĩa; các trang chủ đề gần đây có thể được giữ trong RAM theo mục Quản lí bộ nhớ ram.")
-    OptionRow(
-        label = "Bật lưu bộ nhớ tạm",
-        selected = settings.tempCacheEnabled,
-        desc = "Lưu ảnh bài viết, ảnh đại diện và biểu cảm vào bộ nhớ tạm trên máy. Xoá cache hiện có khi tắt."
-    ) { graph.settings.setTempCacheEnabled(true) }
-    OptionRow(
-        label = "Tắt lưu bộ nhớ tạm",
-        selected = !settings.tempCacheEnabled,
-        desc = "Không lưu gì xuống ổ đĩa; mọi dữ liệu chỉ giữ trong bộ nhớ và mất khi đóng ứng dụng. Xoá cache đĩa hiện có."
-    ) { graph.settings.setTempCacheEnabled(false) }
-    if (settings.tempCacheEnabled) {
-        CacheNumberRow(
-            label = "Thời gian lưu trữ",
-            value = settings.tempCacheDays,
-            min = SettingsDefaults.TEMP_CACHE_DAYS_MIN,
-            max = SettingsDefaults.TEMP_CACHE_DAYS_MAX,
-            step = 1,
-            unit = "ngày",
-            onChange = { graph.settings.setTempCacheDays(it) }
-        )
-        CacheNumberRow(
-            label = "Dung lượng tối đa lưu",
-            value = settings.tempCacheMaxMb,
-            min = SettingsDefaults.TEMP_CACHE_MB_MIN,
-            max = SettingsDefaults.TEMP_CACHE_MB_MAX,
-            step = SettingsDefaults.TEMP_CACHE_MB_STEP,
-            unit = "MB",
-            onChange = { graph.settings.setTempCacheMaxMb(it) }
-        )
-    }
-
-    SectionTitle("Quản lí bộ nhớ ram")
-    HintText("Các trang chủ đề bạn vừa xem được giữ trong RAM để khi quay lại trang đó sẽ hiện ngay mà không cần tải lại. Trang cũ nhất sẽ bị xoá khỏi RAM khi vượt quá số trang này; khi đó trang sẽ được tải lại từ mạng (ảnh vẫn dùng bộ nhớ tạm nếu được bật). WebView của embed không được lưu vào RAM: khi rời trang, WebView được huỷ và giải phóng bộ nhớ. Dữ liệu trong RAM sẽ mất khi đóng ứng dụng.")
-    CacheNumberRow(
-        label = "Số lượng trang lưu trong bộ nhớ ram",
-        value = settings.ramPages,
-        min = SettingsDefaults.RAM_PAGES_MIN,
-        max = SettingsDefaults.RAM_PAGES_MAX,
-        step = 1,
-        unit = "trang",
-        onChange = { graph.settings.setRamPages(it) }
-    )
 
     SectionTitle("Hiện thị số liệu không rút gọn")
     HintText("voz.vn rút gọn số liệu (13K, 1M) và thời gian tương đối (3 giờ trước). Bật mục này để thấy số đầy đủ và mốc thời gian chính xác.")
@@ -314,6 +266,61 @@ fun SystemSettingsTab(graph: AppGraph) {
         checked = settings.vozSupport,
         desc = "Khi đăng nhập, mỗi lần chuyển trang TuiVoz gửi một báo cáo “quảng cáo không bị chặn” tới voz.vn qua proxy forum (giống beacon kiểm tra adblock của voz.vn), đồng thời mô phỏng một lượt xem quảng cáo thật mỗi vài giờ (siropu track-view) để lượt dùng app được tính vào điểm ủng hộ như đọc voz.vn trực tiếp. Cần đăng nhập voz qua proxy forum một lần trước. Tắt thì không gửi gì cả."
     ) { graph.settings.setVozSupport(it) }
+}
+
+@Composable
+fun AppSettingsTab(graph: AppGraph) {
+    val tv = tvColors()
+    val context = LocalContext.current.applicationContext
+    val settings by graph.settings.settings.collectAsState()
+    val scope = rememberCoroutineScope()
+    var baseUrl by remember { mutableStateOf(graph.prefs.baseUrl) }
+    var baseUrlError by remember { mutableStateOf<String?>(null) }
+
+    SectionTitle("Quản lí bộ nhớ tạm", first = true)
+    HintText("Khi bật, ảnh trong bài viết, ảnh đại diện và biểu cảm được lưu trong thư mục cache của ứng dụng để lần sau tải nhanh hơn; Android có thể tự xoá khi thiếu bộ nhớ. Dữ liệu JSON của API không được lưu xuống ổ đĩa; các trang chủ đề gần đây có thể được giữ trong RAM theo mục Quản lí bộ nhớ ram.")
+    OptionRow(
+        label = "Bật lưu bộ nhớ tạm",
+        selected = settings.tempCacheEnabled,
+        desc = "Lưu ảnh bài viết, ảnh đại diện và biểu cảm vào bộ nhớ tạm trên máy. Xoá cache hiện có khi tắt."
+    ) { graph.settings.setTempCacheEnabled(true) }
+    OptionRow(
+        label = "Tắt lưu bộ nhớ tạm",
+        selected = !settings.tempCacheEnabled,
+        desc = "Không lưu gì xuống ổ đĩa; mọi dữ liệu chỉ giữ trong bộ nhớ và mất khi đóng ứng dụng. Xoá cache đĩa hiện có."
+    ) { graph.settings.setTempCacheEnabled(false) }
+    if (settings.tempCacheEnabled) {
+        CacheNumberRow(
+            label = "Thời gian lưu trữ",
+            value = settings.tempCacheDays,
+            min = SettingsDefaults.TEMP_CACHE_DAYS_MIN,
+            max = SettingsDefaults.TEMP_CACHE_DAYS_MAX,
+            step = 1,
+            unit = "ngày",
+            onChange = { graph.settings.setTempCacheDays(it) }
+        )
+        CacheNumberRow(
+            label = "Dung lượng tối đa lưu",
+            value = settings.tempCacheMaxMb,
+            min = SettingsDefaults.TEMP_CACHE_MB_MIN,
+            max = SettingsDefaults.TEMP_CACHE_MB_MAX,
+            step = SettingsDefaults.TEMP_CACHE_MB_STEP,
+            unit = "MB",
+            onChange = { graph.settings.setTempCacheMaxMb(it) }
+        )
+    }
+
+    SectionTitle("Quản lí bộ nhớ ram")
+    HintText("Các trang chủ đề bạn vừa xem được giữ trong RAM để khi quay lại trang đó sẽ hiện ngay mà không cần tải lại. Trang cũ nhất sẽ bị xoá khỏi RAM khi vượt quá số trang này; khi đó trang sẽ được tải lại từ mạng (ảnh vẫn dùng bộ nhớ tạm nếu được bật). WebView của embed không được lưu vào RAM: khi rời trang, WebView được huỷ và giải phóng bộ nhớ. Dữ liệu trong RAM sẽ mất khi đóng ứng dụng.")
+    CacheNumberRow(
+        label = "Số lượng trang lưu trong bộ nhớ ram",
+        value = settings.ramPages,
+        min = SettingsDefaults.RAM_PAGES_MIN,
+        max = SettingsDefaults.RAM_PAGES_MAX,
+        step = 1,
+        unit = "trang",
+        onChange = { graph.settings.setRamPages(it) }
+    )
 
     UpdateSettingsSection(graph)
 

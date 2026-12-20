@@ -8,10 +8,12 @@ import app.tuivoz.core.Prefs
 import app.tuivoz.core.SecureSessionStore
 import app.tuivoz.core.int
 import app.tuivoz.core.obj
+import app.tuivoz.core.objList
 import app.tuivoz.core.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -83,6 +85,7 @@ class TuiVozApi(
         query: Map<String, Any?> = emptyMap(),
         body: JSONObject? = null,
         multipart: MultipartBody? = null,
+        form: FormBody? = null,
         auth: Boolean = true,
         forum: Boolean = false
     ): JSONObject = withContext(Dispatchers.IO) {
@@ -103,6 +106,7 @@ class TuiVozApi(
         }
 
         when {
+            form != null -> builder.method(method, form)
             multipart != null -> builder.method(method, multipart)
             method == "GET" || method == "HEAD" -> builder.method(method, null)
             method == "DELETE" -> {
@@ -147,8 +151,12 @@ class TuiVozApi(
             }
             if (!res.isSuccessful || (payload.has("ok") && !payload.optBoolean("ok", true))) {
                 val err = payload.obj("error")
-                val code = err?.str("code")?.takeIf { it.isNotBlank() } ?: "http_${res.code}"
+                val firstError = payload.objList("errors").firstOrNull()
+                val code = err?.str("code")?.takeIf { it.isNotBlank() }
+                    ?: firstError?.str("code")?.takeIf { it.isNotBlank() }
+                    ?: "http_${res.code}"
                 val message = err?.str("message")?.takeIf { it.isNotBlank() }
+                    ?: firstError?.str("message")?.takeIf { it.isNotBlank() }
                     ?: payload.str("error").takeIf { it.isNotBlank() }
                     ?: "HTTP ${res.code}"
                 val status = err?.int("status")?.takeIf { it > 0 } ?: res.code
@@ -157,12 +165,15 @@ class TuiVozApi(
                 }
                 throw ApiException(code, message, status, err?.obj("details"))
             }
-            val data = payload.opt("data")
-            when (data) {
-                null, JSONObject.NULL -> JSONObject()
-                is JSONObject -> data
-                is JSONArray -> JSONObject().put("items", data)
-                else -> JSONObject().put("value", data)
+            if (!payload.has("ok")) {
+                payload
+            } else {
+                when (val data = payload.opt("data")) {
+                    null, JSONObject.NULL -> JSONObject()
+                    is JSONObject -> data
+                    is JSONArray -> JSONObject().put("items", data)
+                    else -> JSONObject().put("value", data)
+                }
             }
         }
     }
@@ -345,8 +356,26 @@ class TuiVozApi(
 
     suspend fun postReactions(postId: Long): JSONObject = request("/api/v1/posts/$postId/reactions")
 
-    suspend fun bookmarkPost(postId: Long, bookmark: Boolean): JSONObject =
-        request("/api/v1/posts/$postId/bookmark", "POST", body = JSONObject().put("state", if (bookmark) "bookmark" else "unbookmark")).also { invalidatePostCache(postId) }
+    suspend fun bookmarkPost(postId: Long, bookmark: Boolean): JSONObject {
+        val state = if (bookmark) "bookmark" else "unbookmark"
+        val result = try {
+            // Match TuiVoz web: /api/xf/voz/* proxies the upstream form endpoint verbatim.
+            request(
+                "/api/xf/voz/posts/$postId/bookmark",
+                "POST",
+                form = FormBody.Builder().add("state", state).build()
+            )
+        } catch (e: ApiException) {
+            if (e.status != 404 && e.status != 405) throw e
+            request(
+                "/api/v1/posts/$postId/bookmark",
+                "POST",
+                body = JSONObject().put("state", state)
+            )
+        }
+        invalidatePostCache(postId)
+        return result
+    }
 
     suspend fun reportPost(postId: Long, message: String): JSONObject =
         request("/api/v1/posts/$postId/report", "POST", body = JSONObject().put("message", message))
@@ -354,7 +383,13 @@ class TuiVozApi(
     suspend fun warnPost(postId: Long, warningDefinitionId: Long): JSONObject =
         request("/api/v1/posts/$postId/warn", "POST", body = JSONObject().put("warning_definition_id", warningDefinitionId))
 
-    suspend fun bookmarks(page: Int = 1): JSONObject = request("/api/v1/bookmarks", query = mapOf("page" to page))
+    suspend fun bookmarks(page: Int = 1): JSONObject = try {
+        // Match TuiVoz web (/api/xf/voz/*); v1 wrapper returns the same payload shape.
+        request("/api/xf/voz/bookmarks", query = mapOf("page" to page))
+    } catch (e: ApiException) {
+        if (e.status != 404 && e.status != 405) throw e
+        request("/api/v1/bookmarks", query = mapOf("page" to page))
+    }
     suspend fun watched(page: Int = 1): JSONObject = request("/api/v1/watched", query = mapOf("page" to page))
 
     // ── Attachments ────────────────────────────────────────────────────

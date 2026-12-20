@@ -1,4 +1,4 @@
-/** Update prompt overlay and Settings > Hệ thống update controls. */
+/** Update prompt overlay and Settings > Ứng dụng update controls. */
 package app.tuivoz.feature
 
 import androidx.compose.animation.AnimatedVisibility

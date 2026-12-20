@@ -90,7 +90,7 @@ fun GalleryOverlay(
     }
     val scaleState = remember(index) { mutableStateOf(1f) }
     val offsetState = remember(index) { mutableStateOf(Offset.Zero) }
-    var downloading by remember(index) { mutableStateOf(false) }
+    var downloadMenu by remember(index) { mutableStateOf(false) }
     var saved by remember(index) { mutableStateOf(false) }
     var lastTapTime by remember(index) { mutableStateOf(0L) }
     var lastTapPos by remember(index) { mutableStateOf(Offset.Zero) }
@@ -116,35 +116,11 @@ fun GalleryOverlay(
             displayUrl
         }
     }
+    val downloadSource = remember(item.url, apiBase) {
+        if (Fmt.isDataImage(item.url)) item.url else Fmt.normalizeImageUrl(apiBase, item.url)
+    }
     val move: (Int) -> Unit = { delta ->
         if (items.size > 1) index = (index + delta + items.size) % items.size
-    }
-    val download: () -> Unit = {
-        if (!downloading) {
-            downloading = true
-            scope.launch {
-                try {
-                    val source = Fmt.normalizeImageUrl(apiBase, item.url)
-                    val ok = withContext(Dispatchers.IO) {
-                        ImageDownloader.downloadToDownloads(context, source)
-                    }
-                    if (ok) {
-                        saved = true
-                        toast(context, "Đã tải ảnh.")
-                        delay(1600)
-                        saved = false
-                    } else {
-                        toast(context, "Không tải được ảnh.")
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    toast(context, "Không tải được ảnh.")
-                } finally {
-                    downloading = false
-                }
-            }
-        }
     }
 
     Dialog(
@@ -303,18 +279,32 @@ fun GalleryOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                GalleryCircleButton(
-                    onClick = download,
-                    enabled = !downloading,
-                    background = if (saved) Color(0xE6168043) else Color(0x1FFFFFFF),
-                    modifier = Modifier.alpha(if (downloading) 0.35f else 1f)
-                ) {
-                    Icon(
-                        painter = painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_download),
-                        contentDescription = if (saved) "Đã tải ảnh" else "Tải ảnh",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Box {
+                    GalleryCircleButton(
+                        onClick = { downloadMenu = true },
+                        enabled = true,
+                        background = if (saved) Color(0xE6168043) else Color(0x1FFFFFFF)
+                    ) {
+                        Icon(
+                            painter = painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_download),
+                            contentDescription = if (saved) "Đã tải ảnh" else "Tải ảnh",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    ImageActionsMenu(
+                        expanded = downloadMenu,
+                        onDismiss = { downloadMenu = false },
+                        sourceUrl = downloadSource,
+                        fileName = item.filename.ifBlank { "voz-image.png" },
+                        shareTitle = item.filename
+                    ) {
+                        saved = true
+                        scope.launch {
+                            delay(1600)
+                            saved = false
+                        }
+                    }
                 }
                 GalleryCircleButton(
                     onClick = {

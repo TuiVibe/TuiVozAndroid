@@ -1,24 +1,18 @@
-/** Backup/restore and account/server settings tabs. */
+/** Backup/restore settings tab. */
 package app.tuivoz.feature
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -39,8 +33,6 @@ import app.tuivoz.stickers.StickerRules
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -168,56 +160,3 @@ private fun restoreBackupJson(graph: AppGraph, text: String) {
     }
 }
 
-@Composable
-fun AccountSettingsTab(graph: AppGraph, onLoggedOut: () -> Unit) {
-    val tv = tvColors()
-    val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    val session by graph.appState.session.collectAsState()
-    Column(Modifier.fillMaxWidth()) {
-            session.me?.let { me ->
-                Text("Đang đăng nhập: ${me.username} (#${me.userId})", color = tv.text, fontSize = 14.sp)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Tài khoản trong phiên", color = tv.dimmed, fontSize = 12.sp)
-            session.accounts.forEach { acc ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        acc.username + if (acc.userId == session.me?.userId) " (đang dùng)" else "",
-                        color = tv.text,
-                        fontSize = 13.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (acc.userId != session.me?.userId) {
-                        TvButton("Chuyển", onClick = {
-                            scope.launch {
-                                try {
-                                    graph.appState.switchAccount(acc.userId)
-                                    toast(context, "Đã chuyển sang ${acc.username}")
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) { toast(context, e.message ?: "Chuyển thất bại.") }
-                            }
-                        }, small = true, primary = false)
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Text("Đăng xuất", color = tv.dangerText, fontSize = 12.sp, modifier = Modifier.clickable {
-                        scope.launch {
-                            graph.appState.logout(acc.userId)
-                            if (!graph.appState.isLoggedIn) onLoggedOut()
-                        }
-                    }.padding(4.dp))
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            TvButton("Đăng xuất tất cả", onClick = {
-                scope.launch {
-                    graph.appState.logout(null)
-                    onLoggedOut()
-                }
-            }, danger = true, small = true)
-    }
-}

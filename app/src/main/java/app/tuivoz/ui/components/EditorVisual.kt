@@ -212,7 +212,8 @@ private class BbTypefaceSpan(private val typeface: Typeface) : MetricAffectingSp
 private class BbBlockHeaderSpan(
     private val label: String,
     private val color: Int,
-    private val textSizePx: Float
+    private val textSizePx: Float,
+    val skipNewline: Boolean = true
 ) : ReplacementSpan() {
     override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
         val oldSize = paint.textSize
@@ -454,7 +455,7 @@ private fun bbcodeOffsetForVisualIndex(editable: Editable, index: Int): Int {
         val header = editable.getSpans(i, i + 1, BbBlockHeaderSpan::class.java).firstOrNull()
         if (header != null && editable.getSpanStart(header) == i) {
             i = editable.getSpanEnd(header)
-            if (i < limit && editable[i] == '\n') i++
+            if (header.skipNewline && i < limit && editable[i] == '\n') i++
         } else if (rule != null && editable[i] == PLACEHOLDER_CHAR) {
             offset += rule.rawTag.length
             i++
@@ -491,8 +492,9 @@ private fun serializeVisual(editable: Editable): String {
     while (i < editable.length) {
         val headers = editable.getSpans(i, i + 1, BbBlockHeaderSpan::class.java)
         if (headers.isNotEmpty() && editable.getSpanStart(headers[0]) == i) {
-            i = editable.getSpanEnd(headers[0])
-            if (i < editable.length && editable[i] == '\n') i++
+            val header = headers[0]
+            i = editable.getSpanEnd(header)
+            if (header.skipNewline && i < editable.length && editable[i] == '\n') i++
             continue
         }
         val spans = editable.getSpans(i, i + 1, BbVisualSpan::class.java)
@@ -1008,6 +1010,12 @@ private fun editorFontName(raw: String): String? {
 
 private val headingScaleSizes = floatArrayOf(1.5f, 1.35f, 1.2f, 1.1f, 1.0f, 1.0f)
 
+private fun blockParagraphStart(sb: CharSequence, at: Int): Int {
+    var start = at.coerceIn(0, sb.length)
+    while (start > 0 && sb[start - 1] != '\n') start--
+    return start
+}
+
 private fun applyEditorSpans(
     sb: SpannableStringBuilder,
     parsed: BbParsedTags,
@@ -1028,11 +1036,14 @@ private fun applyEditorSpans(
         while (e < sb.length && sb[e - 1] != '\n') e++
         if (e > s) sb.setSpan(span, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
-    fun insertHeader(at: Int, label: String): Int {
-        val prefix = "$label\n"
+    fun insertHeader(at: Int, label: String): Pair<Int, Boolean> {
+        // The content after [QUOTE] usually starts with the newline from the BBCode.
+        // Reuse it instead of adding another one so there is no blank line after the header.
+        val reusesNewline = at < sb.length && sb[at] == '\n'
+        val prefix = if (reusesNewline) label else "$label\n"
         sb.insert(at, prefix)
         for (index in map.indices) if (map[index] >= at) map[index] += prefix.length
-        return at + label.length
+        return (at + label.length) to !reusesNewline
     }
     for (range in parsed.hidden) {
         val start = map[range.first]
@@ -1077,20 +1088,22 @@ private fun applyEditorSpans(
             "ispoiler" -> spans.add(BackgroundColorSpan(palette.spoilerBg))
             "quote" -> {
                 val header = editorQuoteName(item.arg)
-                val headerEnd = insertHeader(start, header)
+                val (headerEnd, skipNewline) = insertHeader(start, header)
                 val adjustedEnd = map[item.contentEnd].coerceAtMost(sb.length)
-                addSpan(BbBlockHeaderSpan(header, palette.dimmed, 12f * context.resources.displayMetrics.density), start, headerEnd)
+                addSpan(BbBlockHeaderSpan(header, palette.dimmed, 12f * context.resources.displayMetrics.density, skipNewline), start, headerEnd)
                 addSpan(BbBlockBackgroundSpan(palette.quoteBg, palette.quoteBorder, 3f * context.resources.displayMetrics.density), start, adjustedEnd)
-                sb.setSpan(LeadingMarginSpan.Standard((12f * context.resources.displayMetrics.density).roundToInt(), (12f * context.resources.displayMetrics.density).roundToInt()), start, adjustedEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val blockStart = blockParagraphStart(sb, start)
+                sb.setSpan(LeadingMarginSpan.Standard((12f * context.resources.displayMetrics.density).roundToInt(), (12f * context.resources.displayMetrics.density).roundToInt()), blockStart, adjustedEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 continue
             }
             "spoiler" -> {
                 val header = "Spoiler: ${item.arg.ifBlank { "Spoiler" }}"
-                val headerEnd = insertHeader(start, header)
+                val (headerEnd, skipNewline) = insertHeader(start, header)
                 val adjustedEnd = map[item.contentEnd].coerceAtMost(sb.length)
-                addSpan(BbBlockHeaderSpan(header, palette.dimmed, 12f * context.resources.displayMetrics.density), start, headerEnd)
+                addSpan(BbBlockHeaderSpan(header, palette.dimmed, 12f * context.resources.displayMetrics.density, skipNewline), start, headerEnd)
                 addSpan(BbBlockBackgroundSpan(null, palette.border, 1f * context.resources.displayMetrics.density, dashedBorder = true), start, adjustedEnd)
-                sb.setSpan(LeadingMarginSpan.Standard((8f * context.resources.displayMetrics.density).roundToInt(), (8f * context.resources.displayMetrics.density).roundToInt()), start, adjustedEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val blockStart = blockParagraphStart(sb, start)
+                sb.setSpan(LeadingMarginSpan.Standard((8f * context.resources.displayMetrics.density).roundToInt(), (8f * context.resources.displayMetrics.density).roundToInt()), blockStart, adjustedEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 continue
             }
             "icode", "plain" -> {

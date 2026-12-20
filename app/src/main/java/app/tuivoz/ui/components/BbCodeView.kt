@@ -1390,8 +1390,8 @@ private fun PostImageBlock(
     val dataSaving = LocalDataSaving.current
     val attachmentThumbs = LocalAttachmentThumbs.current
     val allowDownload = LocalAllowImageDownload.current
-    var downloading by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
+    var downloadMenu by remember { mutableStateOf(false) }
     val maxWidthDp = remember(config.screenWidthDp, settings.imageOptimize) {
         val available = (config.screenWidthDp - 20).coerceAtLeast(120).dp
         if (settings.imageOptimize) minOf(available, 500.dp) else available
@@ -1431,33 +1431,7 @@ private fun PostImageBlock(
         href.isNotBlank() -> baseModifier.clickable { openLink(href) }
         else -> baseModifier
     }
-    val downloader: (() -> Unit)? = if (showDownload && allowDownload && settings.imageDownload) {
-        {
-            if (!downloading) {
-                downloading = true
-                scope.launch {
-                    try {
-                        val source = if (isData) rawUrl else Fmt.normalizeImageUrl(apiBase, rawUrl)
-                        val ok = ImageDownloader.downloadToDownloads(context, source)
-                        if (ok) {
-                            saved = true
-                            toast(context, "Đã tải ảnh.")
-                            delay(1600)
-                            saved = false
-                        } else {
-                            toast(context, "Không tải được ảnh.")
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        toast(context, "Không tải được ảnh.")
-                    } finally {
-                        downloading = false
-                    }
-                }
-            }
-        }
-    } else null
+    val sourceUrl = if (isData) rawUrl else Fmt.normalizeImageUrl(apiBase, rawUrl)
     Box(contentAlignment = Alignment.Center) {
         SubcomposeAsyncImage(
             model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
@@ -1488,31 +1462,42 @@ private fun PostImageBlock(
                         contentScale = ContentScale.Fit,
                         modifier = imageModifier.clip(RoundedCornerShape(3.dp))
                     )
-                    val action = downloader
+                    val action = showDownload && allowDownload && settings.imageDownload
                     val large = intrinsic.width > 0f && intrinsic.height > 0f &&
                         (minOf(intrinsic.width, intrinsic.height) >= 96f || intrinsic.width * intrinsic.height >= 20_000f)
-                    if (action != null && large) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(5.dp)
-                                .size(26.dp)
-                                .alpha(if (downloading) 0.35f else 1f)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    if (saved) Color(0xE6168043) else Color(0x80102138),
-                                    RoundedCornerShape(4.dp)
+                    if (action && large) {
+                        Box(Modifier.align(Alignment.TopEnd)) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(5.dp)
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        if (saved) Color(0xE6168043) else Color(0x80102138),
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(4.dp))
+                                    .clickable { downloadMenu = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_download),
+                                    contentDescription = if (saved) "Đã tải ảnh" else "Tải ảnh",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(4.dp))
-                                .clickable(enabled = !downloading) { action() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_download),
-                                contentDescription = if (saved) "Đã tải ảnh" else "Tải ảnh",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            }
+                            ImageActionsMenu(
+                                expanded = downloadMenu,
+                                onDismiss = { downloadMenu = false },
+                                sourceUrl = sourceUrl
+                            ) {
+                                saved = true
+                                scope.launch {
+                                    delay(1600)
+                                    saved = false
+                                }
+                            }
                         }
                     }
                 }

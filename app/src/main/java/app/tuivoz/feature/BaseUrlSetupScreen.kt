@@ -117,7 +117,7 @@ fun BaseUrlSetupScreen(onSave: (String) -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "Bạn có thể đổi link sau trong Cài đặt → Hệ thống.",
+                "Bạn có thể đổi link sau trong Cài đặt → Ứng dụng.",
                 color = tv.chromeDimmed,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,

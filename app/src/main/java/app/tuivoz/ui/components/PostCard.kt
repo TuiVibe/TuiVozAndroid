@@ -98,6 +98,7 @@ fun PostCard(
     onWarn: (() -> Unit)? = null,
     onReact: (Int) -> Unit = {},
     onBookmark: () -> Unit = {},
+    bookmarkPending: Boolean = false,
     onReactionsClick: () -> Unit = {},
     reactorStrip: ReactorStrip? = null,
     onLoadReactorStrip: () -> Unit = {}
@@ -274,59 +275,30 @@ fun PostCard(
                                 }
                             }
                         }
-                        DropdownMenu(
+                        ImageActionsMenu(
                             expanded = screenshotMenu,
-                            onDismissRequest = {
+                            onDismiss = {
                                 screenshotMenu = false
                                 screenshotBytes = null
                             },
-                            modifier = Modifier
-                                .widthIn(min = 210.dp)
-                                .background(tv.contentBg)
-                                .border(1.dp, tv.border, RoundedCornerShape(4.dp))
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                val bytes = screenshotBytes
-                                PostMenuOption("Sao chép vào bộ nhớ tạm") {
-                                    if (bytes != null) {
-                                        val ok = PostScreenshot.copyImage(context, bytes, PostScreenshot.fileName(post.postId))
-                                        toast(context, if (ok) "Đã sao chép ảnh." else "Không sao chép được ảnh.")
-                                        if (ok) { screenshotMenu = false; screenshotBytes = null }
-                                    }
-                                }
-                                PostMenuOption("Chia sẻ") {
-                                    if (bytes != null) {
-                                        val ok = PostScreenshot.shareImage(
-                                            context,
-                                            bytes,
-                                            PostScreenshot.fileName(post.postId),
-                                            threadTitle
-                                        )
-                                        if (!ok) toast(context, "Không chia sẻ được ảnh.")
-                                        if (ok) { screenshotMenu = false; screenshotBytes = null }
-                                    }
-                                }
-                                PostMenuOption("Tải xuống") {
-                                    if (bytes != null) {
-                                        val ok = PostScreenshot.downloadImage(context, bytes, PostScreenshot.fileName(post.postId))
-                                        toast(context, if (ok) "Đã lưu ảnh bài viết." else "Không lưu được ảnh.")
-                                        if (ok) { screenshotMenu = false; screenshotBytes = null }
-                                    }
-                                }
-                            }
-                        }
+                            bytes = screenshotBytes,
+                            fileName = PostScreenshot.fileName(post.postId),
+                            mime = "image/png",
+                            shareTitle = threadTitle
+                        )
                     }
                 }
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .clickable { onBookmark() },
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = !bookmarkPending) { onBookmark() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_bookmark),
+                        painter = painterResource(if (post.isBookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark),
                         contentDescription = if (post.isBookmarked) "Bỏ đánh dấu" else "Đánh dấu bài viết",
-                        tint = if (post.isBookmarked) actionTint else tv.dimmed,
+                        tint = if (post.isBookmarked) tv.link else tv.dimmed,
                         modifier = Modifier.size(16.dp)
                     )
                 }

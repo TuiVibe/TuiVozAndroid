@@ -127,22 +127,26 @@ object ImageDownloader {
         }
     }
 
-    suspend fun downloadToDownloads(context: Context, source: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun load(source: String): Prepared? = withContext(Dispatchers.IO) {
         try {
             val download = if (Fmt.isDataImage(source)) {
-                if (source.length > 16 * 1024 * 1024) return@withContext false
+                if (source.length > 16 * 1024 * 1024) return@withContext null
                 val subtype = Fmt.dataImageSubtype(source)
                 val mime = if (subtype == "jpg") "image/jpeg" else "image/$subtype"
                 DownloadedImage(Base64.decode(Fmt.dataImageBase64(source), Base64.DEFAULT), mime)
             } else {
                 TuiVozApp.graph.api.imageDownload(source)
             }
-            val prepared = prepare(download, source)
-            save(context, prepared.bytes, prepared.mime, prepared.name)
+            prepare(download, source)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            false
+            null
         }
+    }
+
+    suspend fun downloadToDownloads(context: Context, source: String): Boolean = withContext(Dispatchers.IO) {
+        val prepared = load(source) ?: return@withContext false
+        save(context, prepared.bytes, prepared.mime, prepared.name)
     }
 }

@@ -607,7 +607,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                         is Screen.Home -> HomeScreen(
                                             onOpenForum = openForum,
                                             onOpenSearchForum = openSearchForum,
-                                            onOpenThread = openThread
+                                            onOpenThread = openThreadUnread
                                         )
                                         is Screen.Forum -> ForumScreen(
                                             nodeId = screen.nodeId,
@@ -708,15 +708,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                             profilePostId = screen.profilePostId,
                                             onOpenUser = openUser
                                         )
-                                        is Screen.Settings -> SettingsScreen(
-                                            onOpenForumLogin = { push(Screen.ForumLogin) },
-                                            onLoggedOut = {
-                                                guestMode = true
-                                                val home = NavEntry(1L, Screen.Home)
-                                                stack = listOf(home)
-                                                shownEntry = home
-                                            }
-                                        )
+                                        is Screen.Settings -> SettingsScreen()
                                         is Screen.ForumLogin -> ForumLoginScreen(onBack = pop)
                                     }
                                 }

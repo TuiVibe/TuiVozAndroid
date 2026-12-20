@@ -30,15 +30,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.core.AppGraph
-import app.tuivoz.core.Cookies
-import app.tuivoz.core.str
 import app.tuivoz.filters.FilterDefs
 import app.tuivoz.filters.UserFilter
 import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.ReorderButton
 import app.tuivoz.ui.components.TvButton
 import app.tuivoz.ui.components.TvTextField
-import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.launch
 
@@ -214,70 +211,4 @@ fun FiltersSettingsTab(graph: AppGraph) {
 @Composable
 fun StickersSettingsTab(graph: AppGraph) {
     StickerManagerPanel(graph)
-}
-
-@Composable
-fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
-    val tv = tvColors()
-    val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    var forumStatus by remember { mutableStateOf("") }
-    SectionTitle("Forum & công cụ hỗ trợ", first = true)
-    val cookie = graph.prefs.forumCookie
-    val xfCount = Cookies.parse(cookie).keys.count { it.startsWith("xf_") }
-    HintText(
-        if (xfCount > 0) "Đã có $xfCount cookie xf_* cho forum proxy." else "Chưa có cookie forum. Đăng nhập qua WebView /forum/login/."
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TvButton("Đăng nhập forum", onClick = onOpenForumLogin, small = true)
-        TvButton("Keep-alive", onClick = {
-            scope.launch {
-                try {
-                    val res = graph.api.forumKeepAlive()
-                    forumStatus = "Keep-alive: ok=${res.str("ok")} status=${res.str("status")} hasForumSession=${res.str("hasForumSession")}"
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) { forumStatus = e.message ?: "Keep-alive lỗi." }
-            }
-        }, primary = false, small = true)
-        TvButton("Session", onClick = {
-            scope.launch {
-                try {
-                    val res = graph.api.forumSession()
-                    forumStatus = "Forum session: loggedIn=${res.str("loggedIn")} userId=${res.str("userId")} hasForumSession=${res.str("hasForumSession")}"
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) { forumStatus = e.message ?: "Session lỗi." }
-            }
-        }, primary = false, small = true)
-    }
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TvButton("Beacon", onClick = {
-            scope.launch {
-                try {
-                    val res = graph.api.supportBeacon("d")
-                    forumStatus = "Beacon: ok=${res.str("ok")} status=${res.str("status")} guest=${res.str("guest")}"
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) { forumStatus = e.message ?: "Beacon lỗi." }
-            }
-        }, primary = false, small = true)
-        TvButton("SAM telemetry", onClick = {
-            scope.launch {
-                try {
-                    val res = graph.api.samTelemetry()
-                    forumStatus = "SAM: items=${res.str("items")} tracked=${res.str("tracked")} xfr=${res.str("xfr")}"
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) { forumStatus = e.message ?: "SAM lỗi." }
-            }
-        }, primary = false, small = true)
-        TvButton("Tìm kiếm nâng cao", onClick = {
-            openUrl(context, graph.api.baseUrl + "/forum/search/")
-        }, primary = false, small = true)
-    }
-    if (forumStatus.isNotBlank()) {
-        Text(forumStatus, color = tv.text, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-    }
 }

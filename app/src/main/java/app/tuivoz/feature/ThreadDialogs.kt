@@ -247,3 +247,15 @@ fun DeleteThreadDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Huỷ") } }
     )
 }
+
+@Composable
+fun DeletePostDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val tv = tvColors()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Xoá bài viết") },
+        text = { Text("Bạn có chắc muốn xoá bài viết này?", color = tv.text) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Xoá", color = tv.dangerText) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Huỷ") } }
+    )
+}

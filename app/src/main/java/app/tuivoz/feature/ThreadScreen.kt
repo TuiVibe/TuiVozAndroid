@@ -135,12 +135,14 @@ fun ThreadScreen(
     var editText by remember { mutableStateOf("") }
     var editAttachmentKey by remember { mutableStateOf<String?>(null) }
     var reportPost by remember { mutableStateOf<Post?>(null) }
+    var deletePost by remember { mutableStateOf<Post?>(null) }
     var warnPost by remember { mutableStateOf<Post?>(null) }
     var warnings by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var reactorPost by remember { mutableStateOf<Post?>(null) }
     var reactorUsers by remember { mutableStateOf<List<ReactionUser>>(emptyList()) }
     var reactorLoading by remember { mutableStateOf(false) }
     var reactorStrips by remember { mutableStateOf<Map<Long, ReactorStrip>>(emptyMap()) }
+    var bookmarkPending by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showThreadMenu by remember { mutableStateOf(false) }
     var showEditThread by remember { mutableStateOf(false) }
     var showMoveThread by remember { mutableStateOf(false) }
@@ -166,12 +168,14 @@ fun ThreadScreen(
             editText = ""
             editAttachmentKey = null
             reportPost = null
+            deletePost = null
             warnPost = null
             warnings = emptyList()
             reactions = emptyList()
             reactorPost = null
             reactorUsers = emptyList()
             reactorLoading = false
+            bookmarkPending = emptySet()
             showThreadMenu = false
             showEditThread = false
             showMoveThread = false
@@ -458,14 +462,20 @@ fun ThreadScreen(
             toast(context, "Đăng nhập để đánh dấu bài viết.")
             return
         }
+        if (post.postId in bookmarkPending) return
+        val next = !post.isBookmarked
+        bookmarkPending = bookmarkPending + post.postId
         scope.launch {
             try {
-                graph.api.bookmarkPost(post.postId, !post.isBookmarked)
-                posts = posts.map { if (it.postId == post.postId) it.copy(isBookmarked = !post.isBookmarked) else it }
+                graph.api.bookmarkPost(post.postId, next)
+                posts = posts.map { if (it.postId == post.postId) it.copy(isBookmarked = next) else it }
+                toast(context, if (next) "Đã đánh dấu bài viết" else "Đã bỏ đánh dấu")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                toast(context, e.message ?: "Không đánh dấu được.")
+                toast(context, e.message ?: "Không cập nhật được đánh dấu")
+            } finally {
+                bookmarkPending = bookmarkPending - post.postId
             }
         }
     }
@@ -648,19 +658,7 @@ fun ThreadScreen(
                             onQuote = { appendQuote(post) },
                             onReply = { appendQuote(post) },
                             onEdit = if (post.canEdit) ({ editingPost = post; editText = post.message; editAttachmentKey = null }) else null,
-                            onDelete = if (post.canSoftDelete) ({
-                                scope.launch {
-                                    try {
-                                        graph.api.deletePost(post.postId)
-                                        graph.api.invalidateThreadCache(threadId)
-                                        posts = posts.filterNot { it.postId == post.postId }
-                                        toast(context, "Đã xoá bài viết.")
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) { toast(context, e.message ?: "Xoá bài thất bại.") }
-                                }
-                                Unit
-                            }) else null,
+                            onDelete = if (post.canSoftDelete) ({ deletePost = post }) else null,
                             onReport = {
                                 if (!session.loggedIn) toast(context, "Đăng nhập để báo cáo.")
                                 else { reportPost = post }
@@ -668,6 +666,7 @@ fun ThreadScreen(
                             onWarn = if (warnings.isNotEmpty()) ({ warnPost = post }) else null,
                             onReact = { reactionId -> react(post, reactionId) },
                             onBookmark = { bookmark(post) },
+                            bookmarkPending = post.postId in bookmarkPending,
                             onReactionsClick = { loadReactors(post) },
                             reactorStrip = reactorStrips[post.postId],
                             onLoadReactorStrip = { loadReactorStrip(post.postId) }
@@ -829,6 +828,28 @@ fun ThreadScreen(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) { toast(context, e.message ?: "Di chuyển thất bại.") }
+                }
+            }
+        )
+    }
+
+    if (deletePost != null) {
+        DeletePostDialog(
+            onDismiss = { deletePost = null },
+            onConfirm = {
+                val post = deletePost
+                if (post != null) {
+                    deletePost = null
+                    scope.launch {
+                        try {
+                            graph.api.deletePost(post.postId)
+                            graph.api.invalidateThreadCache(threadId)
+                            posts = posts.filterNot { it.postId == post.postId }
+                            toast(context, "Đã xoá bài viết.")
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) { toast(context, e.message ?: "Xoá bài thất bại.") }
+                    }
                 }
             }
         )

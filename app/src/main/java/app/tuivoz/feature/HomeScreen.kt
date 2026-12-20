@@ -65,7 +65,7 @@ private fun buildHomeBlocks(catalog: NodeCatalog): List<HomeBlock> {
 fun HomeScreen(
     onOpenForum: (Long, String) -> Unit,
     onOpenSearchForum: (Long, String) -> Unit,
-    onOpenThread: (Long, Long?) -> Unit = { _, _ -> }
+    onOpenThread: (Long) -> Unit = {}
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -125,7 +125,7 @@ private fun NodeRow(
     node: Node,
     onOpenForum: (Long, String) -> Unit,
     onOpenSearchForum: (Long, String) -> Unit,
-    onOpenThread: (Long, Long?) -> Unit
+    onOpenThread: (Long) -> Unit
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -180,7 +180,7 @@ private fun NodeRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenThread(node.lastThreadId, node.lastPostId.takeIf { it > 0L }) }
+                        .clickable { onOpenThread(node.lastThreadId) }
                 )
                 Row {
                     Text(

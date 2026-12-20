@@ -35,19 +35,15 @@ import app.tuivoz.ui.components.tvColors
 private val TABS = listOf(
     "appearance" to "Giao diện",
     "system" to "Hệ thống",
+    "app" to "Ứng dụng",
     "shortcuts" to "Phím tắt",
     "filters" to "Bộ lọc",
     "stickers" to "Sticker",
-    "backup" to "Sao lưu / phục hồi",
-    "forum" to "Forum",
-    "account" to "Tài khoản"
+    "backup" to "Sao lưu / phục hồi"
 )
 
 @Composable
-fun SettingsScreen(
-    onOpenForumLogin: () -> Unit,
-    onLoggedOut: () -> Unit
-) {
+fun SettingsScreen() {
     val tv = tvColors()
     val graph = TuiVozApp.graph
     var tab by rememberSaveable { mutableStateOf("appearance") }
@@ -112,12 +108,11 @@ fun SettingsScreen(
                         when (tab) {
                             "appearance" -> AppearanceSettingsTab(graph)
                             "system" -> SystemSettingsTab(graph)
+                            "app" -> AppSettingsTab(graph)
                             "shortcuts" -> ShortcutsSettingsTab(graph)
                             "filters" -> FiltersSettingsTab(graph)
                             "stickers" -> StickersSettingsTab(graph)
                             "backup" -> BackupSettingsTab(graph)
-                            "forum" -> ForumSettingsTab(graph, onOpenForumLogin)
-                            "account" -> AccountSettingsTab(graph, onLoggedOut)
                         }
                     }
                 }
