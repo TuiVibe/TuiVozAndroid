@@ -597,17 +597,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                     when (val screen = entry.screen) {
                                         is Screen.Home -> HomeScreen(
                                             onOpenForum = openForum,
-                                            onOpenThread = openThread,
-                                            onOpenUser = openUser,
-                                            onCompose = { push(Screen.ComposeThread(null, "")) },
-                                            onOpenSearch = { push(Screen.Search("")) },
-                                            onOpenMenu = openMenu,
-                                            onOpenNewThreads = { push(Screen.NewThreads) },
-                                            onOpenSearchResults = openSearchResults,
-                                            onOpenConversation = openConversation
-                                        )
-                                        is Screen.Forum -> ForumScreen(
-                                            onOpenForum = openForum,
                                             onOpenSearchForum = openSearchForum,
                                             onOpenThread = openThread
                                         )
@@ -761,9 +750,9 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                 }
                             } else Modifier
                         )
-                        .onSizeChanged { h ->
-                            if (h > 0) {
-                                val dp = with(density) { h.toDp() }
+                        .onSizeChanged { size ->
+                            if (size.height > 0) {
+                                val dp = with(density) { size.height.toDp() }
                                 if (dp != measuredChromeHeight) measuredChromeHeight = dp
                             }
                         }
