@@ -254,7 +254,18 @@ Manual service locator shared by app and worker:
 - `ui/components/ImageDownloader.kt` — downloads run on IO and return false on network failure; WebP conversion checks dimensions/pixels (max 16M px) before decode; data images capped at 16 MB.
 - `ui/components/EditorVisual.kt` — shared daemon image pool, editor state disposal guards, bitmap cache eviction on last editor close, release clears backing bitmaps, data images scaled through `ImageCodec`.
 - `ui/components/PostScreenshot.kt` — cache keeps at most 20 recent screenshots; export encodes defensively and recycles intermediate bitmaps.
-- `ui/components/SmilieCache.kt` — bounded memory cache and metadata maps, 8 MB fetch cap, bounded prefetch queue.
+- `webview/WebView.kt` — disposal stops loading, clears clients/history/form data/cache, removes the view and destroys the WebView.
+- `webview/IsolatedWebView.kt` — embed WebView teardown clears clients/history/form data/cache and clears WebView form/auth database when the last embed closes.
+- `ui/components/SmilieCache.kt` — bounded memory cache and metadata maps, sampled 512 px decode, 8 MB fetch cap, bounded prefetch queue; catalog invalidation resets metadata, memory cache and weak catalog references.
+- `bbcode/SmilieHtml.kt` — cached matcher holds a weak catalog reference and resets on catalog invalidation.
+- `ui/components/AvatarStatic.kt` — animated avatar first-frame decode is capped to 512 px and oversized bitmaps are rejected.
+- `ui/components/EditorVisual.kt` — removes its text watcher/callbacks on release, cancels active image downloads, clears drawable callbacks, evicts cached bitmaps when the last editor closes.
+- `ui/components/Editor.kt` — undo/redo history is capped at 100 entries and a 2M-character budget.
+- `ui/components/BbCodeView.kt` — per-composition image cache is cleared when screen deactivates or composition disposes; detached views are ignored.
+- `ui/components/PostCard.kt` — screenshot bytes are cleared when the post composition is disposed.
+- `feature/*.kt` — coroutine actions rethrow `CancellationException` so disposed screens do not mutate state or show stale toasts; long-running UI callbacks use application context.
+- `cache/ContentCache.kt` — entry reads preallocate the payload from file length instead of growing an intermediate stream buffer.
+- `ui/components/ImageDownloader.kt` — WebP conversion decodes RGB_565 to cut conversion peak memory; dimension guard remains 16M px.
 - `ui/components/Common.kt` — `TvImage` data-image guard (8 MB) with scaled decode; all Coil requests use application context.
 - `data/TuiVozApi.kt` — JSON responses capped at 16M chars; image/attachment downloads capped at 64 MB.
 - `stickers/StickerServices.kt` — reads/uploads capped (16 MB raw image, 12 MB upload, 16K px guard); bitmaps recycled after encoding.

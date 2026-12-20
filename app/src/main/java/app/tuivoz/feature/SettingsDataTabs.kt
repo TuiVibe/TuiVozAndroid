@@ -49,7 +49,7 @@ import java.util.Locale
 @Composable
 fun BackupSettingsTab(graph: AppGraph) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val settings by graph.settings.settings.collectAsState()
     val filters by graph.filters.filters.collectAsState()
     val albums by graph.stickers.albums.collectAsState()
@@ -171,7 +171,7 @@ private fun restoreBackupJson(graph: AppGraph, text: String) {
 @Composable
 fun AccountSettingsTab(graph: AppGraph, onLoggedOut: () -> Unit) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val session by graph.appState.session.collectAsState()
     Column(Modifier.fillMaxWidth()) {

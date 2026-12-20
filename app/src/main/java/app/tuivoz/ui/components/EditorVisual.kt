@@ -307,7 +307,7 @@ internal class VisualImageDrawable(
     private var targetHeightDp: Int? = initialHeightDp
     private var loaded: Drawable? = null
     @Volatile private var released = false
-    private var activeCall: okhttp3.Call? = null
+    @Volatile private var activeCall: okhttp3.Call? = null
     private var alphaValue = 255
     private var colorFilterValue: ColorFilter? = null
     private val density = context.resources.displayMetrics.density
@@ -431,6 +431,11 @@ internal class VisualImageDrawable(
                 val request = builder.build()
                 val call = visualImageClient.newCall(request)
                 activeCall = call
+                if (released || disposed()) {
+                    call.cancel()
+                    if (activeCall === call) activeCall = null
+                    return null
+                }
                 try {
                     call.execute().use { response ->
                         if (!response.isSuccessful) return null

@@ -239,7 +239,7 @@ fun ConversationScreen(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
     val settings by graph.settings.settings.collectAsState()
@@ -472,7 +472,7 @@ fun ConversationScreen(
 @Composable
 private fun AttachmentRow(att: Attachment) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val apiBase = TuiVozApp.graph.api.baseUrl
     val url = Fmt.attachmentViewUrl(apiBase, att, inline = att.isImage)
     val saveAttachment = rememberSaveAttachment { result ->

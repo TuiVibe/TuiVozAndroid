@@ -64,7 +64,7 @@ import org.json.JSONObject
 @Composable
 fun SearchScreen(onResults: (Long, String, String) -> Unit) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
     var keywords by remember { mutableStateOf("") }

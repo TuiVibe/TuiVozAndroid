@@ -79,7 +79,7 @@ import java.util.concurrent.atomic.AtomicLong
 @Composable
 fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableState<Uri?>) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val settings by graph.settings.settings.collectAsState()
     val session by graph.appState.session.collectAsState()
     val dataSaving = rememberDataSavingState()

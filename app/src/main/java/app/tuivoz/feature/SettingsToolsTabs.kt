@@ -219,7 +219,7 @@ fun StickersSettingsTab(graph: AppGraph) {
 @Composable
 fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var forumStatus by remember { mutableStateOf("") }
     SectionTitle("Forum & công cụ hỗ trợ", first = true)

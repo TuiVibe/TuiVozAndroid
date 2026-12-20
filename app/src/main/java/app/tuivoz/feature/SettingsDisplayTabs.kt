@@ -81,7 +81,7 @@ fun AppearanceSettingsTab(graph: AppGraph) {
 @Composable
 fun SystemSettingsTab(graph: AppGraph) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val settings by graph.settings.settings.collectAsState()
     val scope = rememberCoroutineScope()
     var mimicInput by remember { mutableStateOf("") }

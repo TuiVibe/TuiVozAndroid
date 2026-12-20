@@ -375,7 +375,7 @@ fun ProfilePostDetailScreen(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
     var post by remember { mutableStateOf<ProfilePost?>(null) }

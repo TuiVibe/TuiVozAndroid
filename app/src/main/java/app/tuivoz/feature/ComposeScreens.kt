@@ -48,7 +48,7 @@ fun ComposeThreadScreen(
     onBack: () -> Unit
 ) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }

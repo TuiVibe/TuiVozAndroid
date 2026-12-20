@@ -14,7 +14,7 @@ object SmilieHtml {
         val byCode: Map<String, Smilie>
     )
 
-    @Volatile private var cachedMatcher: Matcher? = null
+    @Volatile private var cachedMatcher: java.lang.ref.WeakReference<Matcher>? = null
     @Volatile private var cachedSource: java.lang.ref.WeakReference<List<Smilie>>? = null
 
     fun reset() {
@@ -24,7 +24,7 @@ object SmilieHtml {
 
     private fun matcher(smilies: List<Smilie>): Matcher? {
         if (smilies.isEmpty()) return null
-        val existing = cachedMatcher
+        val existing = cachedMatcher?.get()
         if (existing != null && cachedSource?.get() === smilies) return existing
         val entries = ArrayList<Pair<String, Smilie>>()
         val byCode = HashMap<String, Smilie>()
@@ -40,7 +40,7 @@ object SmilieHtml {
         entries.sortByDescending { it.first.length }
         val pattern = Regex(entries.joinToString("|") { Regex.escape(it.first) })
         return Matcher(pattern, byCode).also {
-            cachedMatcher = it
+            cachedMatcher = java.lang.ref.WeakReference(it)
             cachedSource = java.lang.ref.WeakReference(smilies)
         }
     }

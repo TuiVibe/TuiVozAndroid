@@ -92,7 +92,7 @@ fun SmiliePickerDialog(
     onPick: (String) -> Unit
 ) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     var smilies by remember { mutableStateOf<List<Smilie>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {

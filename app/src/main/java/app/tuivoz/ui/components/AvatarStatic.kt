@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 object AvatarStatic {
     private const val SNIFF_BYTES = 65_536
+    private const val AVATAR_MAX_DIM = 512
     private val NONE = Any()
     private val cache = object : LruCache<String, Any>(
         (Runtime.getRuntime().maxMemory() / 32L).coerceIn(4L * 1024L * 1024L, 16L * 1024L * 1024L).toInt()
@@ -92,7 +93,7 @@ object AvatarStatic {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         if (bounds.outWidth.toLong() * bounds.outHeight > 16_000_000L) return null
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > AVATAR_MAX_DIM) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }.getOrNull()?.let { return it }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
@@ -103,8 +104,8 @@ object AvatarStatic {
                     val w = info.size.width
                     val h = info.size.height
                     val maxDim = maxOf(w, h)
-                    if (maxDim > 512) {
-                        val ratio = 512f / maxDim
+                    if (maxDim > AVATAR_MAX_DIM) {
+                        val ratio = AVATAR_MAX_DIM.toFloat() / maxDim
                         decoder.setTargetSize(
                             (w * ratio).toInt().coerceAtLeast(1),
                             (h * ratio).toInt().coerceAtLeast(1)
