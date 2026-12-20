@@ -63,7 +63,7 @@ Required repository secrets (used by both workflows):
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-Workflow decodes the keystore, builds `assembleRelease` with `-PversionName` / `-PversionCode` and signing properties, then publishes a GitHub Release tagged `v<version_name>` with `tuivoz-<version_name>.apk` attached.
+Workflow decodes the keystore, builds `assembleRelease` with `-PversionName` / `-PversionCode` and signing properties, then publishes a GitHub Release tagged `v<version_name>` with two APKs: `Tuivoz-Arm64-v8a.apk` (arm64-v8a split) and `Tuivoz.apk` (universal).
 
 ### Local build
 

@@ -1,4 +1,4 @@
-name: Android Debug APK
+name: Android Release APK
 
 on:
   workflow_dispatch:
@@ -52,13 +52,13 @@ jobs:
             -PreleaseKeyAlias="$KEY_ALIAS" \
             -PreleaseKeyPassword="$KEY_PASSWORD"
 
-      - name: Rename release APK
-        env:
-          VERSION_NAME: ${{ github.event.inputs.version_name }}
+      - name: Rename release APKs
         run: |
           mkdir -p release-assets
-          cp app/build/outputs/apk/release/*.apk \
-            "release-assets/tuivoz-${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk \
+            "release-assets/Tuivoz-Arm64-v8a.apk"
+          cp app/build/outputs/apk/release/app-universal-release.apk \
+            "release-assets/Tuivoz.apk"
 
       - uses: softprops/action-gh-release@v2
         with:

@@ -480,7 +480,8 @@ TuiVozAndroid/
 - Builds `assembleRelease` with:
   - `-PversionName` / `-PversionCode`
   - `-PreleaseStoreFile` / `-PreleaseStorePassword` / `-PreleaseKeyAlias` / `-PreleaseKeyPassword`
-- Renames APK to `tuivoz-<version_name>.apk` and publishes a GitHub Release tagged `v<version_name>` via `softprops/action-gh-release` (not an Actions artifact). Requires `contents: write` permission.
+- ABI splits produce `arm64-v8a` and universal APKs.
+- Renames APKs to `Tuivoz-Arm64-v8a.apk` and `Tuivoz.apk` and publishes a GitHub Release tagged `v<version_name>` via `softprops/action-gh-release` (not an Actions artifact). Requires `contents: write` permission.
 
 Required secrets:
 
