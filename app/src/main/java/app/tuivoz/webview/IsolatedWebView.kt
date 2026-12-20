@@ -114,7 +114,6 @@ object IsolatedWebView {
     fun hasActiveWebViews(): Boolean = synchronized(lock) { activeCount > 0 }
 
     @SuppressLint("SetJavaScriptEnabled")
-    @Suppress("DEPRECATION")
     fun create(
         context: Context,
         backgroundColor: Int = Color.TRANSPARENT,
@@ -127,11 +126,10 @@ object IsolatedWebView {
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
-                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = false
-                    databaseEnabled = false
                     cacheMode = WebSettings.LOAD_NO_CACHE
                     loadsImagesAutomatically = true
                     mediaPlaybackRequiresUserGesture = true
@@ -144,14 +142,10 @@ object IsolatedWebView {
                     useWideViewPort = true
                     allowFileAccess = false
                     allowContentAccess = false
-                    allowFileAccessFromFileURLs = false
-                    allowUniversalAccessFromFileURLs = false
-                    saveFormData = false
                     setGeolocationEnabled(false)
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 }
                 runCatching { clearCache(true) }
-                runCatching { clearFormData() }
                 CookieManager.getInstance().setAcceptCookie(false)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                 webChromeClient = WebChromeClient()
@@ -195,7 +189,6 @@ object IsolatedWebView {
                 view.loadUrl("about:blank")
                 view.clearHistory()
                 view.removeAllViews()
-                runCatching { view.clearFormData() }
                 runCatching { view.clearCache(true) }
             }
             (view.parent as? ViewGroup)?.removeView(view)
@@ -204,7 +197,6 @@ object IsolatedWebView {
             last = releaseStorageLock()
         }
         if (last) {
-            runCatching { WebViewDatabase.getInstance(appContext).clearFormData() }
             runCatching { WebViewDatabase.getInstance(appContext).clearHttpAuthUsernamePassword() }
         }
         Unit

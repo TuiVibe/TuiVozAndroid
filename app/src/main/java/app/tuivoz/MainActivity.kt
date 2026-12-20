@@ -30,7 +30,6 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
-        window.navigationBarColor = Color.TRANSPARENT
         hideNavigationBar()
         oauthUri.value = oauthFromIntent(intent)
         deepLink.value = threadLinkFromIntent(intent)

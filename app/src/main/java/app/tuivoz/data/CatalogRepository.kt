@@ -14,7 +14,7 @@ class CatalogRepository(private val api: TuiVozApi) {
     private val stateLock = Any()
     private var generation = 0L
 
-    private inline fun currentGeneration(): Long = synchronized(stateLock) { generation }
+    private fun currentGeneration(): Long = synchronized(stateLock) { generation }
 
     private inline fun storeIfCurrent(gen: Long, store: () -> Unit) {
         synchronized(stateLock) {
