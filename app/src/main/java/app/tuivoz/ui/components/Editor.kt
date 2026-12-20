@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -38,9 +39,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -149,7 +154,9 @@ fun RichEditor(
     sending: Boolean = false,
     minLines: Int = 4,
     showAttach: Boolean = true,
-    postAttachments: Map<Long, Attachment> = emptyMap()
+    postAttachments: Map<Long, Attachment> = emptyMap(),
+    focusRequest: Int = 0,
+    onEditorFocusChanged: (Boolean) -> Unit = {}
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -167,8 +174,30 @@ fun RichEditor(
     var showPreview by remember { mutableStateOf(false) }
     var visualMode by remember { mutableStateOf(true) }
     val visualController = remember { VisualEditorController() }
+    val focusRequester = remember { FocusRequester() }
     val history = remember { mutableStateListOf(value) }
     var historyPos by remember { mutableStateOf(0) }
+    LaunchedEffect(focusRequest) {
+        if (focusRequest <= 0) return@LaunchedEffect
+        if (visualMode) {
+            // The reply editor may only be composed after the thread list scrolls to it.
+            var edit = visualController.editText
+            var attempts = 0
+            while (edit == null && attempts < 60) {
+                withFrameNanos { }
+                edit = visualController.editText
+                attempts++
+            }
+            val target = edit ?: return@LaunchedEffect
+            target.requestFocus()
+            target.setSelection(target.text?.length ?: 0)
+            val imm = target.context.getSystemService(InputMethodManager::class.java)
+            imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+        } else {
+            withFrameNanos { }
+            try { focusRequester.requestFocus() } catch (_: Exception) { }
+        }
+    }
     DisposableEffect(Unit) {
         onDispose {
             attachments.clear()
@@ -251,7 +280,7 @@ fun RichEditor(
         val end = tfv.selection.max.coerceIn(0, tfv.text.length)
         if (start == end) return
         val selected = tfv.text.substring(start, end)
-        val clean = selected.replace(Regex("\\[/?[A-Za-z0-9=]+\\]"), "")
+        val clean = selected.replace(Regex("\\[/?[A-Za-z0-9*]+(?:=[^\\]]*|[ \\t]+[^\\]\\s]+=[^\\]]*|[ \\t]*/)?\\]"), "")
         val next = tfv.text.substring(0, start) + clean + tfv.text.substring(end)
         emit(TextFieldValue(next, TextRange(start + clean.length)))
     }
@@ -433,7 +462,8 @@ fun RichEditor(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = placeholder,
                 minHeight = editorMinHeight,
-                attachments = postAttachments
+                attachments = postAttachments,
+                onFocusChanged = onEditorFocusChanged
             )
         } else {
             BasicTextField(
@@ -442,7 +472,9 @@ fun RichEditor(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = editorMinHeight)
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { onEditorFocusChanged(it.isFocused) },
                 textStyle = TextStyle(
                     color = tv.text,
                     fontSize = (15 * uiScale).sp,

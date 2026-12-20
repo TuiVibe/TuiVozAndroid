@@ -3,6 +3,7 @@ package app.tuivoz.feature
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +77,8 @@ import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -123,6 +128,8 @@ fun ThreadScreen(
 
     var replyText by remember { mutableStateOf("") }
     var replyAttachmentKey by remember { mutableStateOf<String?>(null) }
+    var replyFocusRequest by remember { mutableIntStateOf(0) }
+    var replyFocused by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var editingPost by remember { mutableStateOf<Post?>(null) }
     var editText by remember { mutableStateOf("") }
@@ -332,6 +339,47 @@ fun ThreadScreen(
         if (!settings.reactorNames) reactorStrips = emptyMap()
     }
 
+    LaunchedEffect(replyFocusRequest) {
+        if (replyFocusRequest <= 0) return@LaunchedEffect
+        withFrameNanos { }
+        try {
+            val info = listState.layoutInfo
+            if (info.visibleItemsInfo.none { it.key == "reply" }) {
+                val replyIndex = (info.totalItemsCount - 2).coerceAtLeast(0)
+                listState.animateScrollToItem(replyIndex)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { }
+    }
+
+    LaunchedEffect(replyFocused) {
+        if (!replyFocused) return@LaunchedEffect
+        try {
+            var previousHeight = 0
+            snapshotFlow { listState.layoutInfo.viewportSize.height }
+                .distinctUntilChanged()
+                .collectLatest { height ->
+                    val first = previousHeight == 0
+                    val keyboardOpened = previousHeight > 0 && height < previousHeight
+                    previousHeight = height
+                    if ((!first && !keyboardOpened) || height <= 0) return@collectLatest
+                    withFrameNanos { }
+                    val total = listState.layoutInfo.totalItemsCount
+                    if (total > 0) listState.scrollToItem(total - 1)
+                    withFrameNanos { }
+                    val after = listState.layoutInfo
+                    val replyItem = after.visibleItemsInfo.firstOrNull { it.key == "reply" }
+                    if (replyItem != null) {
+                        val overlap = replyItem.offset + replyItem.size - after.viewportEndOffset
+                        if (overlap > 0) listState.scrollBy(overlap.toFloat())
+                    }
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { }
+    }
+
     fun appendQuote(post: Post) {
         if (!session.loggedIn) {
             toast(context, "Đăng nhập để trả lời.")
@@ -339,6 +387,7 @@ fun ThreadScreen(
         }
         val block = BbCode.quoteBlock(post)
         replyText = if (replyText.isBlank()) "$block\n" else "${replyText.trimEnd()}\n$block\n"
+        replyFocusRequest += 1
     }
 
     fun sendReply() {
@@ -682,6 +731,8 @@ fun ThreadScreen(
                                 submitLabel = "Gửi trả lời",
                                 sending = sending,
                                 minLines = 4,
+                                focusRequest = replyFocusRequest,
+                                onEditorFocusChanged = { replyFocused = it },
                                 postAttachments = posts.flatMap { it.attachments }
                                     .associateBy({ it.attachmentId }, { it })
                             )

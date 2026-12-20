@@ -16,7 +16,7 @@ private data class SigTag(
 
 private val sigTagRe = Regex("\\[(/?)([a-z*]+)([^\\]]*)\\]", RegexOption.IGNORE_CASE)
 private val sigAtomicTags = setOf("code", "icode", "php", "html", "plain")
-private val sigHexRe = Regex("^#(?:[0-9a-f]{3}|[0-9a-f]{6})$", RegexOption.IGNORE_CASE)
+private val sigHexRe = Regex("^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$", RegexOption.IGNORE_CASE)
 private val sigNamedColors = mapOf(
     "red" to "#ff0000", "green" to "#008000", "blue" to "#0000ff", "orange" to "#ff8c00",
     "yellow" to "#ffff00", "purple" to "#800080", "pink" to "#ffc0cb", "brown" to "#a52a2a",
@@ -50,13 +50,50 @@ private fun sigSafeUrl(value: String): String? {
     }
 }
 
-private fun sigSafeColor(value: String): String? {
+internal fun sigSafeColor(value: String): String? {
     val raw = value.trim()
-    if (sigHexRe.matches(raw)) return raw.lowercase()
-    return sigNamedColors[raw.lowercase()]
+    if (raw.isEmpty()) return null
+    if (raw.startsWith("#")) {
+        if (!sigHexRe.matches(raw)) return null
+        val hex = raw.substring(1).lowercase()
+        return when (hex.length) {
+            3 -> "#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}"
+            4 -> "#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}"
+            6 -> "#$hex"
+            8 -> "#${hex.substring(0, 6)}"
+            else -> null
+        }
+    }
+    val rgb = Regex("^rgba?\\(([^)]*)\\)$", RegexOption.IGNORE_CASE).matchEntire(raw)
+    if (rgb != null) {
+        val parts = rgb.groupValues[1].split(Regex("[,\\s/]+")).filter { it.isNotEmpty() }
+        if (parts.size < 3) return null
+        fun channel(part: String): Int? {
+            val value = part.trim()
+            return if (value.endsWith("%")) {
+                value.dropLast(1).toFloatOrNull()?.let { (it * 255f / 100f).toInt() }
+            } else {
+                value.toFloatOrNull()?.toInt()
+            }?.coerceIn(0, 255)
+        }
+        val r = channel(parts[0]) ?: return null
+        val g = channel(parts[1]) ?: return null
+        val b = channel(parts[2]) ?: return null
+        if (parts.size >= 4) {
+            val part = parts[3].trim()
+            val alpha = if (part.endsWith("%")) {
+                part.dropLast(1).toFloatOrNull()?.let { (it * 255f / 100f).toInt() }
+            } else {
+                part.toFloatOrNull()?.let { (it * 255f).toInt() }
+            }
+            if ((alpha ?: 255) <= 0) return null
+        }
+        return String.format(java.util.Locale.US, "#%02x%02x%02x", r, g, b)
+    }
+    return sigNamedColors[raw.lowercase().takeIf { Regex("^[a-zA-Z]+$").matches(it) } ?: ""]
 }
 
-private fun sigSafeSize(value: String): String? {
+internal fun sigSafeSize(value: String): String? {
     val raw = value.trim().replace(Regex("px$", RegexOption.IGNORE_CASE), "")
     sigSizes[raw]?.let { return it }
     val px = raw.toDoubleOrNull() ?: return null
@@ -108,24 +145,27 @@ private fun parseSigNodes(source: String): List<SigNode> {
     val stack = mutableListOf(root)
     var offset = 0
     for (m in sigTagRe.findAll(source)) {
+        val closing = m.groupValues[1].isNotEmpty()
+        val tag = m.groupValues[2].lowercase()
+        val rawAttrs = m.groupValues[3]
+        val attrText = rawAttrs.trim()
+        val validTag = attrText.isEmpty() || attrText == "/" || attrText.startsWith("=") || attrText.contains('=')
+        // Text such as "[not a tag]" is not BBCode; keep it literal for renderers.
+        if (!validTag) continue
         if (m.range.first > offset) {
             stack.last().children.add(SigText(source.substring(offset, m.range.first)))
         }
         offset = m.range.last + 1
-        val closing = m.groupValues[1].isNotEmpty()
-        val tag = m.groupValues[2].lowercase()
         if (closing) {
+            if (tag == "hr" || tag == "br") continue
             val index = stack.indexOfLast { it.tag == tag }
             if (index > 0) {
                 while (stack.size > index) stack.removeAt(stack.lastIndex)
-            } else {
-                stack.last().children.add(SigText(m.value))
             }
             continue
         }
         if (tag == "*" && stack.last().tag == "*") stack.removeAt(stack.lastIndex)
-        val rawAttrs = m.groupValues[3]
-        val trimmedArg = rawAttrs.trim().replace(Regex("^=\\s*"), "")
+        val trimmedArg = attrText.replace(Regex("^=\\s*"), "")
         val arg = if (trimmedArg.length >= 2 &&
             ((trimmedArg.first() == '"' && trimmedArg.last() == '"') ||
                 (trimmedArg.first() == '\'' && trimmedArg.last() == '\''))
@@ -205,10 +245,10 @@ private fun renderSigTag(node: SigTag): String {
                 if (url != null) "<a href=\"${sigEscape(url)}\">${sigEscape(url)}</a>" else body
             }
         }
-        "left" -> "<div style=\"text-align:left\">$body</div>"
+        "left" -> "<div style=\"text-align:start\">$body</div>"
         "center" -> "<div style=\"text-align:center\">$body</div>"
-        "right" -> "<div style=\"text-align:right\">$body</div>"
-        "justify" -> "<div style=\"text-align:justify\">$body</div>"
+        "right" -> "<div style=\"text-align:end\">$body</div>"
+        "justify" -> "<div style=\"text-align:start\">$body</div>"
         "list" -> {
             val listTag = if (node.arg.trim() == "1") "ol" else "ul"
             "<$listTag>$body</$listTag>"
@@ -219,6 +259,11 @@ private fun renderSigTag(node: SigTag): String {
         "color" -> sigSafeColor(node.arg)?.let { "<font color=\"$it\">$body</font>" } ?: body
         "size" -> sigSafeSize(node.arg)?.let { "<span style=\"font-size:$it\">$body</span>" } ?: body
         "font" -> sigSafeFont(node.arg)?.let { "<span style=\"font-family:$it\">$body</span>" } ?: body
+        "heading" -> {
+            val level = (node.arg.trim().toIntOrNull()?.plus(1) ?: 3).coerceIn(1, 6)
+            "<h$level>$body</h$level>"
+        }
+        "h1", "h2", "h3", "h4", "h5", "h6" -> "<$tag>$body</$tag>"
         "url" -> {
             val rawText = sigTextOf(node.children).trim()
             val href = sigSafeUrl(node.arg.ifBlank { rawText })

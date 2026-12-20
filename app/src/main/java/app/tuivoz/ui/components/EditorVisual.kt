@@ -17,11 +17,20 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.InputType
+import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.TextWatcher
-import android.text.style.DynamicDrawableSpan
-import android.text.style.ImageSpan
+import android.text.style.AlignmentSpan
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.MetricAffectingSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.ReplacementSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.util.Base64
 import android.util.LruCache
 import android.view.Gravity
@@ -131,15 +140,70 @@ class VisualEditorController {
         val safeStart = start.coerceIn(0, code.length)
         val safeEnd = end.coerceIn(safeStart, code.length)
         val selected = code.substring(safeStart, safeEnd)
-        val clean = selected.replace(Regex("\\[/?[A-Za-z0-9=]+\\]"), "")
+        val clean = selected.replace(Regex("\\[/?[A-Za-z0-9*]+(?:=[^\\]]*|[ \\t]+[^\\]\\s]+=[^\\]]*|[ \\t]*/)?\\]"), "")
         onReplace(safeStart, safeEnd, clean, safeStart + clean.length)
     }
 }
 
-internal abstract class BbVisualSpan(protected val visualDrawable: Drawable) :
-    DynamicDrawableSpan(DynamicDrawableSpan.ALIGN_BASELINE) {
+internal abstract class BbVisualSpan(protected val visualDrawable: Drawable) : ReplacementSpan() {
     abstract val rawTag: String
-    override fun getDrawable(): Drawable = visualDrawable
+
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        val b = visualDrawable.bounds
+        val w = b.width().coerceAtLeast(1)
+        val h = b.height().coerceAtLeast(1)
+        if (fm != null) {
+            fm.ascent = -h
+            fm.top = -h
+            fm.descent = 0
+            fm.bottom = 0
+            fm.leading = 0
+        }
+        return w
+    }
+
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val d = visualDrawable
+        val h = d.bounds.height()
+        canvas.save()
+        canvas.translate(x, y - h.toFloat())
+        d.draw(canvas)
+        canvas.restore()
+    }
+
+    override fun updateDrawState(ds: TextPaint) {}
+    override fun updateMeasureState(paint: TextPaint) {}
+}
+
+private class BbHiddenTagSpan : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = 0
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {}
+    override fun updateDrawState(ds: TextPaint) {}
+    override fun updateMeasureState(paint: TextPaint) {}
+}
+
+private class BbBulletSpan(private val bulletColor: Int) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
+        paint.measureText("• ").roundToInt()
+
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val oldColor = paint.color
+        paint.color = bulletColor
+        canvas.drawText("• ", x, y.toFloat(), paint)
+        paint.color = oldColor
+    }
+
+    override fun updateDrawState(ds: TextPaint) {}
+    override fun updateMeasureState(paint: TextPaint) {}
+}
+
+private class BbTypefaceSpan(private val typeface: Typeface) : MetricAffectingSpan() {
+    override fun updateMeasureState(paint: TextPaint) {
+        val style = paint.typeface?.style ?: Typeface.NORMAL
+        paint.typeface = if (style == Typeface.NORMAL) typeface else Typeface.create(typeface, style)
+    }
+
+    override fun updateDrawState(tp: TextPaint) = updateMeasureState(tp)
 }
 
 private data class SmilieToken(val range: IntRange, val code: String, val smilie: Smilie)
@@ -592,6 +656,288 @@ private fun attachmentImageUrl(apiBase: String, id: Long, attachments: Map<Long,
     return "$apiBase/api/attachment-download?id=$id&name=x"
 }
 
+private data class EditorVisualColors(
+    val link: Int,
+    val inlineCodeBg: Int,
+    val codeBg: Int,
+    val codeFg: Int,
+    val spoilerBg: Int,
+    val quoteBg: Int,
+    val bullet: Int
+)
+
+private class BbParsedTag(
+    val tag: String,
+    val arg: String,
+    val contentStart: Int,
+    val contentEnd: Int
+)
+
+private class BbParsedTags(
+    val hidden: List<IntRange>,
+    val bullets: List<IntRange>,
+    val styled: List<BbParsedTag>
+)
+
+private val editorInlineTags = setOf("b", "i", "u", "s", "color", "size", "font", "url", "user", "ispoiler")
+private val editorBlockTags = setOf(
+    "left", "center", "right", "justify", "list", "quote", "spoiler",
+    "table", "tr", "td", "th", "heading", "h1", "h2", "h3", "h4", "h5", "h6"
+)
+private val editorAtomicTags = setOf("code", "icode", "php", "html", "plain")
+private val editorVoidTags = setOf("hr")
+private val editorKnownTags = editorInlineTags + editorBlockTags + editorAtomicTags + editorVoidTags + "*"
+
+private fun editorTagArg(attrText: String): String {
+    val trimmed = attrText.replace(Regex("^=\\s*"), "")
+    return if (trimmed.length >= 2 &&
+        ((trimmed.first() == '"' && trimmed.last() == '"') ||
+            (trimmed.first() == '\'' && trimmed.last() == '\''))
+    ) trimmed.substring(1, trimmed.length - 1) else trimmed
+}
+
+private class OpenTagNode(
+    val tag: String,
+    val arg: String,
+    val contentStart: Int,
+    val openRange: IntRange
+)
+
+private fun parseEditorTags(source: String, skip: List<IntRange>): BbParsedTags {
+    val hidden = ArrayList<IntRange>()
+    val bullets = ArrayList<IntRange>()
+    val styled = ArrayList<BbParsedTag>()
+    val stack = ArrayList<OpenTagNode>()
+    fun isSkipped(pos: Int): Boolean = skip.any { pos in it }
+    fun closeDownTo(index: Int, endPos: Int) {
+        while (stack.size > index) {
+            val node = stack.removeAt(stack.lastIndex)
+            if (node.tag == "*") {
+                bullets.add(node.openRange)
+            } else {
+                hidden.add(node.openRange)
+                styled.add(BbParsedTag(node.tag, node.arg, node.contentStart, endPos))
+            }
+        }
+    }
+    var offset = 0
+    while (true) {
+        val m = bbcodeTokenRe.find(source, offset) ?: break
+        val tagStart = m.range.first
+        val tagEnd = m.range.last + 1
+        offset = tagEnd
+        if (isSkipped(tagStart)) continue
+        val closing = m.groupValues[1].isNotEmpty()
+        val tag = m.groupValues[2].lowercase()
+        val rawAttrs = m.groupValues[3]
+        val attrText = rawAttrs.trim()
+        val validTag = attrText.isEmpty() || attrText == "/" || attrText.startsWith("=") || attrText.contains('=')
+        if (!validTag) continue
+        if (closing) {
+            if (tag in editorVoidTags) continue
+            val index = stack.indexOfLast { it.tag == tag }
+            if (index >= 0) {
+                closeDownTo(index, tagStart)
+                hidden.add(tagStart until tagEnd)
+            }
+            continue
+        }
+        if (tag !in editorKnownTags) continue
+        val arg = editorTagArg(attrText)
+        if (tag == "*" && stack.lastOrNull()?.tag == "*") closeDownTo(stack.size - 1, tagStart)
+        if (tag in editorVoidTags) {
+            hidden.add(tagStart until tagEnd)
+            continue
+        }
+        if (tag in editorAtomicTags) {
+            val close = Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE).find(source, tagEnd)
+            if (close != null) {
+                hidden.add(tagStart until tagEnd)
+                hidden.add(close.range.first until close.range.last + 1)
+                styled.add(BbParsedTag(tag, arg, tagEnd, close.range.first))
+                offset = close.range.last + 1
+                continue
+            }
+        }
+        stack.add(OpenTagNode(tag, arg, tagEnd, tagStart until tagEnd))
+    }
+    closeDownTo(0, source.length)
+    return BbParsedTags(hidden, bullets, styled)
+}
+
+private fun parseEditorColor(raw: String): Int? {
+    val value = raw.trim()
+    if (value.isEmpty()) return null
+    if (value.startsWith("#")) {
+        val hex = value.substring(1)
+        val expanded = when (hex.length) {
+            3, 4 -> hex.map { "$it$it" }.joinToString("")
+            6, 8 -> hex
+            else -> return null
+        }
+        if (!Regex("^[0-9a-fA-F]+$").matches(expanded)) return null
+        val number = expanded.toLong(16)
+        return when (expanded.length) {
+            6 -> (0xFF000000L or number).toInt()
+            8 -> {
+                val red = (number shr 24) and 0xFF
+                val green = (number shr 16) and 0xFF
+                val blue = (number shr 8) and 0xFF
+                val alpha = number and 0xFF
+                android.graphics.Color.argb(alpha.toInt(), red.toInt(), green.toInt(), blue.toInt())
+            }
+            else -> null
+        }
+    }
+    val rgb = Regex("^rgba?\\(([^)]*)\\)$", RegexOption.IGNORE_CASE).matchEntire(value)
+    if (rgb != null) {
+        val parts = rgb.groupValues[1].split(Regex("[,\\s/]+")).filter { it.isNotEmpty() }
+        if (parts.size < 3) return null
+        fun channel(part: String): Int? {
+            val value = part.trim()
+            return if (value.endsWith("%")) {
+                value.dropLast(1).toFloatOrNull()?.let { (it * 255f / 100f).roundToInt() }
+            } else {
+                value.toFloatOrNull()?.roundToInt()
+            }?.coerceIn(0, 255)
+        }
+        val r = channel(parts[0]) ?: return null
+        val g = channel(parts[1]) ?: return null
+        val b = channel(parts[2]) ?: return null
+        val a = if (parts.size >= 4) {
+            val part = parts[3].trim()
+            val alpha = if (part.endsWith("%")) {
+                part.dropLast(1).toFloatOrNull()?.let { (it * 255f / 100f).roundToInt() }
+            } else {
+                part.toFloatOrNull()?.let { (it * 255f).roundToInt() }
+            }
+            (alpha ?: 255).coerceIn(0, 255)
+        } else 255
+        return android.graphics.Color.argb(a, r, g, b)
+    }
+    return try {
+        android.graphics.Color.parseColor(value.lowercase())
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+private fun parseEditorSizeRatio(raw: String): Float? {
+    val m = Regex("^(\\d+)(px)?$", RegexOption.IGNORE_CASE).matchEntire(raw.trim()) ?: return null
+    val n = m.groupValues[1].toIntOrNull() ?: return null
+    val px = if (m.groupValues[2].isNotEmpty()) n else 8 + n * 2
+    return px.coerceIn(10, 48) / 15f
+}
+
+private fun editorFontName(raw: String): String? {
+    val value = raw.trim().lowercase().replace("\"", "").replace("'", "")
+    if (value.isEmpty()) return null
+    return when {
+        value.contains("be vietnam pro") || value.contains("be-vietnam-pro") -> "be-vietnam-pro"
+        value.contains("be vietnam") || value.contains("be-vietnam") -> "be-vietnam"
+        value.contains("sf pro display") || value.contains("sf-pro-display") -> "sf-pro-display"
+        value.contains("segoe ui") || value.contains("segoe-ui") -> "segoe-ui"
+        value.contains("roboto") -> "roboto"
+        value.contains("cantarell") -> "cantarell"
+        else -> null
+    }
+}
+
+private val headingScaleSizes = floatArrayOf(1.5f, 1.35f, 1.2f, 1.1f, 1.0f, 1.0f)
+
+private fun applyEditorSpans(
+    sb: SpannableStringBuilder,
+    parsed: BbParsedTags,
+    map: IntArray,
+    palette: EditorVisualColors,
+    context: Context
+) {
+    fun addSpan(span: Any, start: Int, end: Int) {
+        if (end > start && start >= 0 && end <= sb.length) {
+            sb.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+    fun addParagraphSpan(span: Any, start: Int, end: Int) {
+        if (end <= start || start < 0 || end > sb.length) return
+        var s = start
+        var e = end
+        while (s > 0 && sb[s - 1] != '\n') s--
+        while (e < sb.length && sb[e - 1] != '\n') e++
+        if (e > s) sb.setSpan(span, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    for (range in parsed.hidden) {
+        val start = map[range.first]
+        val end = map[range.last + 1]
+        if (end <= start) continue
+        var segmentStart = -1
+        for (i in start until end) {
+            if (sb[i] == '\n') {
+                if (segmentStart >= 0) {
+                    addSpan(BbHiddenTagSpan(), segmentStart, i)
+                    segmentStart = -1
+                }
+            } else if (segmentStart < 0) {
+                segmentStart = i
+            }
+        }
+        if (segmentStart >= 0) addSpan(BbHiddenTagSpan(), segmentStart, end)
+    }
+    for (range in parsed.bullets) {
+        val start = map[range.first]
+        val end = map[range.last + 1]
+        if (end > start) addSpan(BbBulletSpan(palette.bullet), start, end)
+    }
+    for (item in parsed.styled) {
+        val start = map[item.contentStart]
+        val end = map[item.contentEnd]
+        if (end <= start) continue
+        val spans = ArrayList<Any>()
+        when (item.tag) {
+            "b" -> spans.add(StyleSpan(Typeface.BOLD))
+            "i" -> spans.add(StyleSpan(Typeface.ITALIC))
+            "u" -> spans.add(UnderlineSpan())
+            "s" -> spans.add(StrikethroughSpan())
+            "color" -> parseEditorColor(item.arg)?.let { spans.add(ForegroundColorSpan(it)) }
+            "size" -> parseEditorSizeRatio(item.arg)?.let { spans.add(RelativeSizeSpan(it)) }
+            "font" -> editorFontName(item.arg)?.let { typefaceFor(context, it) }?.let { spans.add(BbTypefaceSpan(it)) }
+            "url", "user" -> {
+                spans.add(ForegroundColorSpan(palette.link))
+                spans.add(UnderlineSpan())
+            }
+            "ispoiler" -> spans.add(BackgroundColorSpan(palette.spoilerBg))
+            "quote" -> spans.add(BackgroundColorSpan(palette.quoteBg))
+            "icode", "plain" -> {
+                spans.add(BbTypefaceSpan(Typeface.MONOSPACE))
+                spans.add(BackgroundColorSpan(palette.inlineCodeBg))
+            }
+            "code", "php", "html" -> {
+                spans.add(BbTypefaceSpan(Typeface.MONOSPACE))
+                spans.add(BackgroundColorSpan(palette.codeBg))
+                spans.add(ForegroundColorSpan(palette.codeFg))
+            }
+            "heading", "h1", "h2", "h3", "h4", "h5", "h6" -> {
+                val level = if (item.tag == "heading") {
+                    ((item.arg.trim().toIntOrNull() ?: 2) + 1).coerceIn(1, 6)
+                } else {
+                    (item.tag[1] - '0').coerceIn(1, 6)
+                }
+                spans.add(StyleSpan(Typeface.BOLD))
+                spans.add(RelativeSizeSpan(headingScaleSizes[level - 1]))
+            }
+            "left", "center", "right", "justify" -> {
+                val alignment = when (item.tag) {
+                    "center" -> Layout.Alignment.ALIGN_CENTER
+                    "right" -> Layout.Alignment.ALIGN_OPPOSITE
+                    else -> Layout.Alignment.ALIGN_NORMAL
+                }
+                addParagraphSpan(AlignmentSpan.Standard(alignment), start, end)
+                continue
+            }
+        }
+        for (span in spans) addSpan(span, start, end)
+    }
+}
+
 private fun buildVisualContent(
     context: Context,
     bbcode: String,
@@ -601,21 +947,32 @@ private fun buildVisualContent(
     smilies: List<Smilie>,
     smilieLoads: MutableList<() -> Unit>,
     onChanged: () -> Unit,
-    isDisposed: () -> Boolean
+    isDisposed: () -> Boolean,
+    palette: EditorVisualColors
 ): SpannableStringBuilder {
     val sb = SpannableStringBuilder()
     val apiBase = TuiVozApp.graph.api.baseUrl
     val matcher = SmilieMatcher(smilies)
+    val tokens = visualTokens(bbcode, matcher)
+    val map = IntArray(bbcode.length + 1)
     var last = 0
-    for (token in visualTokens(bbcode, matcher)) {
-        if (token.range.first > last) sb.append(bbcode.substring(last, token.range.first))
+    for (token in tokens) {
+        if (token.range.first > last) {
+            val from = last
+            val to = token.range.first
+            val sbBase = sb.length
+            sb.append(bbcode, from, to)
+            for (i in from until to) map[i] = sbBase + (i - from)
+        }
         val start = sb.length
         val media = token.media
+        var rawOutputLength = -1
         if (media != null) {
             val attachment = media.attachId?.let { attachments[it] }
             val keepRaw = media.kind == BbMediaKind.ATTACH && attachment != null && !attachment.isImage
             if (keepRaw) {
                 sb.append(media.raw)
+                rawOutputLength = media.raw.length
             } else {
                 val url = if (media.kind == BbMediaKind.ATTACH && media.attachId != null) {
                     attachmentImageUrl(apiBase, media.attachId, attachments)
@@ -685,9 +1042,23 @@ private fun buildVisualContent(
                 sb.setSpan(span, start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        last = token.range.last + 1
+        val tokenEnd = token.range.last + 1
+        val outputEnd = sb.length
+        if (rawOutputLength >= 0 && rawOutputLength == tokenEnd - token.range.first) {
+            for (i in token.range.first until tokenEnd) map[i] = start + (i - token.range.first)
+        } else {
+            for (i in token.range.first until tokenEnd) map[i] = start
+        }
+        map[tokenEnd] = outputEnd
+        last = tokenEnd
     }
-    if (last < bbcode.length) sb.append(bbcode.substring(last))
+    if (last < bbcode.length) {
+        val sbBase = sb.length
+        sb.append(bbcode, last, bbcode.length)
+        for (i in last..bbcode.length) map[i] = sbBase + (i - last)
+    }
+    val parsed = parseEditorTags(bbcode, tokens.map { it.range })
+    applyEditorSpans(sb, parsed, map, palette, context)
     return sb
 }
 
@@ -731,6 +1102,7 @@ private class VisualEditText(context: Context) : EditText(context) {
         }
         setText("")
         setOnTouchListener(null)
+        setOnFocusChangeListener(null)
         clearFocus()
     }
 
@@ -778,8 +1150,48 @@ private class VisualEditText(context: Context) : EditText(context) {
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         includeFontPadding = false
-        setLineSpacing(0f, 1.5f)
+        applyLineSpacing()
     }
+
+    private var appliedSpacingAdd = Float.NaN
+
+    fun applyLineSpacing() {
+        val fm = paint.fontMetrics
+        val base = fm.descent - fm.ascent
+        val desired = textSize * 1.5f
+        val add = (desired - base).coerceAtLeast(0f)
+        if (appliedSpacingAdd != add) {
+            appliedSpacingAdd = add
+            setLineSpacing(add, 1f)
+        }
+    }
+
+    private var snappingSelection = false
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        val editable = text
+        if (!snappingSelection && editable != null && selStart == selEnd &&
+            selStart >= 0 && selStart <= editable.length
+        ) {
+            val spans = editable.getSpans(selStart, selStart, BbHiddenTagSpan::class.java)
+            for (sp in spans) {
+                val s = editable.getSpanStart(sp)
+                val e = editable.getSpanEnd(sp)
+                if (s in 0 until selStart && selStart < e) {
+                    val target = if (selStart - s <= e - selStart) s else e
+                    snappingSelection = true
+                    try {
+                        setSelection(target)
+                    } finally {
+                        snappingSelection = false
+                    }
+                    return
+                }
+            }
+        }
+        super.onSelectionChanged(selStart, selEnd)
+    }
+
 
     fun setAccentColors(accent: Int, border: Int, badgeText: Int) {
         accentColor = accent
@@ -928,6 +1340,7 @@ private class VisualEditText(context: Context) : EditText(context) {
                     val newWidthDp = max(16, (newWidthPx / density).roundToInt())
                     val newHeightDp = max(1, (newWidthDp * activeDrag.aspect).roundToInt())
                     activeDrag.updateSize(newWidthDp, newHeightDp)
+                    requestLayout()
                     invalidate()
                     return true
                 }
@@ -998,9 +1411,11 @@ private class VisualEditorState {
     @Volatile var lastSmilies: List<Smilie>? = null
     @Volatile var lastAttachments: Map<Long, Attachment>? = null
     var lastProxy: Boolean? = null
+    var lastPalette: EditorVisualColors? = null
     var updating = false
     @Volatile var editText: VisualEditText? = null
     @Volatile var disposed = false
+    var onFocusChanged: (Boolean) -> Unit = {}
 }
 
 @Composable
@@ -1011,7 +1426,8 @@ fun VisualEditor(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     minHeight: Dp = 100.dp,
-    attachments: Map<Long, Attachment> = emptyMap()
+    attachments: Map<Long, Attachment> = emptyMap(),
+    onFocusChanged: (Boolean) -> Unit = {}
 ) {
     val tv = tvColors()
     val context = LocalContext.current
@@ -1020,6 +1436,7 @@ fun VisualEditor(
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val onValueChangeState = rememberUpdatedState(onValueChange)
     val state = remember { VisualEditorState() }
+    state.onFocusChanged = onFocusChanged
     var badgeSpan by remember { mutableStateOf<BbImageSpan?>(null) }
     var resizeWidth by remember { mutableStateOf("") }
     var resizeError by remember { mutableStateOf<String?>(null) }
@@ -1032,6 +1449,15 @@ fun VisualEditor(
         } catch (_: Exception) { }
     }
     val density = LocalDensity.current.density
+    val palette = EditorVisualColors(
+        link = tv.link.toArgb(),
+        inlineCodeBg = tv.surfaceRaised.toArgb(),
+        codeBg = tv.surfaceCode.toArgb(),
+        codeFg = tv.text.toArgb(),
+        spoilerBg = tv.surfaceTint.toArgb(),
+        quoteBg = tv.quoteBg.toArgb(),
+        bullet = tv.text.toArgb()
+    )
 
     fun emitVisual(editable: Editable) {
         val code = serializeVisual(editable)
@@ -1044,6 +1470,7 @@ fun VisualEditor(
         visualEditorStates.add(state)
         onDispose {
             state.disposed = true
+            state.onFocusChanged = {}
             state.editText?.release()
             controller.editText = null
             state.editText = null
@@ -1068,12 +1495,14 @@ fun VisualEditor(
                 VisualEditText(ctx).apply {
                     controller.editText = this
                     state.editText = this
+                    setOnFocusChangeListener { _, hasFocus -> if (!state.disposed) state.onFocusChanged(hasFocus) }
                     setPadding((20 * density).roundToInt(), (10 * density).roundToInt(), (20 * density).roundToInt(), (30 * density).roundToInt())
                     hint = placeholder
                     setTextColor(tv.text.toArgb())
                     setHintTextColor(tv.dimmed.toArgb())
                     textSize = 15f * uiScale
                     typeface = typefaceFor(ctx, fontName) ?: Typeface.DEFAULT
+                    applyLineSpacing()
                     setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
                     setOverlayScale(uiScale)
                     onContentChanged = {
@@ -1105,9 +1534,10 @@ fun VisualEditor(
                 view.setHintTextColor(tv.dimmed.toArgb())
                 view.textSize = 15f * uiScale
                 view.typeface = typefaceFor(context, fontName) ?: Typeface.DEFAULT
+                view.applyLineSpacing()
                 view.setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
                 view.setOverlayScale(uiScale)
-                if (state.lastSerialized != bbcode || state.lastSmilies !== smilies || state.lastAttachments != attachments || state.lastProxy != settings.proxyImages) {
+                if (state.lastSerialized != bbcode || state.lastSmilies !== smilies || state.lastAttachments != attachments || state.lastProxy != settings.proxyImages || state.lastPalette != palette) {
                     state.updating = true
                     view.clearImageSelection()
                     val smilieLoads = ArrayList<() -> Unit>()
@@ -1121,7 +1551,8 @@ fun VisualEditor(
                         smilies = smilies,
                         smilieLoads = smilieLoads,
                         onChanged = { state.editText?.rebuildTextLayout() },
-                        isDisposed = { state.disposed }
+                        isDisposed = { state.disposed },
+                        palette = palette
                     )
                     view.setText(spanned)
                     if (!state.disposed) smilieLoads.forEach { it() }
@@ -1129,6 +1560,7 @@ fun VisualEditor(
                     state.lastSmilies = smilies
                     state.lastAttachments = attachments
                     state.lastProxy = settings.proxyImages
+                    state.lastPalette = palette
                     val pending = controller.pendingCursorOffset
                     controller.pendingCursorOffset = null
                     val index = if (pending != null) {

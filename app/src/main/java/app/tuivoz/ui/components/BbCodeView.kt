@@ -11,11 +11,13 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.text.Editable
 import android.text.Html
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.method.LinkMovementMethod
+import android.text.style.RelativeSizeSpan
 import android.text.style.URLSpan
 import android.util.Base64
 import android.widget.TextView
@@ -74,6 +76,8 @@ import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.bbcode.BbCode
 import app.tuivoz.bbcode.SmilieHtml
+import app.tuivoz.bbcode.sigSafeColor
+import app.tuivoz.bbcode.sigSafeSize
 import app.tuivoz.core.Attachment
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Smilie
@@ -93,6 +97,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.xml.sax.XMLReader
+import java.util.ArrayDeque
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 private class RemoteDrawable(
@@ -534,8 +541,7 @@ private class SpoilerTag(
 ) : SpoilerNode
 
 private val spoilerTokenRe = Regex("\\[(\\/?)([a-z*]+)([^\\]]*)\\]", RegexOption.IGNORE_CASE)
-private val spoilerAtomicTags = setOf("code", "icode", "php", "html")
-private val spoilerColorRe = Regex("^(?:#[0-9a-fA-F]{3,8}|rgba?\\([0-9\\s.,%]+\\)|[a-zA-Z]+)$")
+private val spoilerAtomicTags = setOf("code", "icode", "php", "html", "plain")
 
 private fun spoilerArgument(value: String): String {
     var v = value.trim()
@@ -666,36 +672,42 @@ private fun renderSpoilerTag(node: SpoilerTag): String {
         "i" -> "i"
         "u" -> "u"
         "s" -> "s"
-        "list" -> "ul"
+        "list" -> if (node.arg.trim() == "1") "ol" else "ul"
         "*" -> "li"
         "quote" -> "blockquote"
         "code", "php", "html" -> "pre"
-        "icode" -> "code"
+        "icode", "plain" -> "code"
         "url", "user" -> "a"
+        "center", "left", "right", "justify" -> "div"
+        "heading" -> "h" + (node.arg.trim().toIntOrNull()?.plus(1) ?: 3).coerceIn(1, 6)
+        "h1", "h2", "h3", "h4", "h5", "h6" -> tag
         else -> "span"
     }
     val attrs = StringBuilder()
     if (tag == "quote") {
         val name = node.arg.split(Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE)).firstOrNull().orEmpty()
         attrs.append(" class=\"xfBb-quote\" data-name=\"${htmlEscape(name)}\"")
-    } else if (tag == "url" || tag == "user") {
-        val href = if (tag == "user" && Regex("^\\d+$").matches(node.arg)) {
-            "/u/${node.arg}/"
-        } else {
-            spoilerSafeUrl(node.arg.ifBlank { spoilerPlain(node) })
-        }
+    } else if (tag == "user") {
+        val id = node.arg.trim()
+        val href = if (Regex("^[A-Za-z0-9._-]+$").matches(id)) "https://voz.vn/u/$id/" else null
         if (href != null) attrs.append(" href=\"${htmlEscape(href)}\"")
-    } else if (tag == "color" && spoilerColorRe.matches(node.arg)) {
-        attrs.append(" style=\"color: ${htmlEscape(node.arg)}\"")
+    } else if (tag == "url") {
+        val href = spoilerSafeUrl(node.arg.ifBlank { spoilerPlain(node) })
+        if (href != null) attrs.append(" href=\"${htmlEscape(href)}\"")
+    } else if (tag == "color") {
+        val color = sigSafeColor(node.arg)
+        if (color != null) attrs.append(" style=\"color: ${htmlEscape(color)}\"")
     } else if (tag == "size") {
-        val m = Regex("^(\\d+)(px)?$").matchEntire(node.arg)
-        if (m != null) {
-            val rawSize = m.groupValues[1].toIntOrNull() ?: 0
-            val px = if (m.groupValues[2].isNotEmpty()) rawSize else 8 + rawSize * 2
-            attrs.append(" style=\"font-size: ${px.coerceIn(10, 36)}px\"")
+        val size = sigSafeSize(node.arg)
+        if (size != null) attrs.append(" style=\"font-size: $size\"")
+    } else if (tag == "center" || tag == "left" || tag == "right" || tag == "justify") {
+        val align = when (tag) {
+            "left" -> "start"
+            "right" -> "end"
+            "center" -> "center"
+            else -> "start"
         }
-    } else if (tag == "center" || tag == "left" || tag == "right") {
-        attrs.append(" style=\"display: block; text-align: $tag\"")
+        attrs.append(" style=\"text-align: $align\"")
     }
     return buildString {
         append("<").append(mapped).append(attrs).append(">")
@@ -1037,18 +1049,19 @@ private fun normalizeHtml(raw: String, baseUrl: String): String {
     val tagRe = Regex("<[^>]+>")
     val out = StringBuilder(html.length)
     var last = 0
-    var inPre = false
+    var preDepth = 0
     for (m in tagRe.findAll(html)) {
         val text = html.substring(last, m.range.first)
-        out.append(if (inPre) text else text.replace(Regex("\\s+"), " "))
+        out.append(if (preDepth > 0) text else text.replace(Regex("\\s+"), " "))
         val tag = m.value
-        out.append(tag)
         val lower = tag.lowercase()
-        if (lower.startsWith("<pre")) inPre = true else if (lower.startsWith("</pre")) inPre = false
+        if (lower.startsWith("<pre")) preDepth++
+        else if (lower.startsWith("</pre")) preDepth = (preDepth - 1).coerceAtLeast(0)
+        out.append(tag)
         last = m.range.last + 1
     }
     val tail = html.substring(last)
-    out.append(if (inPre) tail else tail.replace(Regex("\\s+"), " "))
+    out.append(if (preDepth > 0) tail else tail.replace(Regex("\\s+"), " "))
     var result = out.toString()
     result = result.replace(Regex("(<a\\b[^>]*>)\\s+"), "$1")
     result = result.replace(Regex("\\s+(</a>)"), "$1")
@@ -1868,6 +1881,222 @@ private fun UnfurlCard(
     }
 }
 
+private fun hexArgb(rgb: Int): String = String.format(Locale.US, "#%06X", rgb and 0xFFFFFF)
+
+private val cssStyleRe = Regex("(?i)(?<![a-zA-Z-])style\\s*=\\s*\"([^\"]*)\"")
+private val cssColorDeclRe = Regex("(?i)(^|;)\\s*(background-color|background|color)\\s*:\\s*([^;]+)")
+private val fontColorAttrRe = Regex("(?i)(?<![a-zA-Z-])color\\s*=\\s*\"?\\s*(rgba?\\([^)\"]*\\))\\s*\"?")
+private val tagScanRe = Regex("<[^>]+>")
+
+private fun fixCssColors(html: String): String {
+    if (!html.contains("rgb(", ignoreCase = true) &&
+        !html.contains("rgba(", ignoreCase = true) &&
+        !html.contains("style=", ignoreCase = true) &&
+        !html.contains("color=", ignoreCase = true)
+    ) return html
+    return tagScanRe.replace(html) { tagMatch ->
+        var tag = tagMatch.value
+        if (tag.contains("style=", ignoreCase = true)) {
+            tag = cssStyleRe.replace(tag) { m ->
+                val decls = m.groupValues[1]
+                val fixed = cssColorDeclRe.replace(decls) { c ->
+                    val sep = c.groupValues[1]
+                    val prop = c.groupValues[2]
+                    val raw = c.groupValues[3].trim()
+                    val safe = colorValueForHtml(raw)
+                    if (safe != null) "$sep$prop: $safe" else c.value
+                }
+                "style=\"$fixed\""
+            }
+        }
+        if (tag.trimStart().startsWith("<font", ignoreCase = true) && tag.contains("color=", ignoreCase = true)) {
+            tag = fontColorAttrRe.replace(tag) { m ->
+                val safe = colorValueForHtml(m.groupValues[1])
+                if (safe != null) "color=\"$safe\"" else m.value
+            }
+        }
+        tag
+    }
+}
+
+private fun colorValueForHtml(raw: String): String? {
+    val value = raw.trim()
+    if (value.isEmpty()) return null
+    val first = value.first()
+    if (!(first == '#' || first.isLetter() || first == '+' || first == '-' || first.isDigit())) return null
+    if (value.startsWith("var(", ignoreCase = true) || value.startsWith("inherit", ignoreCase = true) ||
+        value.startsWith("transparent", ignoreCase = true) || value.startsWith("current", ignoreCase = true)
+    ) return null
+    return sigSafeColor(value)
+}
+
+private fun preserveCodeWhitespace(text: String): String {
+    if (text.isEmpty()) return text
+    val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+    val out = StringBuilder(normalized.length + 16)
+    for (ch in normalized) {
+        when (ch) {
+            '\n' -> out.append("<br/>")
+            '\t' -> out.append("\u00A0\u00A0\u00A0\u00A0")
+            ' ' -> out.append('\u00A0')
+            else -> out.append(ch)
+        }
+    }
+    return out.toString()
+}
+
+private fun androidifyCodeBlocks(html: String, codeBg: String, preBg: String, preFg: String): String {
+    if (!html.contains("<pre", ignoreCase = true) && !html.contains("<code", ignoreCase = true)) return html
+    val tagRe = Regex("<[^>]+>")
+    val out = StringBuilder(html.length + 64)
+    var last = 0
+    var preDepth = 0
+    var codeDepth = 0
+    var skipPreNewline = false
+    for (m in tagRe.findAll(html)) {
+        var text = html.substring(last, m.range.first)
+        if (skipPreNewline) {
+            skipPreNewline = false
+            text = text.removePrefix("\r\n").removePrefix("\n")
+        }
+        out.append(if (preDepth > 0) preserveCodeWhitespace(text) else text)
+        val whole = m.value
+        val lower = whole.lowercase()
+        val selfClosing = lower.endsWith("/>")
+        when {
+            lower.startsWith("<pre") && !lower.startsWith("</pre") && !selfClosing -> {
+                preDepth++
+                skipPreNewline = true
+                out.append("<p><span style=\"background-color: $preBg; color: $preFg\"><tt>")
+            }
+            lower.startsWith("</pre") -> {
+                preDepth = (preDepth - 1).coerceAtLeast(0)
+                out.append("</tt></span></p>")
+            }
+            lower.startsWith("<code") && !lower.startsWith("</code") && !selfClosing -> {
+                codeDepth++
+                out.append(if (preDepth > 0) "" else "<span style=\"background-color: $codeBg\"><tt>")
+            }
+            lower.startsWith("</code") -> {
+                val inPre = preDepth > 0
+                codeDepth = (codeDepth - 1).coerceAtLeast(0)
+                out.append(if (inPre) "" else "</tt></span>")
+            }
+            else -> out.append(whole)
+        }
+        last = m.range.last + 1
+    }
+    var tail = html.substring(last)
+    if (skipPreNewline) tail = tail.removePrefix("\r\n").removePrefix("\n")
+    out.append(if (preDepth > 0) preserveCodeWhitespace(tail) else tail)
+    return out.toString()
+}
+
+private val fontSizeRe = Regex("(?i)font-size\\s*:\\s*([0-9]*\\.?[0-9]+)\\s*(px|pt|%)?")
+
+private fun rewriteFontSizeSpans(html: String, baseSize: Float): String {
+    if (!html.contains("font-size", ignoreCase = true) || baseSize <= 0f) return html
+    val out = StringBuilder(html.length + 32)
+    val stack = ArrayDeque<Pair<String, Boolean>>()
+    var last = 0
+    for (m in tagScanRe.findAll(html)) {
+        out.append(html, last, m.range.first)
+        val whole = m.value
+        val lower = whole.lowercase()
+        when {
+            lower.startsWith("<span") && !lower.startsWith("</span") && !lower.endsWith("/>") -> {
+                val styleMatch = cssStyleRe.find(whole)
+                val sizeMatch = styleMatch?.let { fontSizeRe.find(it.groupValues[1]) }
+                if (styleMatch != null && sizeMatch != null) {
+                    val value = sizeMatch.groupValues[1].toFloatOrNull()
+                    val unit = sizeMatch.groupValues[2].lowercase()
+                    val ratio = when {
+                        value == null -> null
+                        unit == "%" -> value / 100f
+                        unit == "pt" -> value * 1.3333f / baseSize
+                        else -> value / baseSize
+                    }
+                    if (ratio != null) {
+                        val pct = Math.round(ratio.coerceIn(0.4f, 3.5f) * 100f)
+                        val tagName = "tvs$pct"
+                        val remaining = styleMatch.groupValues[1].replace(fontSizeRe, "").trim().trim(';').trim()
+                        out.append('<').append(tagName).append('>')
+                        if (remaining.isNotEmpty()) {
+                            out.append("<span style=\"").append(remaining).append("\">")
+                            stack.addLast(tagName to true)
+                        } else {
+                            stack.addLast(tagName to false)
+                        }
+                    } else {
+                        out.append(whole)
+                        stack.addLast("span" to false)
+                    }
+                } else {
+                    out.append(whole)
+                    stack.addLast("span" to false)
+                }
+            }
+            lower.startsWith("</span") -> {
+                val top = if (stack.isEmpty()) null else stack.removeLast()
+                if (top != null && top.first != "span") {
+                    if (top.second) out.append("</span>")
+                    out.append("</").append(top.first).append('>')
+                } else {
+                    out.append(whole)
+                }
+            }
+            else -> out.append(whole)
+        }
+        last = m.range.last + 1
+    }
+    out.append(html, last, html.length)
+    return out.toString()
+}
+
+private class FontSizeMark(val ratio: Float)
+
+private class TvHtmlTagHandler : Html.TagHandler {
+    override fun handleTag(opening: Boolean, tag: String, output: Editable, xmlReader: XMLReader?) {
+        val lower = tag.lowercase()
+        if (!lower.startsWith("tvs")) return
+        val pct = lower.removePrefix("tvs").toIntOrNull() ?: return
+        val ratio = (pct / 100f).coerceIn(0.4f, 3.5f)
+        if (opening) {
+            output.setSpan(FontSizeMark(ratio), output.length, output.length, Spanned.SPAN_MARK_MARK)
+        } else {
+            val marks = output.getSpans(0, output.length, FontSizeMark::class.java)
+            val mark = marks.lastOrNull() ?: return
+            val start = output.getSpanStart(mark)
+            output.removeSpan(mark)
+            if (start >= 0 && start < output.length) {
+                output.setSpan(
+                    RelativeSizeSpan(mark.ratio),
+                    start,
+                    output.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        }
+    }
+}
+
+private fun androidifyHtml(
+    html: String,
+    baseSize: Float,
+    codeBg: Int,
+    preBg: Int,
+    preFg: Int
+): String {
+    val colored = fixCssColors(html)
+    val sized = rewriteFontSizeSpans(colored, baseSize)
+    return androidifyCodeBlocks(
+        sized,
+        hexArgb(codeBg),
+        hexArgb(preBg),
+        hexArgb(preFg)
+    )
+}
+
 private fun TextView.applyExactLineHeight(multiplier: Float) {
     val fm = paint.fontMetrics
     val base = fm.descent - fm.ascent
@@ -1897,6 +2126,16 @@ private fun HtmlTextView(
     val textColor = (textColorOverride ?: tv.text).toArgb()
     val linkColor = tv.link.toArgb()
     val screenActive = LocalScreenActive.current
+    val androidHtml = remember(html, fontSizeSp, tv.surfaceRaised, tv.chipBg, tv.chipFg) {
+        androidifyHtml(
+            html = html,
+            baseSize = fontSizeSp,
+            codeBg = tv.surfaceRaised.toArgb(),
+            preBg = tv.chipBg.toArgb(),
+            preFg = tv.chipFg.toArgb()
+        )
+    }
+    val tagHandler = remember { TvHtmlTagHandler() }
     AndroidView(
         modifier = modifier.fillMaxWidth(),
         factory = { ctx ->
@@ -1924,9 +2163,9 @@ private fun HtmlTextView(
                     if (view.isAttachedToWindow) view.post { if (view.isAttachedToWindow) render() }
                 }
                 val parsed = try {
-                    Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY, getter, null)
+                    Html.fromHtml(androidHtml, Html.FROM_HTML_MODE_LEGACY, getter, tagHandler)
                 } catch (_: Exception) {
-                    Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY)
+                    Html.fromHtml(androidHtml, Html.FROM_HTML_MODE_LEGACY)
                 }
                 view.text = styleLinks(parsed, linkColor, openLink)
             }
