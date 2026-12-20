@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -73,6 +74,18 @@ data class UploadedAttachment(
     val filename: String,
     val key: String
 )
+
+private const val MAX_EDITOR_HISTORY = 100
+private const val MAX_EDITOR_HISTORY_CHARS = 2_000_000
+
+private fun trimEditorHistory(history: MutableList<String>) {
+    var total = 0L
+    for (item in history) total += item.length
+    while (history.size > MAX_EDITOR_HISTORY || (total > MAX_EDITOR_HISTORY_CHARS && history.size > 1)) {
+        val removed = history.removeAt(0)
+        total -= removed.length
+    }
+}
 
 @Composable
 private fun EditorToolButton(
@@ -140,7 +153,7 @@ fun RichEditor(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val api = TuiVozApp.graph.api
     var tfv by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -156,12 +169,22 @@ fun RichEditor(
     val visualController = remember { VisualEditorController() }
     val history = remember { mutableStateListOf(value) }
     var historyPos by remember { mutableStateOf(0) }
+    DisposableEffect(Unit) {
+        onDispose {
+            attachments.clear()
+            history.clear()
+            visualController.editText = null
+            visualController.onGetBbcode = { "" }
+            visualController.onReplace = { _, _, _, _ -> }
+        }
+    }
 
     LaunchedEffect(value) {
         if (value != tfv.text) {
             tfv = TextFieldValue(value, TextRange(value.length))
             if (history.lastOrNull() != value) {
                 history.add(value)
+                trimEditorHistory(history)
                 historyPos = history.lastIndex
             }
         }
@@ -173,7 +196,7 @@ fun RichEditor(
         if (record && history.getOrNull(historyPos) != next.text) {
             while (history.size > historyPos + 1) history.removeAt(history.lastIndex)
             history.add(next.text)
-            if (history.size > 100) history.removeAt(0)
+            trimEditorHistory(history)
             historyPos = history.lastIndex
         }
     }
@@ -584,6 +607,7 @@ fun RichEditor(
                     try {
                         var url = image.url
                         if (Fmt.isDataImage(url)) {
+                            if (url.length > 16 * 1024 * 1024) throw IllegalStateException("Sticker quá lớn.")
                             val subtype = Fmt.dataImageSubtype(url)
                             val bytes = Base64.decode(Fmt.dataImageBase64(url), Base64.DEFAULT)
                             val format = when (subtype) {

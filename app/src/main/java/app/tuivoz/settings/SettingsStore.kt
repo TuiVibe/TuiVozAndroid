@@ -39,6 +39,11 @@ class SettingsStore(context: Context) {
     fun setUiSize(value: Int) = update { it.copy(uiSize = SettingsDefaults.normalizeFontScale(value)) }
     fun setInfiniteScroll(mode: String) = update { it.copy(infiniteScroll = mode) }
     fun setDataSaving(mode: String) = update { it.copy(dataSaving = mode) }
+    fun setEmbedPlayback(mode: String) = update { it.copy(embedPlayback = mode.takeIf { m -> m in SettingsDefaults.EMBED_PLAYBACK_MODES } ?: "click") }
+    fun setTempCacheEnabled(v: Boolean) = update { it.copy(tempCacheEnabled = v) }
+    fun setTempCacheDays(days: Int) = update { it.copy(tempCacheDays = days.coerceIn(SettingsDefaults.TEMP_CACHE_DAYS_MIN, SettingsDefaults.TEMP_CACHE_DAYS_MAX)) }
+    fun setTempCacheMaxMb(mb: Int) = update { it.copy(tempCacheMaxMb = mb.coerceIn(SettingsDefaults.TEMP_CACHE_MB_MIN, SettingsDefaults.TEMP_CACHE_MB_MAX)) }
+    fun setRamPages(pages: Int) = update { it.copy(ramPages = pages.coerceIn(SettingsDefaults.RAM_PAGES_MIN, SettingsDefaults.RAM_PAGES_MAX)) }
     fun setImageDownload(v: Boolean) = update { it.copy(imageDownload = v) }
     fun setPostScreenshot(v: Boolean) = update { it.copy(postScreenshot = v) }
     fun setStaticAvatars(v: Boolean) = update { it.copy(staticAvatars = v) }

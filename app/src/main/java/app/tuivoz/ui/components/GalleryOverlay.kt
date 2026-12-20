@@ -9,7 +9,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.Arrangementimport androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +50,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
+import app.tuivoz.stickers.ImageCodec
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -57,7 +59,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
 import kotlin.math.abs
 
 data class GalleryItem(
@@ -75,7 +76,7 @@ fun GalleryOverlay(
     onDismiss: () -> Unit
 ) {
     if (items.isEmpty()) return
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -101,9 +102,15 @@ fun GalleryOverlay(
     val model by produceState<Any?>(initialValue = if (Fmt.isDataImage(displayUrl)) null else displayUrl, displayUrl) {
         value = if (Fmt.isDataImage(displayUrl)) {
             withContext(Dispatchers.IO) {
-                runCatching {
-                    ByteBuffer.wrap(Base64.decode(Fmt.dataImageBase64(displayUrl), Base64.DEFAULT))
-                }.getOrNull()
+                try {
+                    if (displayUrl.length <= 8 * 1024 * 1024) {
+                        ImageCodec.decodeScaled(Base64.decode(Fmt.dataImageBase64(displayUrl), Base64.DEFAULT), 1920)
+                    } else null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             }
         } else {
             displayUrl

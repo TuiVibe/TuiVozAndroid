@@ -107,6 +107,45 @@ fun OptionRow(label: String, selected: Boolean, desc: String? = null, onClick: (
 }
 
 @Composable
+fun CacheNumberRow(
+    label: String,
+    value: Int,
+    min: Int,
+    max: Int,
+    step: Int,
+    unit: String,
+    onChange: (Int) -> Unit
+) {
+    val tv = tvColors()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(tv.surface, RoundedCornerShape(4.dp))
+            .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("$value $unit", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { raw ->
+                val snapped = (((raw.toInt() - min) / step).toDouble().let { kotlin.math.round(it) } * step + min).toInt()
+                onChange(snapped.coerceIn(min, max))
+            },
+            valueRange = min.toFloat()..max.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = tv.link,
+                activeTrackColor = tv.link,
+                inactiveTrackColor = tv.border
+            )
+        )
+    }
+}
+
+@Composable
 fun SettingSwitch(label: String, checked: Boolean, desc: String? = null, onChange: (Boolean) -> Unit) {
     val tv = tvColors()
     Row(

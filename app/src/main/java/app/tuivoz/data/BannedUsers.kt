@@ -1,4 +1,4 @@
-/** Banned-member verdicts, mirroring TuiVoz web lib/bannedUsers.js. */
+/** Banned-member verdicts, mirroring TuiVoz web lib/bannedUsers.js (memory only; API JSON is not stored on disk). */
 package app.tuivoz.data
 
 import android.content.Context
@@ -8,9 +8,6 @@ import android.widget.Toast
 import app.tuivoz.settings.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 class BannedUsers(
@@ -19,72 +16,33 @@ class BannedUsers(
     private val settings: SettingsStore
 ) {
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("tuivoz_banned", Context.MODE_PRIVATE)
-    private val ttlMs = 7L * 24 * 60 * 60 * 1000
+    private const val MAX_CACHE_ENTRIES = 512
     private val cache = ConcurrentHashMap<Long, Verdict>()
+    private val ttlMs = 7L * 24 * 60 * 60 * 1000
     private val inFlight = ConcurrentHashMap<Long, CompletableDeferred<Boolean>>()
-    @Volatile
-    private var loaded = false
     @Volatile
     private var rateWarned = false
 
     private data class Verdict(val banned: Boolean, val at: Long)
 
-    private fun ensureLoaded() {
-        if (loaded) return
-        synchronized(this) {
-            if (loaded) return
-            try {
-                val raw = prefs.getString("verdicts", "").orEmpty()
-                if (raw.isNotBlank()) {
-                    val obj = JSONObject(raw)
-                    val now = System.currentTimeMillis()
-                    val keys = obj.keys()
-                    val expired = ArrayList<String>()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val id = key.toLongOrNull() ?: continue
-                        val row = obj.optJSONObject(key) ?: continue
-                        val at = row.optLong("at", 0L)
-                        if (now - at > ttlMs) {
-                            expired.add(key)
-                            continue
-                        }
-                        cache[id] = Verdict(row.optBoolean("banned", false), at)
-                    }
-                    if (expired.isNotEmpty()) {
-                        expired.forEach { obj.remove(it) }
-                        prefs.edit().putString("verdicts", obj.toString()).apply()
-                    }
-                }
-            } catch (_: Exception) { }
-            loaded = true
-        }
-    }
-
-    private fun persist() {
-        try {
-            val obj = JSONObject()
-            for ((id, verdict) in cache) {
-                obj.put(
-                    id.toString(),
-                    JSONObject().put("banned", verdict.banned).put("at", verdict.at)
-                )
-            }
-            prefs.edit().putString("verdicts", obj.toString()).apply()
-        } catch (_: Exception) { }
-    }
-
     private fun store(id: Long, banned: Boolean) {
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+            val now = System.currentTimeMillis()
+            cache.entries.removeAll { now - it.value.at >= ttlMs }
+            if (cache.size >= MAX_CACHE_ENTRIES) {
+                cache.keys.take(cache.size - MAX_CACHE_ENTRIES + 1).forEach { cache.remove(it) }
+            }
+        }
         cache[id] = Verdict(banned, System.currentTimeMillis())
-        persist()
     }
 
     suspend fun check(userId: Long): Boolean {
         if (userId <= 0L || settings.settings.value.bannedUsers == "off") return false
-        withContext(Dispatchers.IO) { ensureLoaded() }
         val hit = cache[userId]
-        if (hit != null && System.currentTimeMillis() - hit.at < ttlMs) return hit.banned
+        if (hit != null) {
+            if (System.currentTimeMillis() - hit.at < ttlMs) return hit.banned
+            cache.remove(userId, hit)
+        }
         val pending = CompletableDeferred<Boolean>()
         val existing = inFlight.putIfAbsent(userId, pending)
         if (existing != null) return existing.await()

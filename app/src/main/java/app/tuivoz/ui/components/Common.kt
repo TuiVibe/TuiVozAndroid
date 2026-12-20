@@ -2,7 +2,6 @@
 package app.tuivoz.ui.components
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
@@ -77,6 +76,7 @@ import app.tuivoz.core.Pagination
 import app.tuivoz.core.User
 import app.tuivoz.settings.LocalTuiVozColors
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.stickers.ImageCodec
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
@@ -119,7 +119,7 @@ val LocalScreenActive = staticCompositionLocalOf { true }
 @Composable
 fun rememberLinkHandler(): (String) -> Unit {
     val handler = LocalLinkHandler.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     return remember(handler, context) {
         { url -> if (handler != null) handler(url) else openUrl(context, url) }
     }
@@ -391,6 +391,30 @@ fun EmptyBox(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun CachedAsyncImage(
+    url: String,
+    contentDescription: String? = null,
+    model: Any = url,
+    contentScale: ContentScale = ContentScale.Crop,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current.applicationContext
+    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val request = remember(model, settings.tempCacheEnabled, settings.tempCacheDays, settings.tempCacheMaxMb) {
+        ImageRequest.Builder(context)
+            .data(model)
+            .crossfade(true)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        modifier = modifier
+    )
+}
+
+@Composable
 fun Avatar(user: User?, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val tv = tvColors()
     val dataSaving = rememberDataSavingState()
@@ -415,9 +439,9 @@ fun Avatar(user: User?, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick
         contentAlignment = Alignment.Center
     ) {
         if (url != null) {
-            val model: Any = still ?: url
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(model).crossfade(true).build(),
+            CachedAsyncImage(
+                url = url,
+                model = still ?: url,
                 contentDescription = user?.username,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(CircleShape)
@@ -441,7 +465,7 @@ fun TvImage(
     contentScale: ContentScale = ContentScale.Crop
 ) {
     if (url.isNullOrBlank()) return
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val apiBase = TuiVozApp.graph.api.baseUrl
     val resolved = remember(url, settings.proxyImages, apiBase) {
@@ -452,18 +476,25 @@ fun TvImage(
     val model by produceState<Any?>(initialValue = if (isData) null else resolved, resolved) {
         value = if (isData) {
             withContext(Dispatchers.IO) {
-                runCatching {
-                    val bytes = Base64.decode(Fmt.dataImageBase64(resolved), Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull()
+                try {
+                    if (resolved.length <= 8 * 1024 * 1024) {
+                        val bytes = Base64.decode(Fmt.dataImageBase64(resolved), Base64.DEFAULT)
+                        ImageCodec.decodeScaled(bytes, 1280)
+                    } else null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             }
         } else {
             resolved
         }
     }
     val ready = model ?: return
-    AsyncImage(
-        model = ImageRequest.Builder(context).data(ready).crossfade(true).build(),
+    CachedAsyncImage(
+        url = resolved,
+        model = ready,
         contentDescription = contentDescription,
         contentScale = contentScale,
         modifier = modifier

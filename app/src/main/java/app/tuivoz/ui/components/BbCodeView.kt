@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,10 +79,10 @@ import app.tuivoz.core.Fmt
 import app.tuivoz.core.Smilie
 import app.tuivoz.core.dataSavingSafeImageSrc
 import app.tuivoz.core.str
-import app.tuivoz.data.DownloadedImage
 import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.typefaceFor
+import app.tuivoz.stickers.ImageCodec
 import app.tuivoz.webview.EmbedWebView
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
@@ -92,7 +93,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 private class RemoteDrawable(
@@ -207,6 +207,16 @@ private fun stripSmilieSizeMarker(html: String): String {
 private val LocalDataSaving = staticCompositionLocalOf { false }
 private val LocalAttachmentThumbs = staticCompositionLocalOf<Map<Long, Attachment>> { emptyMap() }
 private val LocalAllowImageDownload = staticCompositionLocalOf { true }
+private const val MAX_HTML_IMAGE_CACHE = 96
+
+private fun cacheHtmlImage(
+    cache: ConcurrentHashMap<String, Drawable>,
+    key: String,
+    drawable: Drawable
+) {
+    if (cache.size >= MAX_HTML_IMAGE_CACHE) cache.clear()
+    cache[key] = drawable
+}
 
 private fun collectImageBlocks(rawHtml: String, out: MutableList<HtmlBlock>) {
     for (block in parseBlocks(rawHtml)) {
@@ -250,7 +260,7 @@ internal fun collectPostGalleryItems(
 }
 
 private class HtmlImageGetter(
-    private val context: android.content.Context,
+    rawContext: android.content.Context,
     private val apiBase: String,
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val textView: TextView,
@@ -259,6 +269,7 @@ private class HtmlImageGetter(
     private val attachmentThumbs: Map<Long, Attachment>,
     private val onImageLoaded: () -> Unit
 ) : Html.ImageGetter {
+    private val context = rawContext.applicationContext
     private val density: Float get() = textView.resources.displayMetrics.density
 
     private fun maxImageWidth(): Int {
@@ -286,13 +297,14 @@ private class HtmlImageGetter(
             return drawable
         }
         if (Fmt.isDataImage(raw)) {
+                if (raw.length > 8 * 1024 * 1024) return null
             return try {
                 val bytes = Base64.decode(Fmt.dataImageBase64(raw), Base64.DEFAULT)
-                val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+                val bmp = ImageCodec.decodeScaled(bytes, 1280) ?: return null
                 val holder = RemoteDrawable(48, 48)
                 holder.setLoaded(BitmapDrawable(context.resources, bmp))
                 holder.fit(maxWidth, density)
-                cache[raw] = holder
+                cacheHtmlImage(cache, raw, holder)
                 holder
             } catch (_: Exception) { null }
         }
@@ -312,20 +324,24 @@ private class HtmlImageGetter(
         )
         val placeholder = RemoteDrawable(48, 48)
         placeholder.fit(maxWidth, density)
-        cache[raw] = placeholder
+        cacheHtmlImage(cache, raw, placeholder)
+        val appContext = context
         scope.launch(Dispatchers.IO) {
             try {
-                val request = ImageRequest.Builder(context).data(resolved).crossfade(false).build()
-                val result = context.imageLoader.execute(request)
+                val request = ImageRequest.Builder(appContext).data(resolved).crossfade(false).build()
+                val result = appContext.imageLoader.execute(request)
                 val drawable = (result as? coil.request.SuccessResult)?.drawable
                 if (drawable != null) {
                     val copy = drawable.constantState?.newDrawable() ?: drawable
-                    scope.launch(Dispatchers.Main) {
+                    withContext(Dispatchers.Main) {
+                        if (!textView.isAttachedToWindow) return@withContext
                         placeholder.setLoaded(copy)
                         placeholder.fit(maxImageWidth(), density)
                         onImageLoaded()
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Keep transparent placeholder.
             }
@@ -346,14 +362,15 @@ private class HtmlImageGetter(
         val targetUrl = SmilieCache.sharpUrl(cleanUrl)
         val cachedBitmap = SmilieCache.cached(targetUrl) ?: SmilieCache.cached(cleanUrl)
         val holder = SmilieDrawable(cachedBitmap, logicalWidth, logicalHeight, density)
-        cache[raw] = holder
+        cacheHtmlImage(cache, raw, holder)
         if (cachedBitmap != null) return holder
         val fallbackUrl = if (targetUrl != cleanUrl) cleanUrl else SmilieCache.fallbackFor(targetUrl)
         val proxy = TuiVozApp.graph.settings.settings.value.proxyImages
         scope.launch(Dispatchers.IO) {
             val bitmap = SmilieCache.load(context, apiBase, targetUrl, fallbackUrl, proxy)
             if (bitmap != null) {
-                scope.launch(Dispatchers.Main) {
+                withContext(Dispatchers.Main) {
+                    if (!textView.isAttachedToWindow) return@withContext
                     holder.setBitmap(bitmap)
                     onImageLoaded()
                 }
@@ -1351,7 +1368,7 @@ private fun PostImageBlock(
     showDownload: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val openLink = rememberLinkHandler()
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
@@ -1373,9 +1390,15 @@ private fun PostImageBlock(
     val model by produceState<Any?>(initialValue = if (isData) null else finalSrc, finalSrc) {
         value = if (isData) {
             withContext(Dispatchers.IO) {
-                runCatching {
-                    ByteBuffer.wrap(Base64.decode(Fmt.dataImageBase64(finalSrc), Base64.DEFAULT))
-                }.getOrNull()
+                try {
+                    if (finalSrc.length <= 8 * 1024 * 1024) {
+                        ImageCodec.decodeScaled(Base64.decode(Fmt.dataImageBase64(finalSrc), Base64.DEFAULT), 1280)
+                    } else null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             }
         } else {
             finalSrc
@@ -1402,17 +1425,7 @@ private fun PostImageBlock(
                 scope.launch {
                     try {
                         val source = if (isData) rawUrl else Fmt.normalizeImageUrl(apiBase, rawUrl)
-                        val ok = withContext(Dispatchers.IO) {
-                            val download = if (Fmt.isDataImage(source)) {
-                                val subtype = Fmt.dataImageSubtype(source)
-                                val mime = if (subtype == "jpg") "image/jpeg" else "image/$subtype"
-                                DownloadedImage(Base64.decode(Fmt.dataImageBase64(source), Base64.DEFAULT), mime)
-                            } else {
-                                TuiVozApp.graph.api.imageDownload(source)
-                            }
-                            val prepared = ImageDownloader.prepare(download, source)
-                            ImageDownloader.save(context, prepared.bytes, prepared.mime, prepared.name)
-                        }
+                        val ok = ImageDownloader.downloadToDownloads(context, source)
                         if (ok) {
                             saved = true
                             toast(context, "Đã tải ảnh.")
@@ -1499,10 +1512,10 @@ private fun PostImageBlock(
 private fun MediaEmbedBlock(
     embed: MediaEmbed,
     modifier: Modifier = Modifier,
-    active: Boolean = true
+    active: Boolean = true,
+    forceAuto: Boolean = false
 ) {
     val tv = tvColors()
-    val dataSaving = LocalDataSaving.current
     if (embed.oembed) {
         OEmbedBlock(embed = embed, modifier = modifier, active = active)
         return
@@ -1526,10 +1539,13 @@ private fun MediaEmbedBlock(
     }
     val openLink = rememberLinkHandler()
     val apiBase = TuiVozApp.graph.api.baseUrl
-    val defer = dataSaving && embed.videoSite
-    var activated by remember(embed.src) { mutableStateOf(!defer) }
-    LaunchedEffect(defer) {
-        if (defer) activated = false else activated = true
+    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val screenActive = LocalScreenActive.current
+    val clickToLoad = !forceAuto && settings.embedPlayback != "auto"
+    var activated by remember(embed.src) { mutableStateOf(!clickToLoad) }
+    val canRunEmbed = active && screenActive
+    LaunchedEffect(canRunEmbed, clickToLoad) {
+        if (!canRunEmbed || clickToLoad) activated = false else activated = true
     }
     val frameModifier = if (embed.ratio != null) {
         Modifier.fillMaxWidth().aspectRatio(embed.ratio)
@@ -1550,24 +1566,24 @@ private fun MediaEmbedBlock(
                 .background(tv.contentBg)
                 .border(1.dp, tv.border, RoundedCornerShape(4.dp))
         ) {
-            if (activated) {
+            if (activated && canRunEmbed) {
                 EmbedWebView(
                     src = embed.src,
                     modifier = Modifier.fillMaxSize(),
                     baseUrl = apiBase,
                     backgroundColor = tv.contentBg.toArgb(),
-                    active = active
+                    active = canRunEmbed
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clickable { activated = true }
+                        .clickable(enabled = canRunEmbed) { activated = true }
                         .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "▶ Nhấn để tải ${embed.label.ifBlank { "nội dung" }}",
+                        text = "Bấm để tải embed",
                         color = tv.link,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center
@@ -1596,11 +1612,16 @@ private fun DouyinLinkBlock(
 ) {
     val tv = tvColors()
     val openLink = rememberLinkHandler()
-    val dataSaving = LocalDataSaving.current
+    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val clickToLoad = settings.embedPlayback != "auto"
+    var started by remember(embed.href) { mutableStateOf(!clickToLoad) }
+    LaunchedEffect(clickToLoad) {
+        if (clickToLoad) started = false else started = true
+    }
     var resolved by remember(embed.href) { mutableStateOf<MediaEmbed?>(null) }
     var failed by remember(embed.href) { mutableStateOf(false) }
-    LaunchedEffect(embed.href, dataSaving, active) {
-        if (!active || dataSaving || resolved != null) return@LaunchedEffect
+    LaunchedEffect(embed.href, started, active) {
+        if (!active || !started || resolved != null) return@LaunchedEffect
         failed = false
         try {
             val data = TuiVozApp.graph.api.douyin(embed.href)
@@ -1618,7 +1639,46 @@ private fun DouyinLinkBlock(
     }
     val target = resolved
     if (target != null) {
-        MediaEmbedBlock(embed = target, modifier = modifier, active = active)
+        MediaEmbedBlock(embed = target, modifier = modifier, active = active, forceAuto = started)
+        return
+    }
+    if (!started) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 325.dp)
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(tv.contentBg)
+                    .border(1.dp, tv.border, RoundedCornerShape(4.dp))
+                    .clickable { started = true }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Bấm để tải embed",
+                    color = tv.link,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (embed.href.isNotBlank()) {
+                Text(
+                    text = "Mở trên Douyin",
+                    color = tv.link,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .clickable { openLink(embed.href) }
+                )
+            }
+        }
         return
     }
     Column(
@@ -1626,14 +1686,12 @@ private fun DouyinLinkBlock(
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
-        if (!dataSaving) {
-            Text(
-                text = if (failed) "Không tải được video Douyin." else "Đang tải video Douyin…",
-                color = tv.dimmed,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
-        }
+        Text(
+            text = if (failed) "Không tải được video Douyin." else "Đang tải video Douyin…",
+            color = tv.dimmed,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
         Text(
             text = "Mở trên Douyin",
             color = tv.link,
@@ -1826,7 +1884,7 @@ private fun HtmlTextView(
     textColorOverride: Color? = null
 ) {
     val tv = tvColors()
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val openLink = rememberLinkHandler()
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -1838,6 +1896,7 @@ private fun HtmlTextView(
     }
     val textColor = (textColorOverride ?: tv.text).toArgb()
     val linkColor = tv.link.toArgb()
+    val screenActive = LocalScreenActive.current
     AndroidView(
         modifier = modifier.fillMaxWidth(),
         factory = { ctx ->
@@ -1860,8 +1919,9 @@ private fun HtmlTextView(
             view.setLinkTextColor(linkColor)
             view.applyExactLineHeight(1.5f)
             fun render() {
+                if (!screenActive) return
                 val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache, dataSaving, attachmentThumbs) {
-                    view.post { render() }
+                    if (view.isAttachedToWindow) view.post { if (view.isAttachedToWindow) render() }
                 }
                 val parsed = try {
                     Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY, getter, null)
@@ -2069,6 +2129,10 @@ fun BbCodeView(
     val apiBase = TuiVozApp.graph.api.baseUrl
     val screenActive = LocalScreenActive.current
     val imageCache = remember { ConcurrentHashMap<String, Drawable>() }
+    DisposableEffect(screenActive) {
+        if (!screenActive) imageCache.clear()
+        onDispose { imageCache.clear() }
+    }
     var smilies by remember { mutableStateOf<List<Smilie>>(emptyList()) }
     LaunchedEffect(Unit) {
         try {

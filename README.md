@@ -18,7 +18,7 @@ All TuiVoz web client-side behavior is ported to Kotlin modules: settings, theme
 - **Lists**: bookmarks, watched threads.
 - **Settings** (mirrors TuiVoz web defaults):
   - Appearance: theme (`auto`, `light`, `dark`, `catppuccin-mocha`), font choice, post/UI font scale 80–200%.
-  - System: infinite scroll, data saving, banned user mode, full numbers, image/proxy/optimize toggles, reactor names, auto-hide/merge chrome, anonymous mode/mimic.
+  - System: infinite scroll, data saving, embed playback (default *Bấm để tải embed*; option *Luôn chạy embed*), cache manager (default *Bật lưu bộ nhớ tạm*; post images, user avatars and Voz smilies cached on disk in the app cache directory, which Android can clear, with retention days default 7 and max MB default 1000; *Tắt lưu bộ nhớ tạm* keeps images in memory only and clears disk cache; API JSON is never written to disk), RAM manager (*Quản lí bộ nhớ ram*, *Số lượng trang lưu trong bộ nhớ ram* default 5; recent viewed thread pages stay in an LRU in RAM for instant back navigation, pages beyond the limit reload from network and images can come from disk cache if enabled), banned user mode, full numbers, image/proxy/optimize toggles, reactor names, auto-hide/merge chrome, anonymous mode/mimic.
   - Shortcuts, filters (hide/delete/highlight, conditions, regex/wildcard, custom URL rules), stickers (Imgur album import, pik.vn upload albums, recent), forum tools (WebView login cookie capture, keep-alive, session, beacon, SAM telemetry), backup/restore JSON, account/server.
 - **Theme/design**: TuiVoz palette tokens (dark chrome header/nav, orange accent, blue-gray block headers, light/dark/Catppuccin Mocha content areas), block/row/post layouts matching the web client. Mobile chrome matches TuiVoz web: edge-to-edge insets, transparent hidden navigation bar (`BEHAVIOR_DEFAULT` on Android 12+ so back gesture fires on first swipe), web SVG logo, merged shortcuts header, breadcrumbs, full-bleed blocks, outline icons, stacked mobile post cards.
 
@@ -28,6 +28,7 @@ All TuiVoz web client-side behavior is ported to Kotlin modules: settings, theme
 app/src/main/java/app/tuivoz/
   MainActivity.kt, TuiVozApp.kt       Compose host, deep link, Application graph
   core/                               AppGraph, Cookies, Formatters (Fmt), JSON helpers, models, Prefs, SecureSessionStore, Url normalization, WebProfileStore
+  cache/                              ContentCache (post/avatar/smilie image disk cache in app cacheDir with TTL/size, system-clearable), ContentCacheImageFetcher (Coil fetcher + memory-only fallback), PageRamCache (bounded in-memory LRU of recent thread API pages). API JSON is never written to disk.
   data/                               TuiVozApi (all /api/v1 endpoints), AppState, AuthRepository, CatalogRepository, Lookup
   settings/                           AppSettings defaults/normalization, SettingsStore, Theme palettes
   filters/                            Filter models/matching engine (web filters/match.js port), FilterStore
@@ -35,7 +36,7 @@ app/src/main/java/app/tuivoz/
   stickers/                           Sticker models/store, ImageCodec (decode/compress), Imgur import, pik.vn uploader
   ui/components/                      Common, Form controls, BbCodeView, GalleryOverlay, Editor, EditorVisual, EditorPickers, SmilieCache, MemberCardPopup, ThreadRow, PostCard, PostScreenshot
   files/                              DeviceFiles (JSON/text picker+saver), AttachmentFiles (any-file picker, attachment save-to-device)
-  webview/                            BaseWebViewScreen, OAuthWebViewScreen, WebProfiles (per-account/guest isolation), IsolatedWebView + EmbedWebView (no-storage post media embeds)
+  webview/                            BaseWebViewScreen, OAuthWebViewScreen, WebProfiles (per-account/guest isolation), IsolatedWebView + EmbedWebView (no-storage post media embeds; destroyed on page/thread/app leave)
   feature/                            Screens + navigation: BaseUrlSetup, Home, Forum, Thread (+ dialogs), Compose, Search, Alerts, DM, Lists, User, Settings shell/tabs, ForumLogin, StickerManagerPanel
 ```
 
@@ -82,4 +83,5 @@ gradle assembleRelease \
 - API base URL is set on first launch (`BaseUrlSetupScreen`) and can be edited later in Settings → Hệ thống; full links are stripped to the origin.
 - Forum-only proxy endpoints need `xf_*` cookies. Open Settings → Forum → Đăng nhập forum; the WebView stores cookies for the TuiVoz host and forwards them to `/api/v1/forum/*`, `/api/v1/support/*`.
 - Native notifications removed (no push/polling).
+- Memory safeguards: API JSON responses are capped at 16M chars; image/attachment downloads at 64 MB; data-image decodes at 8 MB with scaled bitmap decode; WebP conversion rejects >16M px; `BbCodeView` per-screen image cache capped at 96 drawables; editor bitmap cache evicted when last editor closes; embed WebViews isolated and destroyed on hidden page/STOP/dispose; Coil disk cache disabled so only the system-clearable `ContentCache` writes to disk.
 - Be Vietnam/Cantarell/Segoe/SF/Roboto fonts bundled from TuiVoz web assets under `res/font/` and selectable in Settings.

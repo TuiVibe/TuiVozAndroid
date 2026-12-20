@@ -103,6 +103,7 @@ object FilterDefs {
 }
 
 object FilterEngine {
+    private const val MAX_REGEX_CACHE = 256
     private val regexCache = Collections.synchronizedMap(HashMap<String, Regex?>())
 
     private fun wildcardRegex(raw: String): Regex {
@@ -184,6 +185,7 @@ object FilterEngine {
                 re = null
             }
         }
+        if (regexCache.size >= MAX_REGEX_CACHE) regexCache.clear()
         regexCache[key] = re
         return re
     }

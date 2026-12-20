@@ -24,6 +24,10 @@ object ImageCodec {
             bytes.size,
             BitmapFactory.Options().apply { inSampleSize = sample }
         ) ?: return null
+        if (decoded.byteCount > 48 * 1024 * 1024) {
+            decoded.recycle()
+            return null
+        }
         val largest = max(decoded.width, decoded.height)
         if (largest <= maxDim) return decoded
         val ratio = maxDim.toFloat() / largest

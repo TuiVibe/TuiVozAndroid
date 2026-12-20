@@ -87,27 +87,33 @@ fun EmbedWebView(
     backgroundColor: Int = Color.TRANSPARENT,
     active: Boolean = true
 ) {
-    if (!active || src.isNullOrBlank()) return
+    if (src.isNullOrBlank()) return
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val host = remember(context, src, baseUrl, backgroundColor) {
         EmbedHost(context, src, baseUrl, backgroundColor)
     }
-    DisposableEffect(host, lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> host.start()
-                Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> host.stop()
-                else -> Unit
+    DisposableEffect(host, lifecycleOwner, active) {
+        if (!active) {
+            host.stop()
+            onDispose {}
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> host.start()
+                    Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> host.stop()
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) host.start()
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                host.stop()
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) host.start()
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            host.stop()
-        }
     }
+    if (!active) return
     key(host) {
         AndroidView(
             factory = { host.root },

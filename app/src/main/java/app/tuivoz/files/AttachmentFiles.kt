@@ -74,8 +74,22 @@ suspend fun readDeviceFile(context: Context, uri: Uri): DeviceFile = withContext
     val name = displayFileName(context, uri, fallback = "attachment")
     val resolverMime = resolver.getType(uri)?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
     val mime = resolverMime ?: mimeTypeForName(name)
-    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+    val maxBytes = 32L * 1024L * 1024L
+    val input = resolver.openInputStream(uri)
         ?: throw IllegalStateException("Không đọc được tệp.")
+    val bytes = input.use { stream ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) throw IllegalStateException("Tệp quá lớn.")
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray()
+    }
     DeviceFile(name = name, mime = mime, bytes = bytes)
 }
 
@@ -105,7 +119,7 @@ private class CreateDeviceDocument : ActivityResultContract<SaveFileRequest, Uri
 }
 
 /**
- * Opens Android's file picker for any file (default `*/*`) and reads its bytes.
+ * Opens Android's file picker for any file (wildcard MIME type) and reads its bytes.
  * Usage:
  *   val pickFile = rememberPickDeviceFile { result -> ... }
  *   pickFile()
@@ -128,7 +142,7 @@ fun rememberPickDeviceFile(
         }
         scope.launch {
             try {
-                val file = readDeviceFile(context, uri)
+                val file = readDeviceFile(context.applicationContext, uri)
                 resultState.value(PickDeviceFileResult.Success(file, uri))
             } catch (e: CancellationException) {
                 throw e
@@ -175,7 +189,7 @@ fun rememberSaveDeviceFile(
         scope.launch {
             try {
                 val bytes = load()
-                writeDeviceFile(context, uri, bytes)
+                writeDeviceFile(context.applicationContext, uri, bytes)
                 resultState.value(SaveDeviceFileResult.Success(uri, fileName))
             } catch (e: CancellationException) {
                 throw e

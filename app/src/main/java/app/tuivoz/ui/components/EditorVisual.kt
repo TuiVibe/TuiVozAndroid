@@ -80,12 +80,18 @@ private val visualImageClient: OkHttpClient by lazy {
         .build()
 }
 private val visualMainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+private val visualThreadPool: java.util.concurrent.ExecutorService by lazy {
+    java.util.concurrent.Executors.newFixedThreadPool(3) { runnable ->
+        Thread(runnable, "tuivoz-editor-images").apply { isDaemon = true }
+    }
+}
 private val visualBitmapCache: LruCache<String, Bitmap> by lazy {
     val maxBytes = (Runtime.getRuntime().maxMemory() / 16L).coerceIn(8L * 1024 * 1024, 32L * 1024 * 1024).toInt()
     object : LruCache<String, Bitmap>(maxBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 }
+private val visualEditorStates = java.util.Collections.synchronizedSet(mutableSetOf<Any>())
 
 class VisualEditorController {
     var editText: EditText? = null
@@ -292,13 +298,16 @@ internal class VisualImageDrawable(
     private val apiBase: String,
     private val proxy: Boolean,
     private val placeholderColor: Int,
-    private val onChanged: () -> Unit,
+    private var onChanged: () -> Unit,
     initialWidthDp: Int?,
-    initialHeightDp: Int?
+    initialHeightDp: Int?,
+    private var disposed: () -> Boolean = { false }
 ) : Drawable() {
     private var targetWidthDp: Int? = initialWidthDp
     private var targetHeightDp: Int? = initialHeightDp
     private var loaded: Drawable? = null
+    @Volatile private var released = false
+    private var activeCall: okhttp3.Call? = null
     private var alphaValue = 255
     private var colorFilterValue: ColorFilter? = null
     private val density = context.resources.displayMetrics.density
@@ -319,7 +328,18 @@ internal class VisualImageDrawable(
         load()
     }
 
+    fun release() {
+        released = true
+        loaded = null
+        onChanged = {}
+        disposed = { false }
+        activeCall?.cancel()
+        activeCall = null
+        invalidateSelf()
+    }
+
     fun setTargetSize(widthDp: Int?, heightDp: Int?) {
+        if (released) return
         targetWidthDp = widthDp
         targetHeightDp = heightDp
         updateBounds()
@@ -378,22 +398,29 @@ internal class VisualImageDrawable(
             updateBounds()
             return
         }
-        Thread {
+        visualThreadPool.execute {
+            if (released || disposed()) return@execute
             val bitmap = decodeBitmap(key)
             if (bitmap != null) {
+                if (released || disposed()) {
+                    bitmap.recycle()
+                    return@execute
+                }
                 visualBitmapCache.put(key, bitmap)
                 visualMainHandler.post {
+                    if (released || disposed()) return@post
                     loaded = BitmapDrawable(context.resources, bitmap)
                     updateBounds()
                     onChanged()
                 }
             }
-        }.start()
+        }
     }
 
     private fun decodeBitmap(key: String): Bitmap? {
         val bytes = try {
             if (Fmt.isDataImage(url)) {
+                if (url.length > 16 * 1024 * 1024) return null
                 Base64.decode(Fmt.dataImageBase64(url), Base64.DEFAULT)
             } else {
                 val builder = Request.Builder().url(key).header("Accept", "image/*").header("User-Agent", app.tuivoz.data.TuiVozApi.BROWSER_UA)
@@ -402,9 +429,28 @@ internal class VisualImageDrawable(
                     TuiVozApp.graph.api.token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
                 }
                 val request = builder.build()
-                visualImageClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return null
-                    response.body?.bytes()
+                val call = visualImageClient.newCall(request)
+                activeCall = call
+                try {
+                    call.execute().use { response ->
+                        if (!response.isSuccessful) return null
+                        response.body?.byteStream()?.use { stream ->
+                            val maxBytes = 64L * 1024L * 1024L
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = stream.read(buffer)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) return null
+                                out.write(buffer, 0, read)
+                            }
+                            out.toByteArray()
+                        }
+                    }
+                } finally {
+                    if (activeCall === call) activeCall = null
                 }
             }
         } catch (_: Exception) {
@@ -415,6 +461,7 @@ internal class VisualImageDrawable(
     }
 
     override fun draw(canvas: Canvas) {
+        if (released) return
         val b = bounds
         val d = loaded
         if (d == null) {
@@ -473,6 +520,10 @@ internal class BbImageSpan(
         rawTag = BbCode.mediaBbcode(media, widthDp, heightDp)
         imageDrawable.setTargetSize(widthDp, heightDp)
     }
+
+    fun release() {
+        imageDrawable.release()
+    }
 }
 
 private class BbSmilieSpan(
@@ -488,11 +539,21 @@ private class SmilieEditDrawable(
     private val density = context.resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dst = Rect()
-    var bitmap: Bitmap? = null
+    private var _bitmap: Bitmap? = null
+    var bitmap: Bitmap?
+        get() = _bitmap
         set(value) {
-            field = value
+            if (disposed) return
+            _bitmap = value
             invalidateSelf()
         }
+    @Volatile private var disposed = false
+
+    fun release() {
+        disposed = true
+        _bitmap = null
+        invalidateSelf()
+    }
     private var alphaValue = 255
     private var colorFilterValue: ColorFilter? = null
     private val intrinsicW = max(1, (logicalWidth * density).roundToInt())
@@ -532,7 +593,9 @@ private fun buildVisualContent(
     placeholderColor: Int,
     attachments: Map<Long, Attachment>,
     smilies: List<Smilie>,
-    onChanged: () -> Unit
+    smilieLoads: MutableList<() -> Unit>,
+    onChanged: () -> Unit,
+    isDisposed: () -> Boolean
 ): SpannableStringBuilder {
     val sb = SpannableStringBuilder()
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -556,14 +619,15 @@ private fun buildVisualContent(
                 val initialW = media.width ?: attachment?.width?.takeIf { it > 0 }
                 val initialH = media.height ?: attachment?.height?.takeIf { it > 0 }
                 val drawable = VisualImageDrawable(
-                    context = context,
+                    context = context.applicationContext,
                     url = url,
                     apiBase = apiBase,
                     proxy = proxy,
                     placeholderColor = placeholderColor,
                     onChanged = onChanged,
                     initialWidthDp = initialW,
-                    initialHeightDp = initialH
+                    initialHeightDp = initialH,
+                    disposed = isDisposed
                 )
                 val span = BbImageSpan(media, initialW, initialH, media.raw, drawable)
                 sb.append(PLACEHOLDER_CHAR)
@@ -586,25 +650,29 @@ private fun buildVisualContent(
                     if (cachedPlain != null) drawable.bitmap = cachedPlain
                 }
                 if (drawable.bitmap == null) {
-                    Thread {
-                        val loaded = runCatching {
-                            kotlinx.coroutines.runBlocking {
-                                SmilieCache.load(
-                                    context,
-                                    apiBase,
-                                    sharp,
-                                    SmilieCache.fallbackFor(sharp).ifEmpty { url },
-                                    proxy
-                                )
-                            }
-                        }.getOrNull()
-                        if (loaded != null) {
-                            visualMainHandler.post {
-                                drawable.bitmap = loaded
-                                onChanged()
+                    smilieLoads.add {
+                        visualThreadPool.execute {
+                            if (isDisposed()) return@execute
+                            val loaded = runCatching {
+                                kotlinx.coroutines.runBlocking {
+                                    SmilieCache.load(
+                                        context.applicationContext,
+                                        apiBase,
+                                        sharp,
+                                        SmilieCache.fallbackFor(sharp).ifEmpty { url },
+                                        proxy
+                                    )
+                                }
+                            }.getOrNull()
+                            if (loaded != null) {
+                                visualMainHandler.post {
+                                    if (isDisposed()) return@post
+                                    drawable.bitmap = loaded
+                                    onChanged()
+                                }
                             }
                         }
-                    }.start()
+                    }
                 }
                 val span = BbSmilieSpan(smilieToken.code, drawable)
                 sb.append(PLACEHOLDER_CHAR)
@@ -623,6 +691,42 @@ private class VisualEditText(context: Context) : EditText(context) {
     var badgeTextColor: Int = 0xFF0D2137.toInt()
     var onContentChanged: () -> Unit = {}
     var onBadgeClick: (BbImageSpan) -> Unit = {}
+
+    private fun releaseSpans(editable: Editable) {
+        val spans = editable.getSpans(0, editable.length, BbVisualSpan::class.java)
+        for (span in spans) {
+            when (span) {
+                is BbImageSpan -> span.release()
+                is BbSmilieSpan -> span.drawable.release()
+            }
+            editable.removeSpan(span)
+        }
+    }
+
+    fun clearForReplacement() {
+        val editable = text ?: return
+        releaseSpans(editable)
+        selectedSpan = null
+        dragSpan = null
+        invalidate()
+    }
+
+    fun release() {
+        released = true
+        selectedSpan = null
+        dragSpan = null
+        contentWatcher?.let { removeTextChangedListener(it) }
+        contentWatcher = null
+        onContentChanged = {}
+        onBadgeClick = {}
+        val editable = text
+        if (editable != null) {
+            releaseSpans(editable)
+        }
+        setText("")
+        setOnTouchListener(null)
+        clearFocus()
+    }
 
     private val density = resources.displayMetrics.density
     private val dashedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -643,6 +747,14 @@ private class VisualEditText(context: Context) : EditText(context) {
 
     private var selectedSpan: BbImageSpan? = null
     var suppressTextEvents: Boolean = false
+    @Volatile private var released = false
+    private var contentWatcher: TextWatcher? = null
+
+    fun setContentWatcher(watcher: TextWatcher) {
+        contentWatcher?.let { removeTextChangedListener(it) }
+        contentWatcher = watcher
+        addTextChangedListener(watcher)
+    }
     private var dragSpan: BbImageSpan? = null
     private var dragStartX = 0f
     private var dragStartWidthPx = 0f
@@ -877,10 +989,12 @@ private class VisualEditText(context: Context) : EditText(context) {
 
 private class VisualEditorState {
     var lastSerialized: String? = null
-    var lastSmilies: List<Smilie>? = null
-    var lastAttachments: Map<Long, Attachment>? = null
+    @Volatile var lastSmilies: List<Smilie>? = null
+    @Volatile var lastAttachments: Map<Long, Attachment>? = null
+    var lastProxy: Boolean? = null
     var updating = false
-    var editText: EditText? = null
+    @Volatile var editText: VisualEditText? = null
+    @Volatile var disposed = false
 }
 
 @Composable
@@ -920,9 +1034,24 @@ fun VisualEditor(
     }
 
     DisposableEffect(controller) {
+        state.disposed = false
+        visualEditorStates.add(state)
         onDispose {
+            state.disposed = true
+            state.editText?.release()
             controller.editText = null
             state.editText = null
+            state.lastSmilies = null
+            state.lastAttachments = null
+            state.lastSerialized = null
+            val noSessions = synchronized(visualEditorStates) {
+                visualEditorStates.remove(state)
+                visualEditorStates.isEmpty()
+            }
+            if (noSessions) {
+                visualMainHandler.removeCallbacksAndMessages(null)
+                visualBitmapCache.evictAll()
+            }
         }
     }
 
@@ -942,19 +1071,23 @@ fun VisualEditor(
                     setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
                     setOverlayScale(uiScale)
                     onContentChanged = {
-                        val editable = text
-                        if (editable != null) emitVisual(editable)
+                        if (!state.disposed) {
+                            val editable = text
+                            if (editable != null) emitVisual(editable)
+                        }
                     }
                     onBadgeClick = { span ->
-                        badgeSpan = span
-                        resizeWidth = span.displayWidthDp.toString()
-                        resizeError = null
+                        if (!state.disposed) {
+                            badgeSpan = span
+                            resizeWidth = span.displayWidthDp.toString()
+                            resizeError = null
+                        }
                     }
-                    addTextChangedListener(object : TextWatcher {
+                    setContentWatcher(object : TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                         override fun afterTextChanged(s: Editable?) {
-                            if (suppressTextEvents || state.updating || s == null) return
+                            if (state.disposed || suppressTextEvents || state.updating || s == null) return
                             clearSelectionIfMissing()
                             emitVisual(s)
                         }
@@ -968,9 +1101,11 @@ fun VisualEditor(
                 view.typeface = typefaceFor(context, fontName) ?: Typeface.DEFAULT
                 view.setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
                 view.setOverlayScale(uiScale)
-                if (state.lastSerialized != bbcode || state.lastSmilies !== smilies || state.lastAttachments != attachments) {
+                if (state.lastSerialized != bbcode || state.lastSmilies !== smilies || state.lastAttachments != attachments || state.lastProxy != settings.proxyImages) {
                     state.updating = true
                     view.clearImageSelection()
+                    val smilieLoads = ArrayList<() -> Unit>()
+                    view.clearForReplacement()
                     val spanned = buildVisualContent(
                         context = context,
                         bbcode = bbcode,
@@ -978,12 +1113,16 @@ fun VisualEditor(
                         placeholderColor = tv.surfaceRaised.toArgb(),
                         attachments = attachments,
                         smilies = smilies,
-                        onChanged = { view.rebuildTextLayout() }
+                        smilieLoads = smilieLoads,
+                        onChanged = { state.editText?.rebuildTextLayout() },
+                        isDisposed = { state.disposed }
                     )
                     view.setText(spanned)
+                    if (!state.disposed) smilieLoads.forEach { it() }
                     state.lastSerialized = bbcode
                     state.lastSmilies = smilies
                     state.lastAttachments = attachments
+                    state.lastProxy = settings.proxyImages
                     val pending = controller.pendingCursorOffset
                     controller.pendingCursorOffset = null
                     val index = if (pending != null) {

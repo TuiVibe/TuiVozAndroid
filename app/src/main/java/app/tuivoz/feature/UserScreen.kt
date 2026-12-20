@@ -78,7 +78,7 @@ fun UserProfileScreen(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
     val session by graph.appState.session.collectAsState()
@@ -196,6 +196,8 @@ fun UserProfileScreen(
                                         val created = graph.api.searchMember(u.userId, null)
                                         val searchId = searchIdFrom(created)
                                         if (searchId != null) onOpenSearchResults(searchId, "", u.username)
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) { toast(context, e.message ?: "Không tìm được nội dung.") }
                                 }
                             }, primary = false, small = true)
@@ -264,6 +266,8 @@ fun UserProfileScreen(
                             postText = ""
                             showComposePost = false
                             reload++
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             toast(context, e.message ?: "Đăng bài thất bại (cần scope profile_post:write).")
                         } finally {
@@ -300,6 +304,8 @@ fun UserProfileScreen(
                             commentText = ""
                             commentTarget = null
                             reload++
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             toast(context, e.message ?: "Bình luận thất bại.")
                         } finally {
@@ -347,6 +353,8 @@ fun UserProfileScreen(
                             dmTitle = ""
                             dmText = ""
                             if (convId != null && convId > 0L) onOpenConversation(convId) else toast(context, "Đã gửi tin nhắn.")
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             toast(context, e.message ?: "Không gửi được tin nhắn.")
                         } finally {
@@ -495,6 +503,8 @@ fun ProfilePostDetailScreen(
                                         graph.api.createProfilePostComment(p.profilePostId, commentText)
                                         commentText = ""
                                         reload++
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) {
                                         toast(context, e.message ?: "Bình luận thất bại.")
                                     } finally {

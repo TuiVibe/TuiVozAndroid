@@ -93,11 +93,14 @@ fun BaseWebViewScreen(
         onDispose {
             WebProfiles.onSessionClosed(webView, profileOrigin)
             webView.stopLoading()
+            webView.webChromeClient = WebChromeClient()
             webView.webViewClient = WebViewClient()
             webView.loadUrl("about:blank")
             webView.clearHistory()
             webView.removeAllViews()
             (webView.parent as? ViewGroup)?.removeView(webView)
+            runCatching { webView.clearFormData() }
+            runCatching { webView.clearCache(true) }
             webView.destroy()
         }
     }

@@ -50,7 +50,7 @@ private fun Smilie.pickerFallback(): String =
 
 @Composable
 private fun SmilieBitmap(url: String, fallbackUrl: String, sizeDp: Float) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val settings by TuiVozApp.graph.settings.settings.collectAsState()
     val apiBase = TuiVozApp.graph.api.baseUrl
     val density = LocalDensity.current
@@ -60,7 +60,7 @@ private fun SmilieBitmap(url: String, fallbackUrl: String, sizeDp: Float) {
     }
     LaunchedEffect(url, fallbackUrl, settings.proxyImages, apiBase, px) {
         if (bitmap == null) {
-            val loaded = SmilieCache.load(context, apiBase, url, fallbackUrl, settings.proxyImages)
+            val loaded = SmilieCache.load(context.applicationContext, apiBase, url, fallbackUrl, settings.proxyImages)
             bitmap = loaded?.let { scaledSmilieBitmap(it, px) }
         }
     }
@@ -153,7 +153,7 @@ fun SmiliePickerDialog(
                         }
                         LaunchedEffect(shown) {
                             val entries = shown.map { SmilieCache.Entry(it.pickerUrl(), it.pickerFallback()) }
-                            SmilieCache.prefetch(context, TuiVozApp.graph.api.baseUrl, entries, TuiVozApp.graph.settings.settings.value.proxyImages)
+                            SmilieCache.prefetch(context.applicationContext, TuiVozApp.graph.api.baseUrl, entries, TuiVozApp.graph.settings.settings.value.proxyImages)
                         }
                     }
                 }

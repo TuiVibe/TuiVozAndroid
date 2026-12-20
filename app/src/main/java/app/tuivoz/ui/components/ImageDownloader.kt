@@ -14,6 +14,9 @@ import android.util.Base64
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.data.DownloadedImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -55,14 +58,24 @@ object ImageDownloader {
     }
 
     private fun webpToJpeg(bytes: ByteArray): ByteArray? {
-        val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        if (bounds.outWidth.toLong() * bounds.outHeight > 16_000_000L) return null
+        val source = BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+        ) ?: return null
         val flattened = try {
-            Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).also { out ->
+            Bitmap.createBitmap(source.width, source.height, Bitmap.Config.RGB_565).also { out ->
                 val canvas = Canvas(out)
                 canvas.drawColor(android.graphics.Color.WHITE)
                 canvas.drawBitmap(source, 0f, 0f, null)
             }
         } catch (_: Exception) {
+            source.recycle()
             return null
         }
         return try {
@@ -114,15 +127,22 @@ object ImageDownloader {
         }
     }
 
-    suspend fun downloadToDownloads(context: Context, source: String): Boolean {
-        val download = if (Fmt.isDataImage(source)) {
-            val subtype = Fmt.dataImageSubtype(source)
-            val mime = if (subtype == "jpg") "image/jpeg" else "image/$subtype"
-            DownloadedImage(Base64.decode(Fmt.dataImageBase64(source), Base64.DEFAULT), mime)
-        } else {
-            TuiVozApp.graph.api.imageDownload(source)
+    suspend fun downloadToDownloads(context: Context, source: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val download = if (Fmt.isDataImage(source)) {
+                if (source.length > 16 * 1024 * 1024) return@withContext false
+                val subtype = Fmt.dataImageSubtype(source)
+                val mime = if (subtype == "jpg") "image/jpeg" else "image/$subtype"
+                DownloadedImage(Base64.decode(Fmt.dataImageBase64(source), Base64.DEFAULT), mime)
+            } else {
+                TuiVozApp.graph.api.imageDownload(source)
+            }
+            val prepared = prepare(download, source)
+            save(context, prepared.bytes, prepared.mime, prepared.name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
         }
-        val prepared = prepare(download, source)
-        return save(context, prepared.bytes, prepared.mime, prepared.name)
     }
 }

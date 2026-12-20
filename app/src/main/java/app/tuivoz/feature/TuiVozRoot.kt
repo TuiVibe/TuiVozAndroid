@@ -164,6 +164,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         BaseUrlSetupScreen(
             onSave = { normalized ->
                 graph.prefs.baseUrl = normalized
+                graph.api.clearPageCache()
                 graph.catalogs.invalidate()
                 baseUrlConfigured = true
             }
@@ -628,6 +629,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                     if (topEntry.id != shownEntry.id) add(topEntry)
                     add(shownEntry)
                 }
+                val pendingSwap = topEntry.id != shownEntry.id
                 visibleEntries.forEach { entry ->
                     val hidden = entry.id != shownEntry.id
                     key(entry.id) {
@@ -652,7 +654,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                 CompositionLocalProvider(
                                     LocalScreenReady provides markReady,
                                     LocalLinkHandler provides linkHandler,
-                                    LocalScreenActive provides !hidden
+                                    LocalScreenActive provides (!hidden && !pendingSwap)
                                 ) {
                                     when (val screen = entry.screen) {
                                         is Screen.Home -> HomeScreen(
@@ -701,7 +703,10 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                                 if (nodeId > 0L && title.isNotBlank()) {
                                                     val crumb = ForumCrumb(nodeId, title)
                                                     if (threadForums[screen.threadId] != crumb) {
-                                                        threadForums = threadForums + (screen.threadId to crumb)
+                                                        val next = LinkedHashMap(threadForums)
+                                                        next[screen.threadId] = crumb
+                                                        while (next.size > 100) next.remove(next.keys.first())
+                                                        threadForums = next
                                                     }
                                                 }
                                             }

@@ -93,7 +93,7 @@ fun ThreadScreen(
     val tv = tvColors()
     val uiScale = LocalUiScale.current
     val isPhone = LocalConfiguration.current.screenWidthDp <= 620
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
     val session by graph.appState.session.collectAsState()
@@ -144,6 +144,31 @@ fun ThreadScreen(
     val sentinelVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == "infinite-sentinel" }
     ScreenReadyWhen(!loading || error != null)
 
+    androidx.compose.runtime.DisposableEffect(threadId) {
+        onDispose {
+            thread = null
+            posts = emptyList()
+            postPages = emptyMap()
+            reactorStrips = emptyMap()
+            replyText = ""
+            replyAttachmentKey = null
+            editingPost = null
+            editText = ""
+            editAttachmentKey = null
+            reportPost = null
+            warnPost = null
+            warnings = emptyList()
+            reactions = emptyList()
+            reactorPost = null
+            reactorUsers = emptyList()
+            reactorLoading = false
+            showThreadMenu = false
+            showEditThread = false
+            showMoveThread = false
+            showDeleteThread = false
+        }
+    }
+
     LaunchedEffect(settings.infiniteScroll) {
         scrollArmed = settings.infiniteScroll == "on"
     }
@@ -152,7 +177,8 @@ fun ThreadScreen(
         if (listState.isScrollInProgress) userGestured = true
     }
 
-    fun reloadCurrent() {
+    fun reloadCurrent(force: Boolean = true) {
+        if (force) graph.api.invalidateThreadCache(threadId)
         pageRequest = page
         reload++
     }
@@ -322,6 +348,8 @@ fun ThreadScreen(
                 replyAttachmentKey = null
                 toast(context, "Đã gửi trả lời.")
                 reloadCurrent()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast(context, e.message ?: "Gửi trả lời thất bại.")
             } finally {
@@ -365,6 +393,8 @@ fun ThreadScreen(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast(context, e.message ?: "Không thả được cảm xúc.")
             }
@@ -380,6 +410,8 @@ fun ThreadScreen(
             try {
                 graph.api.bookmarkPost(post.postId, !post.isBookmarked)
                 posts = posts.map { if (it.postId == post.postId) it.copy(isBookmarked = !post.isBookmarked) else it }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast(context, e.message ?: "Không đánh dấu được.")
             }
@@ -402,6 +434,8 @@ fun ThreadScreen(
                         avatarUrl = it.str("avatar_url")
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast(context, e.message ?: "Không tải được danh sách cảm xúc.")
             } finally {
@@ -410,9 +444,15 @@ fun ThreadScreen(
         }
     }
 
+    private fun capReactorStrips() {
+        if (reactorStrips.size <= 240) return
+        reactorStrips = reactorStrips.entries.drop(reactorStrips.size - 200).associate { it.key to it.value }
+    }
+
     fun loadReactorStrip(postId: Long) {
         if (reactorStrips.containsKey(postId)) return
         reactorStrips = reactorStrips + (postId to ReactorStrip(loading = true, users = emptyList()))
+        capReactorStrips()
         scope.launch {
             val users = try {
                 val res = graph.api.postReactions(postId)
@@ -431,6 +471,7 @@ fun ThreadScreen(
                 emptyList()
             }
             reactorStrips = reactorStrips + (postId to ReactorStrip(loading = false, users = users))
+            capReactorStrips()
         }
     }
 
@@ -489,6 +530,8 @@ fun ThreadScreen(
                                         graph.api.watchThread(threadId, !t.isWatching)
                                         thread = t.copy(isWatching = !t.isWatching)
                                         toast(context, if (!t.isWatching) "Đã theo dõi chủ đề." else "Đã bỏ theo dõi.")
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) { toast(context, e.message ?: "Lỗi theo dõi.") }
                                 }
                             }
@@ -532,6 +575,8 @@ fun ThreadScreen(
                                             editAttachmentKey = null
                                             toast(context, "Đã lưu bài viết.")
                                             reloadCurrent()
+                                        } catch (e: CancellationException) {
+                                            throw e
                                         } catch (e: Exception) { toast(context, e.message ?: "Sửa bài thất bại.") }
                                     }
                                 })
@@ -555,8 +600,11 @@ fun ThreadScreen(
                                 scope.launch {
                                     try {
                                         graph.api.deletePost(post.postId)
+                                        graph.api.invalidateThreadCache(threadId)
                                         posts = posts.filterNot { it.postId == post.postId }
                                         toast(context, "Đã xoá bài viết.")
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) { toast(context, e.message ?: "Xoá bài thất bại.") }
                                 }
                                 Unit
@@ -705,6 +753,8 @@ fun ThreadScreen(
                             showEditThread = false
                             toast(context, "Đã cập nhật chủ đề.")
                             reloadCurrent()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) { toast(context, e.message ?: "Cập nhật thất bại.") }
                     }
                 }
@@ -722,6 +772,8 @@ fun ThreadScreen(
                         showMoveThread = false
                         toast(context, "Đã di chuyển chủ đề.")
                         reloadCurrent()
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) { toast(context, e.message ?: "Di chuyển thất bại.") }
                 }
             }
@@ -738,6 +790,8 @@ fun ThreadScreen(
                         showDeleteThread = false
                         toast(context, "Đã xoá chủ đề.")
                         onBack()
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) { toast(context, e.message ?: "Xoá thất bại.") }
                 }
             }
@@ -755,6 +809,8 @@ fun ThreadScreen(
                             graph.api.reportPost(post.postId, text)
                             toast(context, "Đã gửi báo cáo.")
                             reportPost = null
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) { toast(context, e.message ?: "Báo cáo thất bại.") }
                     }
                 }
@@ -774,6 +830,8 @@ fun ThreadScreen(
                             graph.api.warnPost(post.postId, id)
                             toast(context, "Đã cảnh cáo.")
                             warnPost = null
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) { toast(context, e.message ?: "Cảnh cáo thất bại.") }
                     }
                 }
@@ -786,7 +844,11 @@ fun ThreadScreen(
             users = reactorUsers,
             reactions = reactions,
             loading = reactorLoading,
-            onDismiss = { reactorPost = null }
+            onDismiss = {
+                reactorPost = null
+                reactorUsers = emptyList()
+                reactorLoading = false
+            }
         )
     }
 }

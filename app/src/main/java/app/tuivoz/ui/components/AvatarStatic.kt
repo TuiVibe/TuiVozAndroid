@@ -3,6 +3,7 @@ package app.tuivoz.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import app.tuivoz.TuiVozApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -13,7 +14,12 @@ import java.util.concurrent.ConcurrentHashMap
 object AvatarStatic {
     private const val SNIFF_BYTES = 65_536
     private val NONE = Any()
-    private val cache = ConcurrentHashMap<String, Any>()
+    private val cache = object : LruCache<String, Any>(
+        (Runtime.getRuntime().maxMemory() / 32L).coerceIn(4L * 1024L * 1024L, 16L * 1024L * 1024L).toInt()
+    ) {
+        override fun sizeOf(key: String, value: Any): Int =
+            if (value is Bitmap) value.byteCount.coerceAtLeast(1) else 4096
+    }
     private val inflight = ConcurrentHashMap<String, CompletableDeferred<Bitmap?>>()
 
     private fun ascii(bytes: ByteArray, start: Int, length: Int): String {
@@ -81,12 +87,29 @@ object AvatarStatic {
     }
 
     private fun decodeFirstFrame(bytes: ByteArray): Bitmap? {
-        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()?.let { return it }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        if (bounds.outWidth.toLong() * bounds.outHeight > 16_000_000L) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }.getOrNull()?.let { return it }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             return runCatching {
                 val source = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
-                android.graphics.ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                     decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val maxDim = maxOf(w, h)
+                    if (maxDim > 512) {
+                        val ratio = 512f / maxDim
+                        decoder.setTargetSize(
+                            (w * ratio).toInt().coerceAtLeast(1),
+                            (h * ratio).toInt().coerceAtLeast(1)
+                        )
+                    }
                 }
             }.getOrNull()
         }
@@ -100,21 +123,34 @@ object AvatarStatic {
         if (!isAnimated(head.bytes) && !undecided) return null
         val full = if (undecided || head.totalBytes > head.bytes.size) api.imageDownload(source) else head
         if (!isAnimated(full.bytes)) return null
-        return decodeFirstFrame(full.bytes)
+        val bitmap = decodeFirstFrame(full.bytes)
+        // Keep the LRU bounded: a single avatar bitmap must not exceed half the cache or eviction cycles can retain stale bitmaps.
+        val maxBytes = (Runtime.getRuntime().maxMemory() / 32L).coerceIn(4L * 1024L * 1024L, 16L * 1024L * 1024L)
+        if (bitmap != null && bitmap.byteCount > maxBytes / 2) {
+            bitmap.recycle()
+            return null
+        }
+        return bitmap
     }
 
     /** Returns first-frame bitmap for animated avatars, or null for static/undecodable. */
     suspend fun stillFor(source: String): Bitmap? {
-        val hit = cache[source]
+        val hit = cache.get(source)
         if (hit != null) return hit as? Bitmap
         val deferred = CompletableDeferred<Bitmap?>()
         val existing = inflight.putIfAbsent(source, deferred)
         if (existing != null) return existing.await()
         try {
             val result = withContext(Dispatchers.IO) {
-                runCatching { resolve(source) }.getOrNull()
+                try {
+                    resolve(source)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             }
-            cache[source] = result ?: NONE
+            cache.put(source, result ?: NONE)
             deferred.complete(result)
             return result
         } catch (e: CancellationException) {

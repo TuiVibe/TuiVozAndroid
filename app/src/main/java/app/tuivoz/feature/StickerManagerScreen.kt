@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +83,7 @@ import java.time.Instant
 fun StickerManagerPanel(graph: AppGraph) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val albums by graph.stickers.albums.collectAsState()
     val recent by graph.stickers.recent.collectAsState()
@@ -116,6 +117,32 @@ fun StickerManagerPanel(graph: AppGraph) {
     var editImages by remember { mutableStateOf<List<StickerImage>>(emptyList()) }
     var editError by remember { mutableStateOf<String?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            activeForm = null
+            selectedIds = emptySet()
+            imgurName = ""
+            imgurLink = ""
+            imgurError = null
+            imgurProgress = ""
+            localName = ""
+            localUris = emptyList()
+            localError = null
+            localProgress = ""
+            importFiles = emptyList()
+            importText = ""
+            importError = null
+            importProgress = ""
+            editingAlbumId = null
+            editName = ""
+            editImages = emptyList()
+            editError = null
+            deleteTarget = null
+            confirmDeleteSelected = false
+            confirmClearRecent = false
+        }
+    }
+
     val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) {
             localUris = uris
@@ -140,6 +167,13 @@ fun StickerManagerPanel(graph: AppGraph) {
             is SaveTextFileResult.Error -> toast(context, result.message)
             SaveTextFileResult.Cancelled -> Unit
         }
+    }
+
+    fun clearEditor() {
+        editingAlbumId = null
+        editName = ""
+        editImages = emptyList()
+        editError = null
     }
 
     fun openEditor(album: StickerAlbum) {
@@ -170,7 +204,7 @@ fun StickerManagerPanel(graph: AppGraph) {
             return
         }
         graph.stickers.updateAlbum(clean)
-        editingAlbumId = null
+        clearEditor()
         toast(context, "Đã lưu album")
     }
 
@@ -323,6 +357,8 @@ fun StickerManagerPanel(graph: AppGraph) {
                 if (files.isEmpty() && pasted.isNotBlank()) {
                     try {
                         applied.add(importStickerJson(graph, pasted))
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         failed += 1
                         importError = "❌ JSON dán: ${e.message ?: "JSON không hợp lệ."}"
@@ -663,7 +699,7 @@ fun StickerManagerPanel(graph: AppGraph) {
 
     if (editingAlbum != null) {
         AlertDialog(
-            onDismissRequest = { editingAlbumId = null },
+            onDismissRequest = { clearEditor() },
             title = {
                 Text(
                     "Sửa album sticker",
@@ -751,7 +787,7 @@ fun StickerManagerPanel(graph: AppGraph) {
             dismissButton = {
                 TvButton(
                     text = "Huỷ",
-                    onClick = { editingAlbumId = null },
+                    onClick = { clearEditor() },
                     primary = false,
                     small = true
                 )

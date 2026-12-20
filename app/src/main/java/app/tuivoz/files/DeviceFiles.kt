@@ -56,8 +56,22 @@ fun displayFileName(context: Context, uri: Uri, fallback: String = "file"): Stri
 }
 
 suspend fun readTextFile(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+    val maxBytes = 50L * 1024L * 1024L
+    val input = context.contentResolver.openInputStream(uri)
         ?: throw IllegalStateException("Không đọc được tệp.")
+    input.use { stream ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) throw IllegalStateException("Tệp quá lớn.")
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray().toString(Charsets.UTF_8)
+    }
 }
 
 private suspend fun readPickedTextFile(context: Context, uri: Uri): PickedTextFile = withContext(Dispatchers.IO) {
@@ -107,7 +121,7 @@ fun rememberSaveTextFile(
         val (fileName, text) = data
         scope.launch {
             try {
-                writeTextFile(context, uri, text)
+                writeTextFile(context.applicationContext, uri, text)
                 resultState.value(SaveTextFileResult.Success(uri, fileName))
             } catch (e: CancellationException) {
                 throw e
@@ -152,7 +166,7 @@ fun rememberPickTextFile(
         }
         scope.launch {
             try {
-                val file = readPickedTextFile(context, uri)
+                val file = readPickedTextFile(context.applicationContext, uri)
                 resultState.value(PickTextFilesResult.Success(listOf(file)))
             } catch (e: CancellationException) {
                 throw e
@@ -198,7 +212,7 @@ fun rememberPickTextFiles(
             val errors = ArrayList<String>()
             for (uri in uris) {
                 try {
-                    files.add(readPickedTextFile(context, uri))
+                    files.add(readPickedTextFile(context.applicationContext, uri))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

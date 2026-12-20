@@ -1,10 +1,12 @@
-/** Memory + disk cache for Voz smilie images (same URLs as web imgSrc). */
+/** Memory + controlled disk cache for Voz smilie images (same URLs as web imgSrc). */
 package app.tuivoz.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import app.tuivoz.TuiVozApp
+import app.tuivoz.cache.ContentCache
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Smilie
 import app.tuivoz.data.TuiVozApi
@@ -12,8 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -27,11 +27,21 @@ object SmilieCache {
             override fun sizeOf(key: String, value: Bitmap): Int = maxOf(1, value.byteCount / 1024)
         }
     }
-    private val locks = ConcurrentHashMap<String, Any>()
+    private val locks = Array(64) { Any() }
     private val queued = ConcurrentHashMap.newKeySet<String>()
     private val fallbacks = ConcurrentHashMap<String, String>()
     private val logicalSizes = ConcurrentHashMap<String, Pair<Int, Int>>()
     private val sharper = ConcurrentHashMap<String, String>()
+    private const val MAX_METADATA_ENTRIES = 4096
+    private const val MAX_PREFETCH_QUEUE = 256
+    private val prefetchLock = Any()
+    private val registerLock = Any()
+    @Volatile private var registeredSource: java.lang.ref.WeakReference<List<Smilie>>? = null
+
+    private fun <K, V> putMetadata(map: ConcurrentHashMap<K, V>, key: K, value: V) {
+        if (!map.containsKey(key) && map.size >= MAX_METADATA_ENTRIES) map.clear()
+        map[key] = value
+    }
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "tuivoz-smilies").apply { isDaemon = true }
     }
@@ -42,25 +52,35 @@ object SmilieCache {
             .build()
     }
 
+    private fun contentCache(): ContentCache? =
+        runCatching { TuiVozApp.graph.contentCache }.getOrNull()
+
+    private fun memoryKey(url: String): String = url.trim()
+
     fun cached(url: String): Bitmap? {
-        val key = url.trim()
+        val key = memoryKey(url)
         if (key.isEmpty()) return null
         val hit = memory.get(key)
         return hit?.takeIf { !it.isRecycled }
     }
 
     fun register(smilies: List<Smilie>) {
-        for (smilie in smilies) {
-            val url1x = smilie.imageUrl.trim()
-            if (!url1x.startsWith("https://data.voz.vn/")) continue
-            val url2x = smilie.imageUrl2x.trim()
-            val size = (smilie.width.takeIf { it > 0 } ?: 24) to (smilie.height.takeIf { it > 0 } ?: 24)
-            logicalSizes[url1x] = size
-            if (url2x.startsWith("https://data.voz.vn/")) {
-                logicalSizes[url2x] = size
-                fallbacks[url2x] = url1x
-                sharper[url1x] = url2x
+        if (registeredSource?.get() === smilies) return
+        synchronized(registerLock) {
+            if (registeredSource?.get() === smilies) return
+            for (smilie in smilies) {
+                val url1x = smilie.imageUrl.trim()
+                if (!url1x.startsWith("https://data.voz.vn/")) continue
+                val url2x = smilie.imageUrl2x.trim()
+                val size = (smilie.width.takeIf { it > 0 } ?: 24) to (smilie.height.takeIf { it > 0 } ?: 24)
+                putMetadata(logicalSizes, url1x, size)
+                if (url2x.startsWith("https://data.voz.vn/")) {
+                    putMetadata(logicalSizes, url2x, size)
+                    putMetadata(fallbacks, url2x, url1x)
+                    putMetadata(sharper, url1x, url2x)
+                }
             }
+            registeredSource = java.lang.ref.WeakReference(smilies)
         }
     }
 
@@ -73,31 +93,25 @@ object SmilieCache {
         return sharper[key] ?: key
     }
 
-    private fun diskFile(context: Context, url: String): File {
-        val dir = File(context.applicationContext.filesDir, "smilie_cache")
-        if (!dir.exists()) dir.mkdirs()
-        val digest = MessageDigest.getInstance("SHA-1").digest(url.toByteArray(Charsets.UTF_8))
-        val name = digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        return File(dir, name)
-    }
-
     private fun decode(bytes: ByteArray?): Bitmap? {
         if (bytes == null || bytes.isEmpty()) return null
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        if (bounds.outWidth.toLong() * bounds.outHeight > 16_000_000L) return null
+        return app.tuivoz.stickers.ImageCodec.decodeScaled(bytes, 512)
     }
 
-    private fun writeDisk(file: File, bytes: ByteArray) {
-        runCatching {
-            val dir = file.parentFile ?: return@runCatching
-            if (!dir.exists()) dir.mkdirs()
-            val tmp = File(dir, file.name + ".tmp")
-            tmp.writeBytes(bytes)
-            if (file.exists()) file.delete()
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+    /** Drops catalog-derived metadata after logout/base-URL change to release stale smilie lists. */
+    fun reset() {
+        synchronized(registerLock) {
+            registeredSource = null
         }
+        logicalSizes.clear()
+        fallbacks.clear()
+        sharper.clear()
+        queued.clear()
+        memory.evictAll()
     }
 
     private fun loadBlocking(
@@ -110,26 +124,38 @@ object SmilieCache {
         val key = url.trim()
         if (key.isEmpty()) return null
         cached(key)?.let { return it }
-        val lock = locks.computeIfAbsent(key) { Any() }
+        val lock = locks[(key.hashCode() and Int.MAX_VALUE) % locks.size]
         synchronized(lock) {
             cached(key)?.let { return it }
-            val file = diskFile(context, key)
-            if (file.isFile && file.length() > 0L) {
-                val bytes = runCatching { file.readBytes() }.getOrNull()
-                val diskBitmap = decode(bytes)
-                if (diskBitmap != null) {
-                    memory.put(key, diskBitmap)
-                    return diskBitmap
+            val cache = contentCache()
+            cache?.get(ContentCache.NAMESPACE_SMILIE, key)?.let { disk ->
+                decode(disk.bytes)?.let { bitmap ->
+                    memory.put(key, bitmap)
+                    return bitmap
                 }
-                runCatching { file.delete() }
             }
             val fallback = fallbackUrl.trim().ifEmpty { fallbackFor(key) }
-            val bytes = fetch(apiBase, key, proxy)
-                ?: fallback.takeIf { it.isNotEmpty() && it != key }?.let { fetch(apiBase, it, proxy) }
-                ?: return null
+            if (fallback.isNotEmpty() && fallback != key) {
+                cache?.get(ContentCache.NAMESPACE_SMILIE, fallback)?.let { disk ->
+                    decode(disk.bytes)?.let { bitmap ->
+                        memory.put(key, bitmap)
+                        memory.put(fallback, bitmap)
+                        return bitmap
+                    }
+                }
+            }
+            var resolvedKey = key
+            var bytes = fetch(apiBase, resolvedKey, proxy)
+            if (bytes == null && fallback.isNotEmpty() && fallback != key) {
+                bytes = fetch(apiBase, fallback, proxy)
+                if (bytes != null) resolvedKey = fallback
+            }
             val bitmap = decode(bytes) ?: return null
-            writeDisk(file, bytes)
+            if (cache != null && cache.isEnabled) {
+                cache.put(ContentCache.NAMESPACE_SMILIE, resolvedKey, bytes, "image/*")
+            }
             memory.put(key, bitmap)
+            if (resolvedKey != key) memory.put(resolvedKey, bitmap)
             return bitmap
         }
     }
@@ -143,11 +169,15 @@ object SmilieCache {
     ): Bitmap? = withContext(Dispatchers.IO) { loadBlocking(context, apiBase, url, fallbackUrl, proxy) }
 
     fun prefetch(context: Context, apiBase: String, entries: List<Entry>, proxy: Boolean) {
+        if (entries.isEmpty()) return
         val appContext = context.applicationContext
         for (entry in entries) {
             val key = entry.url.trim()
             if (key.isEmpty() || cached(key) != null) continue
-            if (!queued.add(key)) continue
+            val accepted = synchronized(prefetchLock) {
+                if (queued.size >= MAX_PREFETCH_QUEUE) false else queued.add(key)
+            }
+            if (!accepted) continue
             executor.execute {
                 try {
                     loadBlocking(appContext, apiBase, key, entry.fallbackUrl, proxy)
@@ -170,7 +200,20 @@ object SmilieCache {
                 if (!res.isSuccessful) return null
                 val type = res.header("Content-Type").orEmpty()
                 if (type.isNotBlank() && !type.startsWith("image/")) return null
-                res.body?.bytes()
+                res.body?.byteStream()?.use { stream ->
+                    val maxBytes = 8L * 1024L * 1024L
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) return null
+                        out.write(buffer, 0, read)
+                    }
+                    out.toByteArray()
+                }
             }
         } catch (_: Exception) {
             null

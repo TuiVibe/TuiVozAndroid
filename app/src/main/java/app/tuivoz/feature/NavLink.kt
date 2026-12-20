@@ -18,8 +18,7 @@ sealed interface NavTarget {
     data object Login : NavTarget
 }
 
-private fun idFromSegment(segment: String): Long =
-    segment.substringAfterLast('.').toLongOrNull() ?: segment.toLongOrNull() ?: 0L
+private fun idFromSegment(segment: String): Long = segment.substringAfterLast('.').toLongOrNull() ?: segment.toLongOrNull() ?: 0L
 
 private fun joinUrl(base: String, raw: String): String {
     val clean = raw.trim()
@@ -103,7 +102,6 @@ suspend fun resolveNavTarget(api: TuiVozApi, rawUrl: String): NavTarget {
 
     val segments = uri.pathSegments.filter { it.isNotEmpty() }.toMutableList()
     if (segments.firstOrNull()?.equals("forum", ignoreCase = true) == true) segments.removeAt(0)
-
     var page = 1
     var pageFromPath = false
     uri.getQueryParameter("page")?.toIntOrNull()?.takeIf { it > 0 }?.let {

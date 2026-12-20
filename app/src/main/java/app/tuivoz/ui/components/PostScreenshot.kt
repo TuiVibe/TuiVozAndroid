@@ -35,6 +35,11 @@ object PostScreenshot {
         val dir = File(context.cacheDir, "post_screenshots").apply { mkdirs() }
         val file = File(dir, name)
         file.writeBytes(bytes)
+        val keepName = file.name
+        dir.listFiles()
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(20)
+            ?.forEach { old -> if (old.name != keepName) runCatching { old.delete() } }
         return file
     }
 

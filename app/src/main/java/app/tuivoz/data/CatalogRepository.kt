@@ -1,78 +1,72 @@
-/** Cached public catalogs (nodes, smilies, reactions). */
+/** In-memory public catalogs (nodes, smilies, reactions). API JSON is never stored on disk. */
 package app.tuivoz.data
 
-import app.tuivoz.core.Prefs
 import app.tuivoz.core.NodeCatalog
 import app.tuivoz.core.Reaction
 import app.tuivoz.core.Smilie
-import org.json.JSONObject
+import kotlinx.coroutines.sync.withLock
 
-class CatalogRepository(private val api: TuiVozApi, private val prefs: Prefs) {
-    private val ttlMs = 24L * 60L * 60L * 1000L
-    private var nodesMemory: NodeCatalog? = null
-    private var smiliesMemory: List<Smilie>? = null
-    private var reactionsMemory: List<Reaction>? = null
+class CatalogRepository(private val api: TuiVozApi) {
+    @Volatile private var nodesMemory: NodeCatalog? = null
+    @Volatile private var smiliesMemory: List<Smilie>? = null
+    @Volatile private var reactionsMemory: List<Reaction>? = null
+    private val loadLock = kotlinx.coroutines.sync.Mutex()
+    private val stateLock = Any()
+    private var generation = 0L
 
-    private fun cacheKey(key: String): String = "catalog_${api.baseUrl.hashCode()}_$key"
+    private inline fun currentGeneration(): Long = synchronized(stateLock) { generation }
 
-    private fun readCached(key: String): JSONObject? {
-        val raw = prefs.getString(cacheKey(key))
-        if (raw.isBlank()) return null
-        return try {
-            val wrapper = JSONObject(raw)
-            val t = wrapper.optLong("t")
-            if (System.currentTimeMillis() - t > ttlMs) return null
-            wrapper.optJSONObject("v")
-        } catch (_: Exception) {
-            null
+    private inline fun storeIfCurrent(gen: Long, store: () -> Unit) {
+        synchronized(stateLock) {
+            if (generation == gen) store()
         }
-    }
-
-    private fun storeCached(key: String, value: JSONObject) {
-        try {
-            prefs.putString(cacheKey(key), JSONObject().put("t", System.currentTimeMillis()).put("v", value).toString())
-        } catch (_: Exception) { }
     }
 
     suspend fun nodes(force: Boolean = false): NodeCatalog {
         if (!force) nodesMemory?.let { return it }
-        if (!force) readCached("nodes")?.let { cached ->
-            val parsed = NodeCatalog.from(cached)
-            nodesMemory = parsed
-            return parsed
+        return loadLock.withLock {
+            if (!force) nodesMemory?.let { return@withLock it }
+            val gen = currentGeneration()
+            val fresh = api.nodes()
+            val parsed = NodeCatalog.from(fresh)
+            storeIfCurrent(gen) { nodesMemory = parsed }
+            parsed
         }
-        val fresh = api.nodes()
-        storeCached("nodes", fresh)
-        return NodeCatalog.from(fresh).also { nodesMemory = it }
     }
 
     suspend fun smilies(force: Boolean = false): List<Smilie> {
         if (!force) smiliesMemory?.let { return it }
-        if (!force) readCached("smilies")?.let { cached ->
-            val parsed = Smilie.list(cached)
-            smiliesMemory = parsed
-            return parsed
+        return loadLock.withLock {
+            if (!force) smiliesMemory?.let { return@withLock it }
+            val gen = currentGeneration()
+            val fresh = api.smilies()
+            val parsed = Smilie.list(fresh)
+            storeIfCurrent(gen) { smiliesMemory = parsed }
+            parsed
         }
-        val fresh = api.smilies()
-        storeCached("smilies", fresh)
-        return Smilie.list(fresh).also { smiliesMemory = it }
     }
 
     suspend fun reactions(force: Boolean = false): List<Reaction> {
         if (!force) reactionsMemory?.let { return it }
-        if (!force) readCached("reactions")?.let { cached ->
-            val parsed = Reaction.list(cached)
-            reactionsMemory = parsed
-            return parsed
+        return loadLock.withLock {
+            if (!force) reactionsMemory?.let { return@withLock it }
+            val gen = currentGeneration()
+            val fresh = api.reactions()
+            val parsed = Reaction.list(fresh)
+            storeIfCurrent(gen) { reactionsMemory = parsed }
+            parsed
         }
-        val fresh = api.reactions()
-        storeCached("reactions", fresh)
-        return Reaction.list(fresh).also { reactionsMemory = it }
     }
 
     fun invalidate() {
-        nodesMemory = null
-        smiliesMemory = null
-        reactionsMemory = null
+        synchronized(stateLock) {
+            generation += 1
+            nodesMemory = null
+            smiliesMemory = null
+            reactionsMemory = null
+        }
+        app.tuivoz.bbcode.SmilieHtml.reset()
+        app.tuivoz.ui.components.SmilieCache.reset()
     }
 }
+

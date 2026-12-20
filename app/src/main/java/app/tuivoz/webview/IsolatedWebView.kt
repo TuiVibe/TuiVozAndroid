@@ -10,9 +10,13 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 
 object IsolatedWebView {
     private var activeCount = 0
@@ -24,8 +28,8 @@ object IsolatedWebView {
             if (activeCount == 0) {
                 val manager = CookieManager.getInstance()
                 savedAcceptCookie = runCatching { manager.acceptCookie() }.getOrNull()
-                runCatching { manager.setAcceptCookie(false) }
             }
+            runCatching { CookieManager.getInstance().setAcceptCookie(false) }
             activeCount += 1
         }
     }
@@ -43,6 +47,8 @@ object IsolatedWebView {
         }
     }
 
+    fun hasActiveWebViews(): Boolean = synchronized(lock) { activeCount > 0 }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Suppress("DEPRECATION")
     fun create(
@@ -57,11 +63,16 @@ object IsolatedWebView {
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = false
                     databaseEnabled = false
+                    setAppCacheEnabled(false)
                     cacheMode = WebSettings.LOAD_NO_CACHE
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) {
+                        runCatching { WebSettingsCompat.setServiceWorkersEnabled(this, false) }
+                    }
                     loadsImagesAutomatically = true
                     mediaPlaybackRequiresUserGesture = true
                     javaScriptCanOpenWindowsAutomatically = false
@@ -79,6 +90,9 @@ object IsolatedWebView {
                     setGeolocationEnabled(false)
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 }
+                runCatching { clearCache(true) }
+                runCatching { clearFormData() }
+                CookieManager.getInstance().setAcceptCookie(false)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                 webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
@@ -87,6 +101,17 @@ object IsolatedWebView {
                         if (request?.isForMainFrame == true) return true
                         val scheme = runCatching { Uri.parse(url).scheme?.lowercase() }.getOrNull()
                         return scheme != "http" && scheme != "https" && scheme != "about"
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val scheme = request?.url?.scheme?.lowercase()
+                        if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "data" || scheme == "blob") {
+                            return super.shouldInterceptRequest(view, request)
+                        }
+                        return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
                     }
                 }
                 configure(this)
@@ -99,22 +124,28 @@ object IsolatedWebView {
 
     fun destroy(webView: WebView?) {
         val view = webView ?: return
-        runCatching {
-            view.stopLoading()
-            view.webChromeClient = WebChromeClient()
-            view.webViewClient = WebViewClient()
-            view.loadUrl("about:blank")
-            view.clearHistory()
-            view.removeAllViews()
+        val appContext = view.context.applicationContext
+        var last = false
+        try {
+            runCatching {
+                view.onPause()
+                view.stopLoading()
+                view.webChromeClient = WebChromeClient()
+                view.webViewClient = WebViewClient()
+                view.loadUrl("about:blank")
+                view.clearHistory()
+                view.removeAllViews()
+                runCatching { view.clearFormData() }
+                runCatching { view.clearCache(true) }
+            }
+            (view.parent as? ViewGroup)?.removeView(view)
+            runCatching { view.destroy() }
+        } finally {
+            last = releaseStorageLock()
         }
-        runCatching {
-            view.clearFormData()
-        }
-        (view.parent as? ViewGroup)?.removeView(view)
-        val last = releaseStorageLock()
-        runCatching {
-            if (last) view.clearCache(true)
-            view.destroy()
+        if (last) {
+            runCatching { WebViewDatabase.getInstance(appContext).clearFormData() }
+            runCatching { WebViewDatabase.getInstance(appContext).clearHttpAuthUsernamePassword() }
         }
         Unit
     }

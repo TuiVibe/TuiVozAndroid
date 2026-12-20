@@ -159,9 +159,11 @@ data class Attachment(
 ) {
     val isImage: Boolean
         get() = !isVideo && !isAudio && (thumbnailUrl.isNotBlank() || width > 0 || height > 0 ||
-            Regex("\\.(jpe?g|png|gif|webp|avif|bmp|svg)$", RegexOption.IGNORE_CASE).containsMatchIn(filename))
+            IMAGE_EXTENSION.containsMatchIn(filename))
 
     companion object {
+        private val IMAGE_EXTENSION = Regex("\\.(jpe?g|png|gif|webp|avif|bmp|svg)$", RegexOption.IGNORE_CASE)
+
         fun from(o: JSONObject): Attachment = Attachment(
             attachmentId = o.long("attachment_id"),
             filename = o.str("filename"),

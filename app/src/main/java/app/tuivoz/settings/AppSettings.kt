@@ -39,6 +39,11 @@ data class AppSettings(
     val bannedUsers: String = "off",
     val fullNumbers: String = "off",
     val dataSaving: String = "auto",
+    val embedPlayback: String = "click",
+    val tempCacheEnabled: Boolean = true,
+    val tempCacheDays: Int = 7,
+    val tempCacheMaxMb: Int = 1000,
+    val ramPages: Int = 5,
     val vozSupport: Boolean = false,
     val reactorNames: Boolean = false,
     val proxyImages: Boolean = false,
@@ -82,6 +87,18 @@ object SettingsDefaults {
     val FULL_NUMBERS_LABELS = linkedMapOf("off" to "Tắt — rút gọn như voz.vn", "thread" to "Áp dụng cho bên trong thread", "all" to "Áp dụng cho toàn bộ app")
     val DATA_SAVING_MODES = listOf("auto", "on", "off")
     val DATA_SAVING_LABELS = linkedMapOf("auto" to "Tự động theo thiết bị", "on" to "Luôn bật", "off" to "Tắt")
+    val EMBED_PLAYBACK_MODES = listOf("click", "auto")
+    val EMBED_PLAYBACK_LABELS = linkedMapOf("click" to "Bấm để tải embed", "auto" to "Luôn chạy embed")
+    const val TEMP_CACHE_DAYS_MIN = 1
+    const val TEMP_CACHE_DAYS_MAX = 365
+    const val TEMP_CACHE_DAYS_DEFAULT = 7
+    const val TEMP_CACHE_MB_MIN = 10
+    const val TEMP_CACHE_MB_MAX = 10000
+    const val TEMP_CACHE_MB_STEP = 10
+    const val TEMP_CACHE_MB_DEFAULT = 1000
+    const val RAM_PAGES_MIN = 1
+    const val RAM_PAGES_MAX = 50
+    const val RAM_PAGES_DEFAULT = 5
     val SCROLL_MODES = listOf("on", "manual", "off")
     val SCROLL_LABELS = linkedMapOf("on" to "Bật", "manual" to "Kích hoạt theo người dùng yêu cầu", "off" to "Tắt")
     val ANON_MODES = listOf("off", "hide", "mimic")
@@ -151,6 +168,11 @@ object SettingsDefaults {
             bannedUsers = raw.str("bannedUsers").takeIf { it in BANNED_USER_MODES } ?: base.bannedUsers,
             fullNumbers = raw.str("fullNumbers").takeIf { it in FULL_NUMBERS_MODES } ?: base.fullNumbers,
             dataSaving = raw.str("dataSaving").takeIf { it in DATA_SAVING_MODES } ?: base.dataSaving,
+            embedPlayback = raw.str("embedPlayback").takeIf { it in EMBED_PLAYBACK_MODES } ?: base.embedPlayback,
+            tempCacheEnabled = if (raw.has("tempCacheEnabled")) raw.bool("tempCacheEnabled") else base.tempCacheEnabled,
+            tempCacheDays = raw.int("tempCacheDays", TEMP_CACHE_DAYS_DEFAULT).coerceIn(TEMP_CACHE_DAYS_MIN, TEMP_CACHE_DAYS_MAX),
+            tempCacheMaxMb = raw.int("tempCacheMaxMb", TEMP_CACHE_MB_DEFAULT).coerceIn(TEMP_CACHE_MB_MIN, TEMP_CACHE_MB_MAX),
+            ramPages = raw.int("ramPages", RAM_PAGES_DEFAULT).coerceIn(RAM_PAGES_MIN, RAM_PAGES_MAX),
             vozSupport = raw.bool("vozSupport"),
             reactorNames = raw.bool("reactorNames"),
             proxyImages = raw.bool("proxyImages"),
@@ -180,6 +202,11 @@ object SettingsDefaults {
             "bannedUsers" to s.bannedUsers,
             "fullNumbers" to s.fullNumbers,
             "dataSaving" to s.dataSaving,
+            "embedPlayback" to s.embedPlayback,
+            "tempCacheEnabled" to s.tempCacheEnabled,
+            "tempCacheDays" to s.tempCacheDays,
+            "tempCacheMaxMb" to s.tempCacheMaxMb,
+            "ramPages" to s.ramPages,
             "vozSupport" to s.vozSupport,
             "reactorNames" to s.reactorNames,
             "proxyImages" to s.proxyImages,

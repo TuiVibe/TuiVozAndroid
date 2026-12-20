@@ -40,10 +40,10 @@ TuiVozApp (Application)
   ├─ AppGraph (manual dependency graph)
   │    ├─ Prefs (non-secret SharedPreferences)
   │    ├─ SecureSessionStore (Android Keystore AES/GCM token)
-  │    ├─ TuiVozApi (all /api/v1 calls, OkHttp)
+  │    ├─ TuiVozApi (all /api/v1 calls, OkHttp, RAM page cache)
   │    ├─ AppState (session, accounts, unread counts)
   │    ├─ AuthRepository (PKCE login/exchange)
-  │    ├─ CatalogRepository (nodes/smilies/reactions cache)
+  │    ├─ CatalogRepository (in-memory nodes/smilies/reactions)
   │    ├─ SettingsStore / FilterStore / StickerStore (StateFlow + JSON)
   │    └─ ...
   └─ ...
@@ -94,6 +94,7 @@ Thin OkHttp client for all `/api/v1/*` endpoints exposed by TuiVoz. Responsibili
 - Multipart helpers for attachments and pik.vn upload.
 - OAuth helpers: `/auth/pkce`, `/auth/authorize`, `/auth/exchange`, `/auth/status`, `/auth/switch`, `/auth/logout`.
 - Endpoint groups: forums/threads/posts, attachments, conversations/messages, alerts, users/profile wall, search, analytics/media, forum proxy helpers (`keep-alive`, `session`, `support/beacon`, `support/sam-telemetry`).
+- Thread page payloads (`thread(id, page)` and `threadPosts(id, page)`) are checked against the in-memory `PageRamCache` (LRU of the configured number of pages, default 5) before making a network request. The cache is keyed by API host + active account + thread + page; it is never persisted to disk. Mutations invalidate affected thread/post entries, and auth changes clear the cache. When the configured page count is exceeded, the least-recently-used page is dropped and reloads from the network (images may still use the disk cache).
 
 All methods return a `JSONObject` (already unwrapped `data`).
 
@@ -111,13 +112,13 @@ All methods return a `JSONObject` (already unwrapped `data`).
 
 ### `data/CatalogRepository.kt`
 
-Caches public catalogs in memory and SharedPreferences JSON for 24 hours:
+Caches public catalogs in memory for the current session only (API JSON is never stored on disk):
 
 - `/api/v1/nodes`
 - `/api/v1/smilies`
 - `/api/v1/reactions`
 
-Cache keys include `api.baseUrl.hashCode()` so switching servers does not reuse another host's catalog. `invalidate()` clears memory cache.
+Cache keys separated per API base URL? No disk cache; memory cache is cleared when server changes via `invalidate()`.
 
 ### `data/Lookup.kt`
 
@@ -141,7 +142,7 @@ Domain models parsed from API JSON:
 
 ### `core/Prefs.kt` & `core/SecureSessionStore.kt`
 
-- `Prefs`: non-secret preferences (`base_url`, `forum_cookie`, catalog cache, worker counters).
+- `Prefs`: non-secret preferences (`base_url`, `forum_cookie`, worker counters).
 - `SecureSessionStore`: AES/GCM encryption with key in Android Keystore; stores only session token in private SharedPreferences; removes corrupted ciphertext automatically.
 
 ### `core/AppGraph.kt`
@@ -200,7 +201,7 @@ Manual service locator shared by app and worker:
 
 - `SettingsDisplayTabs.kt`
   - `AppearanceSettingsTab` — theme, font, post/UI font scale sliders.
-  - `SystemSettingsTab` — TuiVoz API host (`Link TuiVoz`, normalized and saved), infinite scroll, data saving, banned users, full numbers, feature switches, anonymous mode/mimic.
+  - `SystemSettingsTab` — TuiVoz API host (`Link TuiVoz`, normalized and saved), infinite scroll, data saving, embed playback, cache manager (`Quản lí bộ nhớ tạm` with *Bật lưu bộ nhớ tạm* default, retention days default 7, max MB default 1000; *Tắt lưu bộ nhớ tạm* clears disk cache and uses memory only; API JSON is never written to disk), RAM manager (`Quản lí bộ nhớ ram`, *Số lượng trang lưu trong bộ nhớ ram* default 5; thread page API payloads kept in an in-memory LRU and trimmed when limit changes), banned users, full numbers, feature switches, anonymous mode/mimic.
 - `SettingsToolsTabs.kt`
   - `ShortcutsSettingsTab` — add/reorder/delete nav shortcuts.
   - `FiltersSettingsTab` — filter list, enable/reorder/edit/delete + `FilterEditorDialog`.
@@ -209,7 +210,7 @@ Manual service locator shared by app and worker:
 - `SettingsDataTabs.kt`
   - `BackupSettingsTab` — backup/restore JSON via reusable `files/DeviceFiles.kt` picker module, covers settings, filters, albums, recent stickers.
   - `AccountSettingsTab` — account switch/logout.
-- `SettingsWidgets.kt` — `SectionTitle`, `OptionRow`, `SettingSwitch`, `SizeSlider`.
+- `SettingsWidgets.kt` — `SectionTitle`, `OptionRow`, `SettingSwitch`, `SizeSlider`, `CacheNumberRow`.
 - `feature/FilterEditorDialog.kt` — web filter editor port: scopes, actions, color presets, join modes, conditions, URL rules, validation.
 - `feature/StickerManagerScreen.kt` — `StickerManagerPanel` composable (no route) rendered inside Settings → Sticker; shared `ReorderButton`, shared JSON parse/serialize helpers.
 
@@ -217,7 +218,7 @@ Manual service locator shared by app and worker:
 
 - `ui/components/Common.kt` — `Block`, `TvButton`, `LoadingBox`, `ErrorBox`, `EmptyBox`, `Avatar`, `TvImage`, `PaginationBar`, `ReorderButton`, `toast`, `openUrl`, `parseHexColor`, `UserBadges`, `tvColors`, `uiSp`. `UserBadges` renders `User.banners` (`text`, `background`, `color`) like web `lib/userBadges.js`, with the `tayto` background override `#dfe7f6` and default foreground `#23497b`.
 - `ui/components/PostCard.kt` — TuiVoz-style post card (dates/numbers via `Fmt`, images via `Fmt.postImageUrl`). Shows `userTitle` and user badges (`UserBadges`, matching web post `message-userMeta`). Inline body images (including quotes/spoilers) and image attachments share the web-style `GalleryOverlay` lightbox (counter, swipe, double-tap/buttons zoom, download to Downloads/TuiVoz); signature images are excluded. Non-image attachments ("Tệp đính kèm" `.zip`, `.apk`, ...) use `rememberSaveAttachment`: tap opens Android save picker, then downloads through the API and writes to the chosen URI. When `reactorNames` setting is on and data saving is off, posts with reactions show the web `reactionsBar` strip below the action bar: distinct reaction icons, up to 6 usernames (tap opens profile), "và N người khác", tap strip opens full reactor dialog. Each post scrapes `/api/v1/posts/{id}/reactions` once lazily (ThreadScreen `reactorStrips` cache, invalidated on react).
-- `data/BannedUsers.kt` + `ui/components/BannedMark.kt` — mirror web `lib/bannedUsers.js` for `bannedUsers` setting. Checks `/api/v1/users/{id}/profile-posts` (XenForo API) and marks banned only when upstream returns error code `this_users_profile_is_not_available`; `member_limits_viewing_profile` counts as not banned; other errors (including 429 throttle) stay uncached. Verdicts cached 7 days in SharedPreferences (`tuivoz_banned`). Modes: `off` no calls, `smart` only on member card/profile, `all` bulk for visible usernames whose payload doesn't already prove a visible profile (`is_staff` false and `can_view_profile`/`can_view_profile_posts` both false). Strikethrough applies to post authors, thread starters, profile header, wall posts/comments, and member card shows "Tài khoản đã bị ban".
+- `data/BannedUsers.kt` + `ui/components/BannedMark.kt` — mirror web `lib/bannedUsers.js` for `bannedUsers` setting. Checks `/api/v1/users/{id}/profile-posts` (XenForo API) and marks banned only when upstream returns error code `this_users_profile_is_not_available`; `member_limits_viewing_profile` counts as not banned; other errors (including 429 throttle) stay uncached. Verdicts cached 7 days in memory only (not stored on disk). Modes: `off` no calls, `smart` only on member card/profile, `all` bulk for visible usernames whose payload doesn't already prove a visible profile (`is_staff` false and `can_view_profile`/`can_view_profile_posts` both false). Strikethrough applies to post authors, thread starters, profile header, wall posts/comments, and member card shows "Tài khoản đã bị ban".
 - `ui/components/Form.kt` — shared `tvFieldColors()`, `TvTextField`, `ChoiceChip`, `TvDropdown`.
 - `ui/components/BbCodeView.kt` — HTML rendering via `TextView` + `Html.fromHtml` with custom Coil `ImageGetter`; image proxy/attachment URL resolution; sized `[IMG width/size]` image blocks; BBCode fallback from `BbCode.fallbackHtml`. Post image taps open `GalleryOverlay` (all body images in order, `enableGallery = false` for signatures), matching web `ui/lightbox.js`. When `imageDownload` setting is on, large post images (not signatures/smilies/unfurl) get a top-right download button that saves to Downloads/TuiVoz (static WebP converted to JPG; attachment filenames resolved via `/api/v1/attachments/{id}`). Gallery download button uses `ImageDownloader.downloadToDownloads` for both inline and extra attachments.
 - `ui/components/GalleryOverlay.kt` — full-screen image lightbox matching web `ui/lightbox.js`: dark overlay, `1 / N` counter, prev/next buttons on wide screens, horizontal swipe, double-tap and toolbar zoom (1–6x), drag pan when zoomed, close via `×`/back, download button (`ic_download` → green `ic_check`, toast "Đã tải ảnh.") saving via `ImageDownloader`.
@@ -225,7 +226,7 @@ Manual service locator shared by app and worker:
 - `ui/components/Editor.kt` — BBCode toolbar, gallery image picker (READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE) with pik.vn upload, visual editor mode toggle, preview toggle (`ic_ed_preview`) rendering the full BBCode via `BbCodeView` with the post's attachment map, attachment picker (`rememberPickDeviceFile` from `files/AttachmentFiles.kt`) / upload / delete, smilie/sticker insertion. `postAttachments` is passed to the visual editor and preview so `[ATTACH]` ids from the edited post or other loaded posts resolve like web's attachment registry (falling back to `/api/attachment-download?id=...`).
 - `ui/components/EditorVisual.kt` — web-style visual editor using Android `EditText` + `ImageSpan`; renders `[IMG]`, resizable `[ATTACH]` attachment images (attachment map / fallback download URL; non-image attachments stay raw BBCode), stickers, and Voz smilie codes inline (cached bitmaps), selection overlay with dashed border/handles/badge, drag-to-resize and width dialog, source BBCode mode toggle. Resizing folds width/height back into the original tag via `BbCode.mediaBbcode` (`[ATTACH ...]id[/ATTACH]` preserves non-size attrs/id like web `sizedAttrs`) and clamps oversized images to the editor width.
 - `ui/components/EditorPickers.kt` — smilie picker dialog (Voz-only catalog, 2x sharp thumbnails, prefetch) and sticker picker dialog (recent + albums).
-- `ui/components/SmilieCache.kt` — memory LruCache + disk cache (`filesDir/smilie_cache`) + background prefetch for Voz smilie bitmaps; resolves 2x URLs to 1x fallback and logical sizes.
+- `ui/components/SmilieCache.kt` — bounded memory LruCache + system-clearable disk cache (`cacheDir/tuivoz_content_cache`, namespace `smilie`) + bounded background prefetch for Voz smilie bitmaps; resolves 2x URLs to 1x fallback and logical sizes. Metadata maps are capped and fetches are capped at 8 MB.
 - `bbcode/BbCode.kt` — quote stripping, quote block, attachment/image BBCode, `mediaTags` IMG+ATTACH parser, `mediaBbcode` resized-tag writer, inline attachment IDs, full signature/BBCode → HTML fallback renderer (`[QUOTE]` author names, `[USER]`, `[ATTACH]` images incl. size hints, spoilers, tables, alignment, lists, code, media links).
 - `bbcode/SmilieHtml.kt` — inline smilie-code → `img.smilie` HTML injection (same tokenizer/word-boundary rules as web `lib/smilies.js`, entity-aware offsets). Emits 2x data.voz.vn URLs with logical `#tv=WxH` marker stripped before HTML rendering; `BbCodeView` renders smilies through `SmilieCache` with fixed logical size so 2x bitmaps stay sharp without rendering twice as large.
 
@@ -234,14 +235,31 @@ Manual service locator shared by app and worker:
 - `webview/WebView.kt` — `BaseWebViewScreen`: shared toolbar, error/retry row, back handling, WebView recycling. Accepts `profileAccountId` (real account) and `profileGuest` (signed-out forum session).
 - `webview/WebProfiles.kt` — per-account cookie + localStorage isolation with generation guards; guest profile uses slot `0` and writes `prefs.forumCookie`.
 - `webview/OAuthWebViewScreen.kt` — OAuth flow; intercepts `vozma26://oauth` and the HTTPS `/oauth-callback` proxy route.
-- `webview/IsolatedWebView.kt` — no-storage WebView factory/destroy for post media embeds: JavaScript enabled, DOM storage/database/form data/file+content access/third-party cookies/cache disabled, cookies globally suppressed while active (previous accept-cookie state restored), main-frame navigation and non-http(s) subresources blocked; destroy stops loading, clears clients/history/form data/views/cache and calls `destroy()`.
-- `webview/EmbedWebView.kt` — reusable `EmbedWebView` + `EmbedHost`: loads sandboxed `data:` wrapper iframe HTML matching web `media.js` (`sandbox`, `referrerpolicy`, `allow`, `allowfullscreen`), fills assigned slot; creates WebView only when composable active + lifecycle STARTED, destroys on STOP/DESTROY/dispose.
+- `webview/IsolatedWebView.kt` — no-storage WebView factory/destroy for post media embeds: JavaScript enabled, DOM storage/database/form data/autofill/app cache/HTML disk cache/file+content access/third-party cookies/service workers disabled (`cacheMode = LOAD_NO_CACHE`, disk cache and form data cleared on create and destroy), cookies globally suppressed while any embed is active (previous accept-cookie state restored), main-frame navigation and non-http(s)/data/blob subresources blocked; destroy pauses/stops loading, clears clients/history/form data/cache/views and calls `destroy()`, then clears WebView form/auth database when last embed closes. No embed WebView is ever stored in `PageRamCache` or any long-lived state.
+- `webview/EmbedWebView.kt` — reusable `EmbedWebView` + `EmbedHost`: loads sandboxed wrapper iframe HTML matching web `media.js` (`sandbox`, `referrerpolicy`, `allow`, `allowfullscreen`), fills assigned slot; creates WebView only when composable `active` + lifecycle STARTED, destroys on `active=false`/STOP/DESTROY/dispose. Settings → Hệ thống → *Embed trong bài viết* defaults to *Bấm để tải embed* (tap-to-load placeholder) with option *Luôn chạy embed*.
 
 ### Post media embeds
 
-- `ui/components/BbCodeView.kt` parses `bbMediaWrapper` / `data-media-site-id`, standalone iframes, Facebook `.fb-video`, Wiki `[MEDIA]` fallback divs, and Douyin direct/short anchors. Supported: YouTube/YouTube-nocookie, Vimeo, Dailymotion, Facebook, Spotify, SoundCloud, TikTok, Douyin, X/Twitter, Reddit, Imgur (sizes match web `media.css`), Flickr oEmbed via `/api/v1/oembed`, and Douyin short-link resolve via `/api/v1/douyin`. Unbuildable embeds fall back to source links; Douyin links under data saving stay links.
-- Data saving mirrors web `VIDEO_SITES`: YouTube, Vimeo, TikTok, Facebook and Twitter show a tap-to-load placeholder; Douyin direct/short links stay placeholders and skip `/api/v1/douyin`. Other content embeds load immediately.
-- `LocalScreenActive` (`ui/components/Common.kt`, provided by `feature/TuiVozRoot.kt` for hidden nav entries) and lifecycle handling ensure hidden screens/page/thread/app background destroy embed WebViews and free memory.
+- `ui/components/BbCodeView.kt` parses `bbMediaWrapper` / `data-media-site-id`, standalone iframes, Facebook `.fb-video`, Wiki `[MEDIA]` fallback divs, and Douyin direct/short anchors. Supported: YouTube/YouTube-nocookie, Vimeo, Dailymotion, Facebook, Spotify, SoundCloud, TikTok, Douyin, X/Twitter, Reddit, Imgur (sizes match web `media.css`), Flickr oEmbed via `/api/v1/oembed`, and Douyin short-link resolve via `/api/v1/douyin`. Unbuildable embeds fall back to source links.
+- The *Embed trong bài viết* setting (Hệ thống) defaults to *Bấm để tải embed* (placeholder requires a tap before creating the WebView) and can be switched to *Luôn chạy embed* (loads immediately). It applies to all WebView embed types, including Douyin short links. Flickr oEmbed loads as a normal image.
+- `LocalScreenActive` (`ui/components/Common.kt`, provided by `feature/TuiVozRoot.kt` for hidden nav entries and pending page swaps) and lifecycle handling ensure hidden screens/page/thread/app background destroy embed WebViews and free memory. `PageRamCache` only stores thread/post JSON payloads; no WebView or embed runtime object is ever cached.
+
+### Memory and leak hardening
+
+- `cache/PageRamCache.kt` — bounded in-memory LRU; uses request sequencing, mutation versions, stale-response rejection, and sibling invalidation after post/thread mutations. `ramPages` default 5, clamped 1–50.
+- `cache/ContentCache.kt` — disk cache in `applicationContext.cacheDir/tuivoz_content_cache` (system-clearable); TTL/size pruning, atomic writes, bounded 64 MB reads/writes, 16 MB memory fallback LRU. API JSON is never stored on disk.
+- `cache/ContentCacheImageFetcher.kt` — Coil disk cache disabled globally; images fetched through `ContentCache` or memory-only fallback; streaming response cap 64 MB.
+- `ui/components/BbCodeView.kt` — image cache is per-composition, capped at 96 drawables and cleared when screen is inactive; HTML image loading uses application context, rejects data images > 8 MB, and data-image decodes use scaled `ImageCodec` (max 1280 px); detached views are ignored.
+- `ui/components/GalleryOverlay.kt` — data-image decode guarded at 8 MB and scaled to 1920 px.
+- `ui/components/ImageDownloader.kt` — downloads run on IO and return false on network failure; WebP conversion checks dimensions/pixels (max 16M px) before decode; data images capped at 16 MB.
+- `ui/components/EditorVisual.kt` — shared daemon image pool, editor state disposal guards, bitmap cache eviction on last editor close, release clears backing bitmaps, data images scaled through `ImageCodec`.
+- `ui/components/PostScreenshot.kt` — cache keeps at most 20 recent screenshots; export encodes defensively and recycles intermediate bitmaps.
+- `ui/components/SmilieCache.kt` — bounded memory cache and metadata maps, 8 MB fetch cap, bounded prefetch queue.
+- `ui/components/Common.kt` — `TvImage` data-image guard (8 MB) with scaled decode; all Coil requests use application context.
+- `data/TuiVozApi.kt` — JSON responses capped at 16M chars; image/attachment downloads capped at 64 MB.
+- `stickers/StickerServices.kt` — reads/uploads capped (16 MB raw image, 12 MB upload, 16K px guard); bitmaps recycled after encoding.
+- `data/BannedUsers.kt` — bounded verdict cache (512 entries, TTL 7 days), in-flight coalescing, rate-limit toast once.
+- `data/CatalogRepository.kt` — in-memory catalogs only; generation guards prevent stale writes after `invalidate()`.
 
 ### Shared helpers (use these instead of re-implementing)
 
@@ -300,7 +318,7 @@ Ported from web filter logic:
 
 ### Settings & theme
 
-Defaults mirror TuiVoz web: theme modes, fonts, 80–200% scales in 5% steps, infinite scroll, data saving, banned user mode, full numbers, feature toggles, anonymous mode/mimic, shortcuts, filters, stickers. Settings persist locally only.
+Defaults mirror TuiVoz web: theme modes, fonts, 80–200% scales in 5% steps, infinite scroll, data saving, banned user mode, full numbers, feature toggles, anonymous mode/mimic, shortcuts, filters, stickers. Settings persist locally only. RAM page cache size (`ramPages`, default 5) is persisted with settings; its cached data lives only in memory and is lost when the app closes.
 
 Data saving (`core/DataSaving.kt`, `DataSavingMonitor`) has three modes: `on` (always), `off`, and `auto`. Auto follows Android network state: active when the active network transport is cellular (4G/5G) or when Android's system Data Saver (`restrictBackgroundStatus`) is enabled; WiFi stays inactive. A `ConnectivityManager.NetworkCallback` updates `StateFlow` on network changes; a one-time toast fires on auto activation. While active: `TuiVozRoot` skips support beacons, avatars use the small (`s`) variant, and post/signature/quote images and attachment previews swap to `thumbnail_url` via `dataSavingSafeImageSrc` (plain 1x thumbnail, original opens on tap).
 
@@ -331,6 +349,10 @@ TuiVozAndroid/
 │       │   ├── bbcode/
 │       │   │   ├── BbCode.kt
 │       │   │   └── SmilieHtml.kt
+│       │   ├── cache/
+│       │   │   ├── ContentCache.kt
+│       │   │   ├── ContentCacheImageFetcher.kt
+│       │   │   └── PageRamCache.kt
 │       │   ├── core/
 │       │   │   ├── AppGraph.kt
 │       │   │   ├── Cookies.kt
@@ -489,11 +511,12 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
   - `FilterEngine` regex cache now supports nullable compiled regex values safely.
   - `ProfilePost.latestComments` parses both object-map and array shapes.
   - `NodeCatalog.children()` shared instead of duplicated tree logic.
-  - Catalog cache separated per API base URL and invalidated on server change.
+  - Catalog cache is in-memory only and invalidated on server change.
   - `PikUploader` SHA-256 hex formatting uses `Locale.US` and masks bytes.
   - Backup restore now restores recent stickers too.
   - First-run host setup strips pasted long TuiVoz links to their origin; host is editable later in Settings → Hệ thống.
   - Shared form colors/controls, editor pickers, settings tabs, thread dialogs, and lookup helpers extracted into focused files.
+  - Cache and memory pass: page RAM cache race/invalidation fixes, bounded disk/RAM caches, Coil disk cache disabled, isolated embed WebView teardown, editor/thread/screenshot cleanup, data-image size guards and scaled decodes, bitmap recycle and streaming size caps across API, downloads, smilies, images, and sticker services. Build/test execution was unavailable in this environment (no Gradle wrapper/SDK), so changes were verified statically (delimiter balance, imports, call-site review).
 
 ---
 
@@ -504,3 +527,4 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
 - Some web-only HTML proxy features (advanced search HTML, supporter `xfmg.php`, SAM telemetry UI) are only exposed as TuiVoz API calls/links, not full web pages.
 - Bundled fonts converted from TuiVoz web WOFF2 files; selection applies to Compose UI, inputs, editor, and post body.
 - API base URL is configurable; token/session state is tied to the current server.
+- Sticker albums/recent persist per-web limits (`MAX_BASE64` 20M chars, `MAX_IMAGES` 500, `MAX_RECENT` 30) inside `SharedPreferences`; a user importing many large base64 stickers can still create large preference values. Per-item guards exist, but moving sticker payloads to files/DB would be required to strictly bound total storage.

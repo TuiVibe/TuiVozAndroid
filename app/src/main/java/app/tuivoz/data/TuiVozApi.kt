@@ -2,6 +2,7 @@
 package app.tuivoz.data
 
 import android.net.Uri
+import app.tuivoz.cache.PageRamCache
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Prefs
 import app.tuivoz.core.SecureSessionStore
@@ -33,7 +34,11 @@ data class DownloadedImage(val bytes: ByteArray, val contentType: String, val fi
 
 data class DownloadedFile(val bytes: ByteArray, val contentType: String, val filename: String = "")
 
-class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
+class TuiVozApi(
+    val prefs: Prefs,
+    private val secure: SecureSessionStore,
+    private val pageCache: PageRamCache? = null
+) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -118,7 +123,17 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
             throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
         }
         response.use { res ->
-            val text = res.body?.string().orEmpty()
+            val text = res.body?.charStream()?.use { reader ->
+                val maxChars = 16 * 1024 * 1024
+                val out = StringBuilder(minOf(maxChars, 64 * 1024))
+                val buffer = CharArray(8192)
+                while (out.length < maxChars) {
+                    val read = reader.read(buffer, 0, minOf(buffer.size, maxChars - out.length))
+                    if (read <= 0) break
+                    out.append(buffer, 0, read)
+                }
+                out.toString()
+            }.orEmpty()
             res.header("X-Voz-Session")?.takeIf { it.isNotBlank() }?.let { rotated ->
                 token = rotated
             }
@@ -172,6 +187,7 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
         // Keep existing session (accounts) when adding/re-authing an account.
         val data = request("/api/v1/auth/exchange", "POST", body = JSONObject().put("code", code).put("verifier", verifier), auth = true)
         data.str("token").takeIf { it.isNotBlank() }?.let { token = it }
+        clearPageCache()
         return data
     }
 
@@ -184,6 +200,7 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
     suspend fun switchAccount(userId: Long): JSONObject {
         val data = request("/api/v1/auth/switch", "POST", body = JSONObject().put("user_id", userId))
         data.str("token").takeIf { it.isNotBlank() }?.let { token = it }
+        clearPageCache()
         return data
     }
 
@@ -192,6 +209,7 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
         val data = request("/api/v1/auth/logout", "POST", body = body)
         val newToken = data.str("token").takeIf { it.isNotBlank() }
         if (newToken != null) token = newToken else if (userId == null || data.optBoolean("loggedOut", false)) token = null
+        clearPageCache()
         return data
     }
 
@@ -228,30 +246,70 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
             }
         )
 
-    suspend fun thread(id: Long, page: Int = 1): JSONObject =
-        request("/api/v1/threads/$id", query = mapOf("page" to page))
+    suspend fun thread(id: Long, page: Int = 1, force: Boolean = false): JSONObject {
+        val key = pageCacheKey(id, page)
+        if (!force) pageCache?.getThread(key)?.let { return it }
+        val cache = pageCache
+        val version = cache?.version()
+        val requestId = cache?.nextRequestId()
+        val result = request("/api/v1/threads/$id", query = mapOf("page" to page))
+        cache?.putThread(key, result, id, version, requestId)
+        return result
+    }
 
     suspend fun threadMeta(id: Long): JSONObject = request("/api/v1/threads/$id/meta")
-    suspend fun threadPosts(id: Long, page: Int = 1): JSONObject = request("/api/v1/threads/$id/posts", query = mapOf("page" to page))
+    suspend fun threadPosts(id: Long, page: Int = 1, force: Boolean = false): JSONObject {
+        val key = pageCacheKey(id, page)
+        if (!force) pageCache?.getPosts(key)?.let { return it }
+        val cache = pageCache
+        val version = cache?.version()
+        val requestId = cache?.nextRequestId()
+        val result = request("/api/v1/threads/$id/posts", query = mapOf("page" to page))
+        cache?.putPosts(key, result, id, version, requestId)
+        return result
+    }
+
+    fun invalidateThreadCache(id: Long) {
+        pageCache?.invalidateThread(id)
+    }
+
+    fun invalidatePostCache(id: Long) {
+        pageCache?.invalidatePost(id)
+    }
+
+    fun clearPageCache() {
+        pageCache?.clear()
+    }
+
+    private fun pageCacheKey(threadId: Long, page: Int): String =
+        "${baseUrl.trimEnd('/')}|acct:${prefs.activeAccountId}|thread:$threadId|page:$page"
 
     suspend fun updateThread(id: Long, fields: JSONObject): JSONObject =
-        request("/api/v1/threads/$id", "POST", body = fields)
+        request("/api/v1/threads/$id", "POST", body = fields).also { invalidateThreadCache(id) }
 
     suspend fun moveThread(id: Long, targetNodeId: Long, starterAlert: Boolean = false): JSONObject =
         request("/api/v1/threads/$id/move", "POST", body = JSONObject().put("target_node_id", targetNodeId).put("starter_alert", starterAlert))
+            .also { invalidateThreadCache(id) }
 
     suspend fun deleteThread(id: Long, starterAlert: Boolean? = null, hardDelete: Boolean? = null): JSONObject {
         val query = LinkedHashMap<String, Any?>()
         if (starterAlert != null) query["starter_alert"] = starterAlert
         if (hardDelete != null) query["hard_delete"] = hardDelete
-        return request("/api/v1/threads/$id", "DELETE", query = query)
+        return request("/api/v1/threads/$id", "DELETE", query = query).also { invalidateThreadCache(id) }
     }
 
     suspend fun markThreadRead(id: Long, date: Long): JSONObject =
-        request("/api/v1/threads/$id/mark-read", "POST", body = JSONObject().put("date", date))
+        request("/api/v1/threads/$id/mark-read", "POST", body = JSONObject().put("date", date)).also {
+            pageCache?.patchThread(id) { thread ->
+                thread.put("is_unread", false)
+                thread.put("visitor_read_date", date)
+            }
+        }
 
     suspend fun watchThread(id: Long, watch: Boolean): JSONObject =
-        request("/api/v1/threads/$id/watch", "POST", body = JSONObject().put("state", if (watch) "watch" else "unwatch"))
+        request("/api/v1/threads/$id/watch", "POST", body = JSONObject().put("state", if (watch) "watch" else "unwatch")).also {
+            pageCache?.patchThread(id) { thread -> thread.put("is_watching", watch) }
+        }
 
     // ── Posts ──────────────────────────────────────────────────────────
     suspend fun post(id: Long): JSONObject = request("/api/v1/posts/$id")
@@ -263,7 +321,7 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
                 put("message", message)
                 if (!attachmentKey.isNullOrBlank()) put("attachment_key", attachmentKey)
             }
-        )
+        ).also { invalidateThreadCache(threadId) }
 
     suspend fun editPost(id: Long, message: String, extra: JSONObject? = null): JSONObject {
         val body = JSONObject().put("message", message)
@@ -274,19 +332,21 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
                 body.put(key, extra.get(key))
             }
         }
-        return request("/api/v1/posts/$id", "POST", body = body)
+        return request("/api/v1/posts/$id", "POST", body = body).also { invalidatePostCache(id) }
     }
 
     suspend fun deletePost(id: Long, query: Map<String, Any?> = emptyMap()): JSONObject =
-        request("/api/v1/posts/$id", "DELETE", query = query)
+        request("/api/v1/posts/$id", "DELETE", query = query).also {
+            pageCache?.invalidatePostThread(id, query["thread_id"]?.toString()?.toLongOrNull())
+        }
 
     suspend fun react(postId: Long, reactionId: Int): JSONObject =
-        request("/api/v1/posts/$postId/react", "POST", body = JSONObject().put("reaction_id", reactionId))
+        request("/api/v1/posts/$postId/react", "POST", body = JSONObject().put("reaction_id", reactionId)).also { invalidatePostCache(postId) }
 
     suspend fun postReactions(postId: Long): JSONObject = request("/api/v1/posts/$postId/reactions")
 
     suspend fun bookmarkPost(postId: Long, bookmark: Boolean): JSONObject =
-        request("/api/v1/posts/$postId/bookmark", "POST", body = JSONObject().put("state", if (bookmark) "bookmark" else "unbookmark"))
+        request("/api/v1/posts/$postId/bookmark", "POST", body = JSONObject().put("state", if (bookmark) "bookmark" else "unbookmark")).also { invalidatePostCache(postId) }
 
     suspend fun reportPost(postId: Long, message: String): JSONObject =
         request("/api/v1/posts/$postId/report", "POST", body = JSONObject().put("message", message))
@@ -464,7 +524,20 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
             if (!res.isSuccessful || !type.startsWith("image/")) {
                 throw ApiException("image_download_failed", "Không tải được ảnh.", res.code)
             }
-            val bytes = res.body?.bytes() ?: throw ApiException("image_download_failed", "Ảnh rỗng.", res.code)
+            val bytes = res.body?.byteStream()?.use { stream ->
+                val maxBytes = 64L * 1024L * 1024L
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) throw ApiException("image_download_failed", "Ảnh quá lớn.", res.code)
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            } ?: throw ApiException("image_download_failed", "Ảnh rỗng.", res.code)
             val total = res.header("X-Image-Total")?.trim()?.toLongOrNull() ?: 0L
             DownloadedImage(bytes, type, filename, total)
         }
@@ -491,7 +564,20 @@ class TuiVozApi(val prefs: Prefs, private val secure: SecureSessionStore) {
         response.use { res ->
             res.header("X-Voz-Session")?.takeIf { it.isNotBlank() }?.let { rotated -> token = rotated }
             val type = res.header("Content-Type").orEmpty().substringBefore(';').trim()
-            val bytes = res.body?.bytes().orEmpty()
+            val bytes = res.body?.byteStream()?.use { stream ->
+                val maxBytes = 64L * 1024L * 1024L
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) throw ApiException("attachment_download_failed", "Tệp đính kèm quá lớn.", res.code)
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            }.orEmpty()
             if (!res.isSuccessful || bytes.isEmpty() || type.contains("json", ignoreCase = true)) {
                 val raw = String(bytes, Charsets.UTF_8).take(400)
                 val message = runCatching {

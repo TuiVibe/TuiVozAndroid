@@ -90,6 +90,8 @@ fun AlertsScreen(
                 try {
                     graph.api.markAlert(alert.alertId, true)
                     graph.appState.refreshUnread()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) { }
             }
         }
@@ -117,6 +119,8 @@ fun AlertsScreen(
                     }
                     else -> onOpenUser(alert.userId)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 if (alert.userId > 0) onOpenUser(alert.userId)
             }
@@ -147,7 +151,7 @@ fun AlertsScreen(
                             scope.launch {
                                 val unread = alerts.filter { it.isUnread }
                                 unread.forEach { alert ->
-                                    try { graph.api.markAlert(alert.alertId, true) } catch (_: Exception) { }
+                                    try { graph.api.markAlert(alert.alertId, true) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                                 }
                                 alerts = alerts.map { it.copy(readDate = System.currentTimeMillis() / 1000L) }
                                 graph.appState.refreshUnread()

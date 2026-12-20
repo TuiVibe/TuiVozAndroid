@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
 fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<Conversation>>(emptyList()) }
@@ -216,6 +216,8 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
                             title = ""
                             message = ""
                             if (convId != null && convId > 0L) onOpenConversation(convId) else reload++
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             toast(context, e.message ?: "Không gửi được tin nhắn.")
                         } finally {
@@ -389,6 +391,8 @@ fun ConversationScreen(
                                                 graph.api.replyConversation(conversationId, replyText)
                                                 replyText = ""
                                                 reload++
+                                            } catch (e: CancellationException) {
+                                                throw e
                                             } catch (e: Exception) {
                                                 toast(context, e.message ?: "Gửi tin nhắn thất bại.")
                                             } finally {
@@ -424,6 +428,8 @@ fun ConversationScreen(
                             showLeave = false
                             toast(context, "Đã rời hội thoại.")
                             onBack()
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) { toast(context, e.message ?: "Không rời được hội thoại.") }
                     }
                 }) { Text("Rời", color = tv.dangerText) }
@@ -452,6 +458,8 @@ fun ConversationScreen(
                             graph.api.editConversationMessage(target.messageId, editText)
                             editing = null
                             reload++
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) { toast(context, e.message ?: "Sửa tin nhắn thất bại.") }
                     }
                 }) { Text("Lưu") }

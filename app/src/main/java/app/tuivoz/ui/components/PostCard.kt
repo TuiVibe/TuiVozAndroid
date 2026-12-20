@@ -157,6 +157,14 @@ fun PostCard(
     var signatureContentHeight by remember(post.postId) { mutableIntStateOf(0) }
     var signatureBoxHeight by remember(post.postId) { mutableIntStateOf(0) }
 
+    androidx.compose.runtime.DisposableEffect(post.postId) {
+        onDispose {
+            screenshotBytes = null
+            screenshotMenu = false
+            capturing = false
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -257,6 +265,8 @@ fun PostCard(
                                         if (bytes == null) throw IllegalStateException("Không tạo được ảnh PNG.")
                                         screenshotBytes = bytes
                                         screenshotMenu = true
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
                                     } catch (e: Exception) {
                                         toast(context, e.message ?: "Không chụp được bài viết.")
                                     } finally {
@@ -267,7 +277,10 @@ fun PostCard(
                         }
                         DropdownMenu(
                             expanded = screenshotMenu,
-                            onDismissRequest = { screenshotMenu = false },
+                            onDismissRequest = {
+                                screenshotMenu = false
+                                screenshotBytes = null
+                            },
                             modifier = Modifier
                                 .widthIn(min = 210.dp)
                                 .background(tv.contentBg)
@@ -279,7 +292,7 @@ fun PostCard(
                                     if (bytes != null) {
                                         val ok = PostScreenshot.copyImage(context, bytes, PostScreenshot.fileName(post.postId))
                                         toast(context, if (ok) "Đã sao chép ảnh." else "Không sao chép được ảnh.")
-                                        if (ok) screenshotMenu = false
+                                        if (ok) { screenshotMenu = false; screenshotBytes = null }
                                     }
                                 }
                                 PostMenuOption("Chia sẻ") {
@@ -291,14 +304,14 @@ fun PostCard(
                                             threadTitle
                                         )
                                         if (!ok) toast(context, "Không chia sẻ được ảnh.")
-                                        if (ok) screenshotMenu = false
+                                        if (ok) { screenshotMenu = false; screenshotBytes = null }
                                     }
                                 }
                                 PostMenuOption("Tải xuống") {
                                     if (bytes != null) {
                                         val ok = PostScreenshot.downloadImage(context, bytes, PostScreenshot.fileName(post.postId))
                                         toast(context, if (ok) "Đã lưu ảnh bài viết." else "Không lưu được ảnh.")
-                                        if (ok) screenshotMenu = false
+                                        if (ok) { screenshotMenu = false; screenshotBytes = null }
                                     }
                                 }
                             }
@@ -682,12 +695,28 @@ private fun Context.findActivity(): Activity? {
 
 private suspend fun captureWindowRect(window: Window, rect: Rect): Bitmap = suspendCancellableCoroutine { cont ->
     val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+    val lock = Any()
+    var cancelled = false
+    var callbackDone = false
+    cont.invokeOnCancellation {
+        synchronized(lock) {
+            if (!callbackDone) cancelled = true
+        }
+    }
     try {
         PixelCopy.request(
             window,
             rect,
             bitmap,
             { result ->
+                val shouldRecycle = synchronized(lock) {
+                    callbackDone = true
+                    cancelled
+                }
+                if (shouldRecycle) {
+                    bitmap.recycle()
+                    return@request
+                }
                 if (result == PixelCopy.SUCCESS) {
                     if (cont.isActive) cont.resume(bitmap) else bitmap.recycle()
                 } else {
@@ -698,6 +727,9 @@ private suspend fun captureWindowRect(window: Window, rect: Rect): Bitmap = susp
             Handler(Looper.getMainLooper())
         )
     } catch (e: Exception) {
+        synchronized(lock) {
+            callbackDone = true
+        }
         bitmap.recycle()
         if (cont.isActive) cont.resumeWithException(e)
     }

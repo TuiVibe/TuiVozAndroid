@@ -62,7 +62,7 @@ fun MemberCardPopup(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val graph = TuiVozApp.graph
     val settings by graph.settings.settings.collectAsState()
@@ -272,6 +272,8 @@ fun MemberCardPopup(
                                 if (convId != null && convId > 0L) {
                                     onOpenConversation(convId)
                                 }
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 toast(context, e.message ?: "Không gửi được tin nhắn.")
                             } finally {

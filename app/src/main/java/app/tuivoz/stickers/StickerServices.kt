@@ -84,8 +84,20 @@ object StickerLocal {
     fun imageFileToBase64(context: Context, uri: Uri, maxSize: Int = 400, quality: Int = 80): String {
         val resolver = context.contentResolver
         val mime = resolver.getType(uri).orEmpty()
-        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Không đọc được tệp")
+        val maxRawBytes = 16L * 1024L * 1024L
+        val bytes = resolver.openInputStream(uri)?.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxRawBytes) throw IllegalStateException("Ảnh quá lớn.")
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        } ?: throw IllegalStateException("Không đọc được tệp")
         if (mime == "image/gif") {
             val data = "data:image/gif;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
             if (data.length > StickerRules.MAX_BASE64) throw IllegalStateException("Ảnh GIF quá lớn.")
@@ -114,8 +126,19 @@ object PikUploader {
 
     fun prepare(context: Context, uri: Uri): Triple<ByteArray, String, String> {
         val resolver = context.contentResolver
-        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Không đọc được ảnh.")
+        val bytes = resolver.openInputStream(uri)?.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > MAX_BYTES) throw IllegalStateException("Ảnh quá lớn (tối đa 12 MB).")
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        } ?: throw IllegalStateException("Không đọc được ảnh.")
         if (bytes.isEmpty() || bytes.size > MAX_BYTES) throw IllegalStateException("Ảnh quá lớn (tối đa 12 MB).")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

@@ -235,6 +235,8 @@ fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
                 try {
                     val res = graph.api.forumKeepAlive()
                     forumStatus = "Keep-alive: ok=${res.str("ok")} status=${res.str("status")} hasForumSession=${res.str("hasForumSession")}"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) { forumStatus = e.message ?: "Keep-alive lỗi." }
             }
         }, primary = false, small = true)
@@ -243,6 +245,8 @@ fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
                 try {
                     val res = graph.api.forumSession()
                     forumStatus = "Forum session: loggedIn=${res.str("loggedIn")} userId=${res.str("userId")} hasForumSession=${res.str("hasForumSession")}"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) { forumStatus = e.message ?: "Session lỗi." }
             }
         }, primary = false, small = true)
@@ -254,6 +258,8 @@ fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
                 try {
                     val res = graph.api.supportBeacon("d")
                     forumStatus = "Beacon: ok=${res.str("ok")} status=${res.str("status")} guest=${res.str("guest")}"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) { forumStatus = e.message ?: "Beacon lỗi." }
             }
         }, primary = false, small = true)
@@ -262,6 +268,8 @@ fun ForumSettingsTab(graph: AppGraph, onOpenForumLogin: () -> Unit) {
                 try {
                     val res = graph.api.samTelemetry()
                     forumStatus = "SAM: items=${res.str("items")} tracked=${res.str("tracked")} xfr=${res.str("xfr")}"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) { forumStatus = e.message ?: "SAM lỗi." }
             }
         }, primary = false, small = true)

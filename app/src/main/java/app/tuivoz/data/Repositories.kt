@@ -29,7 +29,8 @@ data class SessionState(
 class AppState(
     private val api: TuiVozApi,
     private val prefs: Prefs,
-    private val webProfiles: WebProfileStore
+    private val webProfiles: WebProfileStore,
+    private val catalogs: CatalogRepository
 ) {
     private val _session = MutableStateFlow(SessionState())
     val session: StateFlow<SessionState> = _session
@@ -41,6 +42,7 @@ class AppState(
             prefs.activeAccountId = accountId
             prefs.forumCookie = webProfiles.forumCookie(accountId)
         }
+        catalogs.invalidate()
     }
 
     suspend fun refresh(silent: Boolean = false) {
@@ -153,6 +155,7 @@ class AppState(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { }
+        catalogs.invalidate()
         if (userId == null) {
             api.token = null
             prefs.activeAccountId = 0L
