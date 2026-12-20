@@ -128,7 +128,7 @@ fun SmiliePickerDialog(
                             columns = GridCells.Adaptive(36.dp),
                             contentPadding = PaddingValues(2.dp),
                             horizontalArrangement = Arrangement.Start,
-                            verticalArrangement = Arrangement.Start,
+                            verticalArrangement = Arrangement.Top,
                             modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)
                         ) {
                             items(shown) { smilie ->

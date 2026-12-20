@@ -577,7 +577,7 @@ class TuiVozApi(
                     out.write(buffer, 0, read)
                 }
                 out.toByteArray()
-            }.orEmpty()
+            } ?: ByteArray(0)
             if (!res.isSuccessful || bytes.isEmpty() || type.contains("json", ignoreCase = true)) {
                 val raw = String(bytes, Charsets.UTF_8).take(400)
                 val message = runCatching {

@@ -136,9 +136,10 @@ class VisualEditorController {
     }
 }
 
-internal abstract class BbVisualSpan(drawable: Drawable) :
+internal abstract class BbVisualSpan(protected val visualDrawable: Drawable) :
     DynamicDrawableSpan(DynamicDrawableSpan.ALIGN_BASELINE) {
     abstract val rawTag: String
+    override fun getDrawable(): Drawable = visualDrawable
 }
 
 private data class SmilieToken(val range: IntRange, val code: String, val smilie: Smilie)

@@ -16,7 +16,6 @@ class BannedUsers(
     private val settings: SettingsStore
 ) {
     private val appContext = context.applicationContext
-    private const val MAX_CACHE_ENTRIES = 512
     private val cache = ConcurrentHashMap<Long, Verdict>()
     private val ttlMs = 7L * 24 * 60 * 60 * 1000
     private val inFlight = ConcurrentHashMap<Long, CompletableDeferred<Boolean>>()
@@ -24,6 +23,10 @@ class BannedUsers(
     private var rateWarned = false
 
     private data class Verdict(val banned: Boolean, val at: Long)
+
+    private companion object {
+        const val MAX_CACHE_ENTRIES = 512
+    }
 
     private fun store(id: Long, banned: Boolean) {
         if (cache.size >= MAX_CACHE_ENTRIES) {

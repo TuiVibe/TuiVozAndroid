@@ -15,21 +15,82 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebViewDatabase
-import androidx.webkit.WebSettingsCompat
+import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.WebViewFeature
 
 object IsolatedWebView {
     private var activeCount = 0
     private var savedAcceptCookie: Boolean? = null
+    private var savedServiceWorker: ServiceWorkerSnapshot? = null
     private val lock = Any()
+
+    private data class ServiceWorkerSnapshot(
+        val cacheMode: Int? = null,
+        val contentAccess: Boolean? = null,
+        val fileAccess: Boolean? = null,
+        val blockNetworkLoads: Boolean? = null
+    )
+
+    private fun captureServiceWorker(): ServiceWorkerSnapshot? {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) return null
+        return runCatching {
+            val settings = ServiceWorkerControllerCompat.getInstance().serviceWorkerWebSettings
+            ServiceWorkerSnapshot(
+                cacheMode = if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CACHE_MODE)) {
+                    runCatching { settings.cacheMode }.getOrNull()
+                } else null,
+                contentAccess = if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CONTENT_ACCESS)) {
+                    runCatching { settings.allowContentAccess }.getOrNull()
+                } else null,
+                fileAccess = if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_FILE_ACCESS)) {
+                    runCatching { settings.allowFileAccess }.getOrNull()
+                } else null,
+                blockNetworkLoads = if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BLOCK_NETWORK_LOADS)) {
+                    runCatching { settings.blockNetworkLoads }.getOrNull()
+                } else null
+            )
+        }.getOrNull()
+    }
+
+    private fun hardenServiceWorker() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) return
+        runCatching {
+            val settings = ServiceWorkerControllerCompat.getInstance().serviceWorkerWebSettings
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CACHE_MODE)) {
+                runCatching { settings.cacheMode = WebSettings.LOAD_NO_CACHE }
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CONTENT_ACCESS)) {
+                runCatching { settings.allowContentAccess = false }
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_FILE_ACCESS)) {
+                runCatching { settings.allowFileAccess = false }
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BLOCK_NETWORK_LOADS)) {
+                runCatching { settings.blockNetworkLoads = true }
+            }
+        }
+    }
+
+    private fun restoreServiceWorker(snapshot: ServiceWorkerSnapshot?) {
+        if (snapshot == null || !WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) return
+        runCatching {
+            val settings = ServiceWorkerControllerCompat.getInstance().serviceWorkerWebSettings
+            snapshot.cacheMode?.let { runCatching { settings.cacheMode = it } }
+            snapshot.contentAccess?.let { runCatching { settings.allowContentAccess = it } }
+            snapshot.fileAccess?.let { runCatching { settings.allowFileAccess = it } }
+            snapshot.blockNetworkLoads?.let { runCatching { settings.blockNetworkLoads = it } }
+        }
+    }
 
     private fun acquireStorageLock() {
         synchronized(lock) {
             if (activeCount == 0) {
                 val manager = CookieManager.getInstance()
                 savedAcceptCookie = runCatching { manager.acceptCookie() }.getOrNull()
+                savedServiceWorker = captureServiceWorker()
             }
             runCatching { CookieManager.getInstance().setAcceptCookie(false) }
+            hardenServiceWorker()
             activeCount += 1
         }
     }
@@ -41,6 +102,9 @@ object IsolatedWebView {
                 val restore = savedAcceptCookie
                 savedAcceptCookie = null
                 if (restore != null) runCatching { CookieManager.getInstance().setAcceptCookie(restore) }
+                val swSnapshot = savedServiceWorker
+                savedServiceWorker = null
+                restoreServiceWorker(swSnapshot)
                 return true
             }
             return false
@@ -68,11 +132,7 @@ object IsolatedWebView {
                     javaScriptEnabled = true
                     domStorageEnabled = false
                     databaseEnabled = false
-                    setAppCacheEnabled(false)
                     cacheMode = WebSettings.LOAD_NO_CACHE
-                    if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) {
-                        runCatching { WebSettingsCompat.setServiceWorkersEnabled(this, false) }
-                    }
                     loadsImagesAutomatically = true
                     mediaPlaybackRequiresUserGesture = true
                     javaScriptCanOpenWindowsAutomatically = false

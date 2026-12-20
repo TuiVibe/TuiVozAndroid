@@ -150,9 +150,10 @@ object SmilieCache {
                 bytes = fetch(apiBase, fallback, proxy)
                 if (bytes != null) resolvedKey = fallback
             }
-            val bitmap = decode(bytes) ?: return null
+            val rawBytes = bytes ?: return null
+            val bitmap = decode(rawBytes) ?: return null
             if (cache != null && cache.isEnabled) {
-                cache.put(ContentCache.NAMESPACE_SMILIE, resolvedKey, bytes, "image/*")
+                cache.put(ContentCache.NAMESPACE_SMILIE, resolvedKey, rawBytes, "image/*")
             }
             memory.put(key, bitmap)
             if (resolvedKey != key) memory.put(resolvedKey, bitmap)

@@ -444,7 +444,7 @@ fun ThreadScreen(
         }
     }
 
-    private fun capReactorStrips() {
+    fun capReactorStrips() {
         if (reactorStrips.size <= 240) return
         reactorStrips = reactorStrips.entries.drop(reactorStrips.size - 200).associate { it.key to it.value }
     }
