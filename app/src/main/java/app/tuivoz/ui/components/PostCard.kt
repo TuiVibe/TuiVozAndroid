@@ -169,7 +169,10 @@ fun PostCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords -> postBoundsHolder.bounds = coords.boundsInWindow() }
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                postBoundsHolder.bounds = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+            }
             .background(tv.contentBg)
     ) {
         Row(
@@ -248,12 +251,7 @@ fun PostCard(
                                         val bounds = postBoundsHolder.bounds
                                             ?: throw IllegalStateException("Không xác định được vùng bài viết.")
                                         val visible = Rect(0, 0, window.decorView.width, window.decorView.height)
-                                        val source = Rect(
-                                            bounds.left.toInt(),
-                                            bounds.top.toInt(),
-                                            bounds.right.toInt(),
-                                            bounds.bottom.toInt()
-                                        )
+                                        val source = Rect(bounds)
                                         if (!source.intersect(visible) || source.width() <= 0 || source.height() <= 0) {
                                             throw IllegalStateException("Không xác định được vùng bài viết.")
                                         }
