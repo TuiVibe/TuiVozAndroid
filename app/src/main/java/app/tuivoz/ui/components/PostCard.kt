@@ -444,6 +444,23 @@ fun PostCard(
                 Spacer(Modifier.height(10.dp))
                 DashedDividerLine(color = tv.border)
                 Spacer(Modifier.height(8.dp))
+                val showSignatureToggle = if (signatureExpanded) signatureContentHeight > signatureMaxHeightPx + 1
+                    else signatureContentHeight > signatureBoxHeight + 1
+                if (showSignatureToggle && !signatureExpanded) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Xem thêm",
+                            color = tv.dimmed,
+                            fontSize = (11 * uiScale).sp,
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .clickable { signatureExpanded = true }
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -463,17 +480,20 @@ fun PostCard(
                         }
                     }
                 }
-                val showSignatureToggle = if (signatureExpanded) signatureContentHeight > signatureMaxHeightPx + 1
-                    else signatureContentHeight > signatureBoxHeight + 1
-                if (showSignatureToggle) {
-                    Text(
-                        text = if (signatureExpanded) "Thu gọn" else "Xem thêm",
-                        color = tv.dimmed,
-                        fontSize = (11 * uiScale).sp,
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .clickable { signatureExpanded = !signatureExpanded }
-                    )
+                if (showSignatureToggle && signatureExpanded) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Thu gọn",
+                            color = tv.dimmed,
+                            fontSize = (11 * uiScale).sp,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .clickable { signatureExpanded = false }
+                        )
+                    }
                 }
             }
             Row(
