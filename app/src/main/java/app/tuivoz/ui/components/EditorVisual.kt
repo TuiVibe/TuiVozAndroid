@@ -25,6 +25,8 @@ import android.text.TextWatcher
 import android.text.style.AlignmentSpan
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
+import android.text.style.LineBackgroundSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ReplacementSpan
@@ -75,6 +77,7 @@ import app.tuivoz.stickers.ImageCodec
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -206,6 +209,130 @@ private class BbTypefaceSpan(private val typeface: Typeface) : MetricAffectingSp
     override fun updateDrawState(tp: TextPaint) = updateMeasureState(tp)
 }
 
+private class BbBlockHeaderSpan(
+    private val label: String,
+    private val color: Int,
+    private val textSizePx: Float
+) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        val oldSize = paint.textSize
+        val oldTypeface = paint.typeface
+        paint.textSize = textSizePx
+        paint.typeface = Typeface.DEFAULT_BOLD
+        val width = ceil(paint.measureText(label).toDouble()).toInt().coerceAtLeast(1)
+        if (fm != null) {
+            val metrics = paint.fontMetricsInt
+            fm.ascent = metrics.ascent
+            fm.descent = metrics.descent
+            fm.top = metrics.top
+            fm.bottom = metrics.bottom
+            fm.leading = 0
+        }
+        paint.textSize = oldSize
+        paint.typeface = oldTypeface
+        return width
+    }
+
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val oldColor = paint.color
+        val oldSize = paint.textSize
+        val oldTypeface = paint.typeface
+        paint.color = color
+        paint.textSize = textSizePx
+        paint.typeface = Typeface.DEFAULT_BOLD
+        canvas.drawText(label, x, y.toFloat(), paint)
+        paint.color = oldColor
+        paint.textSize = oldSize
+        paint.typeface = oldTypeface
+    }
+
+    override fun updateDrawState(ds: TextPaint) {}
+    override fun updateMeasureState(paint: TextPaint) {}
+}
+
+private class BbBlockBackgroundSpan(
+    private val background: Int?,
+    private val border: Int?,
+    private val borderWidthPx: Float,
+    private val dashedBorder: Boolean = false
+) : LineBackgroundSpan {
+    private val bgPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = background ?: 0
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = border ?: 0
+        if (dashedBorder) {
+            style = Paint.Style.STROKE
+            strokeWidth = borderWidthPx
+            pathEffect = DashPathEffect(floatArrayOf(4f, 3f), 0f)
+        } else {
+            style = Paint.Style.FILL
+        }
+    }
+
+    override fun drawBackground(
+        c: Canvas,
+        p: Paint,
+        left: Int,
+        right: Int,
+        top: Int,
+        baseline: Int,
+        bottom: Int,
+        text: CharSequence,
+        start: Int,
+        end: Int,
+        lnum: Int
+    ) {
+        if (background != null) {
+            c.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), bgPaint)
+        }
+        if (border != null) {
+            if (dashedBorder) {
+                val half = borderWidthPx / 2f
+                c.drawLine(left + half, top.toFloat(), left + half, bottom.toFloat(), borderPaint)
+                c.drawLine(right - half, top.toFloat(), right - half, bottom.toFloat(), borderPaint)
+            } else {
+                c.drawRect(left.toFloat(), top.toFloat(), left + borderWidthPx, bottom.toFloat(), borderPaint)
+            }
+        }
+    }
+}
+
+private class BbHorizontalRuleSpan(
+    private val color: Int,
+    private val availableWidthPx: Int,
+    private val heightPx: Float,
+    private val strokePx: Float,
+    val rawTag: String
+) : ReplacementSpan() {
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        style = Paint.Style.STROKE
+        strokeWidth = strokePx
+    }
+
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        val h = heightPx.roundToInt().coerceAtLeast(1)
+        if (fm != null) {
+            fm.ascent = -h
+            fm.top = -h
+            fm.descent = 0
+            fm.bottom = 0
+            fm.leading = 0
+        }
+        return availableWidthPx.coerceAtLeast(1)
+    }
+
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val cy = (top + bottom) / 2f
+        canvas.drawLine(x, cy, x + availableWidthPx, cy, linePaint)
+    }
+
+    override fun updateDrawState(ds: TextPaint) {}
+    override fun updateMeasureState(paint: TextPaint) {}
+}
+
 private data class SmilieToken(val range: IntRange, val code: String, val smilie: Smilie)
 
 private data class VisualToken(
@@ -307,6 +434,13 @@ private fun visualTokens(bbcode: String, matcher: SmilieMatcher): List<VisualTok
         last = tag.range.last + 1
     }
     addRange(last, bbcode.length)
+    val hrRegex = Regex("\\[hr(?:\\s[^\\]]*)?/?\\](?:\\s*\\[/hr\\])?", RegexOption.IGNORE_CASE)
+    for (match in hrRegex.findAll(bbcode)) {
+        val range = match.range
+        if (out.none { it.range.first <= range.last && it.range.last >= range.first }) {
+            out.add(VisualToken(range, raw = match.value))
+        }
+    }
     return out.sortedBy { it.range.first }
 }
 
@@ -316,12 +450,21 @@ private fun bbcodeOffsetForVisualIndex(editable: Editable, index: Int): Int {
     val limit = index.coerceIn(0, editable.length)
     while (i < limit) {
         val span = editable.getSpans(i, i + 1, BbVisualSpan::class.java).firstOrNull()
-        if (span != null && editable[i] == PLACEHOLDER_CHAR) {
+        val rule = editable.getSpans(i, i + 1, BbHorizontalRuleSpan::class.java).firstOrNull()
+        val header = editable.getSpans(i, i + 1, BbBlockHeaderSpan::class.java).firstOrNull()
+        if (header != null && editable.getSpanStart(header) == i) {
+            i = editable.getSpanEnd(header)
+            if (i < limit && editable[i] == '\n') i++
+        } else if (rule != null && editable[i] == PLACEHOLDER_CHAR) {
+            offset += rule.rawTag.length
+            i++
+        } else if (span != null && editable[i] == PLACEHOLDER_CHAR) {
             offset += span.rawTag.length
+            i++
         } else {
             offset += 1
+            i++
         }
-        i++
     }
     return offset
 }
@@ -346,8 +489,17 @@ private fun serializeVisual(editable: Editable): String {
     val out = StringBuilder()
     var i = 0
     while (i < editable.length) {
+        val headers = editable.getSpans(i, i + 1, BbBlockHeaderSpan::class.java)
+        if (headers.isNotEmpty() && editable.getSpanStart(headers[0]) == i) {
+            i = editable.getSpanEnd(headers[0])
+            if (i < editable.length && editable[i] == '\n') i++
+            continue
+        }
         val spans = editable.getSpans(i, i + 1, BbVisualSpan::class.java)
-        if (editable[i] == PLACEHOLDER_CHAR && spans.isNotEmpty()) {
+        val rules = editable.getSpans(i, i + 1, BbHorizontalRuleSpan::class.java)
+        if (rules.isNotEmpty() && editable[i] == PLACEHOLDER_CHAR) {
+            out.append(rules[0].rawTag)
+        } else if (editable[i] == PLACEHOLDER_CHAR && spans.isNotEmpty()) {
             out.append(spans[0].rawTag)
         } else {
             out.append(editable[i])
@@ -663,6 +815,9 @@ private data class EditorVisualColors(
     val codeFg: Int,
     val spoilerBg: Int,
     val quoteBg: Int,
+    val quoteBorder: Int,
+    val border: Int,
+    val dimmed: Int,
     val bullet: Int
 )
 
@@ -746,7 +901,7 @@ private fun parseEditorTags(source: String, skip: List<IntRange>): BbParsedTags 
         val arg = editorTagArg(attrText)
         if (tag == "*" && stack.lastOrNull()?.tag == "*") closeDownTo(stack.size - 1, tagStart)
         if (tag in editorVoidTags) {
-            hidden.add(tagStart until tagEnd)
+            if (tag != "hr") hidden.add(tagStart until tagEnd)
             continue
         }
         if (tag in editorAtomicTags) {
@@ -865,6 +1020,12 @@ private fun applyEditorSpans(
         while (e < sb.length && sb[e - 1] != '\n') e++
         if (e > s) sb.setSpan(span, s, e, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
+    fun insertHeader(at: Int, label: String): Int {
+        val prefix = "$label\n"
+        sb.insert(at, prefix)
+        for (index in map.indices) if (map[index] >= at) map[index] += prefix.length
+        return at + label.length
+    }
     for (range in parsed.hidden) {
         val start = map[range.first]
         val end = map[range.last + 1]
@@ -890,6 +1051,7 @@ private fun applyEditorSpans(
     for (item in parsed.styled) {
         val start = map[item.contentStart]
         val end = map[item.contentEnd]
+        if (item.tag == "hr") continue
         if (end <= start) continue
         val spans = ArrayList<Any>()
         when (item.tag) {
@@ -905,7 +1067,24 @@ private fun applyEditorSpans(
                 spans.add(UnderlineSpan())
             }
             "ispoiler" -> spans.add(BackgroundColorSpan(palette.spoilerBg))
-            "quote" -> spans.add(BackgroundColorSpan(palette.quoteBg))
+            "quote" -> {
+                val header = item.arg.ifBlank { "Trích dẫn" }
+                val headerEnd = insertHeader(start, header)
+                val adjustedEnd = map[item.contentEnd].coerceAtMost(sb.length)
+                addSpan(BbBlockHeaderSpan(header, palette.dimmed, 12f * context.resources.displayMetrics.density), start, headerEnd)
+                addSpan(BbBlockBackgroundSpan(palette.quoteBg, palette.quoteBorder, 3f * context.resources.displayMetrics.density), start, adjustedEnd)
+                sb.setSpan(LeadingMarginSpan.Standard((12f * context.resources.displayMetrics.density).roundToInt(), (12f * context.resources.displayMetrics.density).roundToInt()), start, adjustedEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                continue
+            }
+            "spoiler" -> {
+                val header = "Spoiler: ${item.arg.ifBlank { "Spoiler" }}"
+                val headerEnd = insertHeader(start, header)
+                val adjustedEnd = map[item.contentEnd].coerceAtMost(sb.length)
+                addSpan(BbBlockHeaderSpan(header, palette.dimmed, 12f * context.resources.displayMetrics.density), start, headerEnd)
+                addSpan(BbBlockBackgroundSpan(null, palette.border, 1f * context.resources.displayMetrics.density, dashedBorder = true), start, adjustedEnd)
+                sb.setSpan(LeadingMarginSpan.Standard((8f * context.resources.displayMetrics.density).roundToInt(), (8f * context.resources.displayMetrics.density).roundToInt()), start, adjustedEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                continue
+            }
             "icode", "plain" -> {
                 spans.add(BbTypefaceSpan(Typeface.MONOSPACE))
                 spans.add(BackgroundColorSpan(palette.inlineCodeBg))
@@ -998,7 +1177,15 @@ private fun buildVisualContent(
             }
         } else {
             val smilieToken = token.smilie
-            if (smilieToken != null) {
+            if (smilieToken == null && token.raw.startsWith("[HR", ignoreCase = true)) {
+                sb.append(PLACEHOLDER_CHAR)
+                sb.setSpan(
+                    BbHorizontalRuleSpan(palette.border, context.resources.displayMetrics.widthPixels, 12f * context.resources.displayMetrics.density, 1f * context.resources.displayMetrics.density, token.raw),
+                    start,
+                    start + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            } else if (smilieToken != null) {
                 val smilie = smilieToken.smilie
                 val url = smilie.imageUrl
                 val sharp = SmilieCache.sharpUrl(url)
@@ -1455,7 +1642,10 @@ fun VisualEditor(
         codeBg = tv.surfaceCode.toArgb(),
         codeFg = tv.text.toArgb(),
         spoilerBg = tv.surfaceTint.toArgb(),
-        quoteBg = tv.quoteBg.toArgb(),
+        quoteBg = tv.surfaceQuote.toArgb(),
+        quoteBorder = tv.link.toArgb(),
+        border = tv.border.toArgb(),
+        dimmed = tv.dimmed.toArgb(),
         bullet = tv.text.toArgb()
     )
 
