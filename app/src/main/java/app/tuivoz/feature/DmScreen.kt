@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +51,7 @@ import app.tuivoz.data.findUserByName
 import app.tuivoz.files.SaveDeviceFileResult
 import app.tuivoz.files.rememberSaveAttachment
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Avatar
 import app.tuivoz.ui.components.BbCodeView
 import app.tuivoz.ui.components.Block
@@ -116,7 +116,7 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 40.dp),
+        contentPadding = screenContentPadding(40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && conversations.isEmpty()) item { LoadingBox() }
@@ -289,7 +289,7 @@ fun ConversationScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 100.dp),
+        contentPadding = screenContentPadding(100.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && messages.isEmpty()) item { LoadingBox() }

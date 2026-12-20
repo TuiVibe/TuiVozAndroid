@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -115,6 +116,13 @@ val LocalLinkHandler = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /** True only while the hosting nav entry is the visible screen (hidden stack entries stay composed). */
 val LocalScreenActive = staticCompositionLocalOf { true }
+
+/** Height of the overlay top chrome (header rows + breadcrumbs), excluding status bar. */
+val LocalTopChromeInset = compositionLocalOf { 0.dp }
+
+@Composable
+fun screenContentPadding(bottom: Dp = 40.dp): PaddingValues =
+    PaddingValues(top = LocalTopChromeInset.current, bottom = bottom)
 
 @Composable
 fun rememberLinkHandler(): (String) -> Unit {

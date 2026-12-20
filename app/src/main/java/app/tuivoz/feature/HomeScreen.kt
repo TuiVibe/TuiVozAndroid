@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +37,7 @@ import app.tuivoz.core.Fmt
 import app.tuivoz.core.Node
 import app.tuivoz.core.NodeCatalog
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.ErrorBox
@@ -101,7 +101,7 @@ fun HomeScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().background(tv.pageBg),
-                contentPadding = PaddingValues(bottom = 40.dp),
+                contentPadding = screenContentPadding(40.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 items(blocks.size) { index ->

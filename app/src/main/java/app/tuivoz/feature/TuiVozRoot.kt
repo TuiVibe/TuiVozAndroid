@@ -4,8 +4,12 @@ package app.tuivoz.feature
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,15 +51,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.R
@@ -69,6 +77,7 @@ import app.tuivoz.ui.components.BreadcrumbTrail
 import app.tuivoz.ui.components.LoadingBox
 import app.tuivoz.ui.components.LocalLinkHandler
 import app.tuivoz.ui.components.LocalScreenActive
+import app.tuivoz.ui.components.LocalTopChromeInset
 import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.rememberDataSavingState
 import app.tuivoz.ui.components.toast
@@ -516,115 +525,44 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         }
     }
 
-    Column(
+    val density = LocalDensity.current
+    val mergeShortcuts = settings.mergeShortcuts
+    val hasShortcuts = settings.navShortcuts.isNotEmpty()
+    val crumbAction: (() -> Unit)? = when (current) {
+        is Screen.Forum -> ({ push(Screen.ComposeThread(current.nodeId, current.title)) })
+        is Screen.SearchForum -> ({ push(Screen.ComposeThread(current.nodeId, current.title)) })
+        else -> null
+    }
+    val estimatedChromeHeight = with(density) {
+        val headerRows = if (mergeShortcuts) 44.dp else 44.dp + if (hasShortcuts) 44.dp else 0.dp
+        val topPad = if (mergeShortcuts) 0.dp else 14.dp
+        val textHeight = (if (mergeShortcuts) 15.sp else 21.sp).toDp()
+        val actionHeight = if (crumbAction != null) {
+            12.dp + maxOf(15.dp, 12.sp.toDp() * 1.35f)
+        } else 0.dp
+        headerRows + topPad + maxOf(textHeight, actionHeight) + 10.dp
+    }
+    var measuredChromeHeight by remember { mutableStateOf<Dp?>(null) }
+    val chromeHeight = measuredChromeHeight ?: estimatedChromeHeight
+    val statusBarBand by animateColorAsState(
+        targetValue = if (chromeHidden) tv.pageBg else tv.headerBg,
+        animationSpec = tween(200),
+        label = "chromeStatusBand"
+    )
+    Box(
         Modifier
             .fillMaxSize()
-            .background(if (chromeHidden) tv.pageBg else tv.headerBg)
+            .background(statusBarBand)
             .statusBarsPadding()
     ) {
-        if (settings.mergeShortcuts) {
-            AnimatedVisibility(
-                visible = !chromeHidden,
-                enter = expandVertically(),
-                exit = shrinkVertically()
+        CompositionLocalProvider(LocalTopChromeInset provides chromeHeight) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tv.pageBg)
+                    .imePadding()
+                    .nestedScroll(chromeHide.connection)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tv.headerBg)
-                        .height(44.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (settings.navShortcuts.isNotEmpty()) {
-                        HeaderShortcuts(
-                            shortcuts = settings.navShortcuts,
-                            onOpen = { openShortcut(it) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    accountActions()
-                }
-            }
-        } else {
-            AnimatedVisibility(
-                visible = !chromeHidden,
-                enter = expandVertically(),
-                exit = shrinkVertically()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tv.headerBg)
-                        .height(44.dp)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.voz_lockup),
-                        contentDescription = "VOZ",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .width(51.dp)
-                            .height(26.dp)
-                            .clickable { reset(Screen.Home) }
-                    )
-                    Spacer(Modifier.weight(1f))
-                    accountActions()
-                }
-            }
-            if (settings.navShortcuts.isNotEmpty()) {
-                AnimatedVisibility(
-                    visible = !chromeHidden,
-                    enter = expandVertically(),
-                    exit = shrinkVertically()
-                ) {
-                    HeaderShortcuts(
-                        shortcuts = settings.navShortcuts,
-                        onOpen = { openShortcut(it) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(tv.headerBg)
-                            .height(44.dp)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(tv.pageBg)
-                .imePadding()
-                .nestedScroll(chromeHide.connection)
-        ) {
-            val crumbAction: (() -> Unit)? = when (current) {
-                is Screen.Forum -> ({ push(Screen.ComposeThread(current.nodeId, current.title)) })
-                is Screen.SearchForum -> ({ push(Screen.ComposeThread(current.nodeId, current.title)) })
-                else -> null
-            }
-            AnimatedVisibility(
-                visible = !chromeHidden,
-                enter = expandVertically(),
-                exit = shrinkVertically()
-            ) {
-                Breadcrumbs(
-                    items = breadcrumbsFor(
-                        screen = current,
-                        threadForums = threadForums,
-                        onHome = { reset(Screen.Home) },
-                        onOpenForum = openForumCrumb
-                    ),
-                    merged = settings.mergeShortcuts,
-                    actionLabel = if (crumbAction != null) "Tạo chủ đề mới" else null,
-                    onAction = crumbAction
-                )
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
                 val visibleEntries = buildList {
                     if (topEntry.id != shownEntry.id) add(topEntry)
                     add(shownEntry)
@@ -658,6 +596,17 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                 ) {
                                     when (val screen = entry.screen) {
                                         is Screen.Home -> HomeScreen(
+                                            onOpenForum = openForum,
+                                            onOpenThread = openThread,
+                                            onOpenUser = openUser,
+                                            onCompose = { push(Screen.ComposeThread(null, "")) },
+                                            onOpenSearch = { push(Screen.Search("")) },
+                                            onOpenMenu = openMenu,
+                                            onOpenNewThreads = { push(Screen.NewThreads) },
+                                            onOpenSearchResults = openSearchResults,
+                                            onOpenConversation = openConversation
+                                        )
+                                        is Screen.Forum -> ForumScreen(
                                             onOpenForum = openForum,
                                             onOpenSearchForum = openSearchForum,
                                             onOpenThread = openThread
@@ -776,6 +725,114 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                             }
                         }
                     }
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .clipToBounds()
+        ) {
+            AnimatedVisibility(
+                visible = !chromeHidden,
+                enter = slideInVertically(
+                    animationSpec = tween(200),
+                    initialOffsetY = { -it }
+                ) + fadeIn(animationSpec = tween(200)),
+                exit = slideOutVertically(
+                    animationSpec = tween(180),
+                    targetOffsetY = { -it }
+                ) + fadeOut(animationSpec = tween(140))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tv.pageBg)
+                        .then(
+                            if (chromeHidden) {
+                                // Swallow taps on the bar while it slides out so they don't hit the content.
+                                Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            } else Modifier
+                        )
+                        .onSizeChanged { h ->
+                            if (h > 0) {
+                                val dp = with(density) { h.toDp() }
+                                if (dp != measuredChromeHeight) measuredChromeHeight = dp
+                            }
+                        }
+                ) {
+                    if (mergeShortcuts) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tv.headerBg)
+                                .height(44.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (hasShortcuts) {
+                                HeaderShortcuts(
+                                    shortcuts = settings.navShortcuts,
+                                    onOpen = { openShortcut(it) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                            accountActions()
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tv.headerBg)
+                                .height(44.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.voz_lockup),
+                                contentDescription = "VOZ",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .width(51.dp)
+                                    .height(26.dp)
+                                    .clickable { reset(Screen.Home) }
+                            )
+                            Spacer(Modifier.weight(1f))
+                            accountActions()
+                        }
+                        if (hasShortcuts) {
+                            HeaderShortcuts(
+                                shortcuts = settings.navShortcuts,
+                                onOpen = { openShortcut(it) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(tv.headerBg)
+                                    .height(44.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    Breadcrumbs(
+                        items = breadcrumbsFor(
+                            screen = current,
+                            threadForums = threadForums,
+                            onHome = { reset(Screen.Home) },
+                            onOpenForum = openForumCrumb
+                        ),
+                        merged = mergeShortcuts,
+                        actionLabel = if (crumbAction != null) "Tạo chủ đề mới" else null,
+                        onAction = crumbAction
+                    )
                 }
             }
         }

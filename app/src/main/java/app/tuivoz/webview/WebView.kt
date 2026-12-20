@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.tuivoz.ui.components.LocalTopChromeInset
 import app.tuivoz.ui.components.tvColors
 
 private fun originOf(raw: String): String {
@@ -114,6 +115,7 @@ fun BaseWebViewScreen(
             .fillMaxSize()
             .background(tv.pageBg)
             .statusBarsPadding()
+            .padding(top = LocalTopChromeInset.current)
             .navigationBarsPadding()
             .imePadding()
     ) {

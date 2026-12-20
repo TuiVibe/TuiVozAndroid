@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +48,7 @@ import app.tuivoz.core.str
 import app.tuivoz.data.conversationIdFrom
 import app.tuivoz.data.searchIdFrom
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Avatar
 import app.tuivoz.ui.components.BbCodeView
 import app.tuivoz.ui.components.Block
@@ -142,7 +142,7 @@ fun UserProfileScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 40.dp),
+        contentPadding = screenContentPadding(40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && user == null) item { LoadingBox() }
@@ -416,7 +416,7 @@ fun ProfilePostDetailScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 40.dp),
+        contentPadding = screenContentPadding(40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (loading && post == null) item { LoadingBox() }

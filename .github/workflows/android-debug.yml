@@ -38,10 +38,15 @@ jobs:
             -PreleaseKeyAlias="$KEY_ALIAS" \
             -PreleaseKeyPassword="$KEY_PASSWORD"
 
+      - name: Stage APK
+        run: |
+          mkdir -p apk-assets
+          cp app/build/outputs/apk/release/app-release.apk "apk-assets/Tuivoz.apk"
+
       - uses: actions/upload-artifact@v4
         with:
           name: tuivoz-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: apk-assets/Tuivoz.apk
           if-no-files-found: error
 
       - name: Upload APK to Telegram
@@ -53,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
-          apks=(**/build/outputs/apk/release/*.apk)
+          apks=(apk-assets/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then
             echo "No APK found, skipping Telegram upload"
             exit 0

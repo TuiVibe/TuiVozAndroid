@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.TuiVozApp
+import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.DividerLine
 import app.tuivoz.ui.components.rememberRestorableListState
@@ -58,7 +58,7 @@ fun SettingsScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 40.dp),
+        contentPadding = screenContentPadding(40.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {

@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +58,7 @@ import app.tuivoz.core.str
 import app.tuivoz.data.resolveUnreadTarget
 import app.tuivoz.filters.FilterEngine
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.BreadcrumbItem
 import app.tuivoz.ui.components.BreadcrumbTrail
@@ -482,7 +482,7 @@ fun ThreadScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
-        contentPadding = PaddingValues(bottom = 40.dp),
+        contentPadding = screenContentPadding(40.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (loading && posts.isEmpty() && thread == null) item { LoadingBox() }

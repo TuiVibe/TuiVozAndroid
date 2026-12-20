@@ -333,7 +333,7 @@ Defaults mirror TuiVoz web: theme modes, fonts, 80–200% scales in 5% steps, in
 
 Data saving (`core/DataSaving.kt`, `DataSavingMonitor`) has three modes: `on` (always), `off`, and `auto`. Auto follows Android network state: active when the active network transport is cellular (4G/5G) or when Android's system Data Saver (`restrictBackgroundStatus`) is enabled; WiFi stays inactive. A `ConnectivityManager.NetworkCallback` updates `StateFlow` on network changes; a one-time toast fires on auto activation. While active: `TuiVozRoot` skips support beacons, avatars use the small (`s`) variant, and post/signature/quote images and attachment previews swap to `thumbnail_url` via `dataSavingSafeImageSrc` (plain 1x thumbnail, original opens on tap).
 
-Mobile chrome follows TuiVoz web: edge-to-edge with status/navigation bar insets; navigation bar is transparent (contrast scrim disabled, transparent color) and hidden using `BEHAVIOR_DEFAULT` on Android 12+ (back gesture works on first swipe; re-hides when bars appear), transient swipe behavior on older versions. Top chrome always shows account/utility icons (account menu, mail, bell, search; login button when guest). Merged-shortcuts mode puts shortcuts on the same row as those icons; turning merged shortcuts off puts the VOZ logo on the account row and shortcuts on a separate row below it. With `autoHideChrome` the header rows and the breadcrumb row (`Diễn đàn › Chủ đề…`) collapse when scrolling down and reveal when pulling up; an open account menu closes when the bar hides. Breadcrumb row above full-bleed blocks (14dp block gap, no mobile radius), outline node/header icons (`ic_comments`, `ic_search`, `ic_bell`, `ic_mail`, `ic_settings`), node rows without stats/description on phones, and stacked mobile post cards (avatar/name header above content).
+Mobile chrome follows TuiVoz web: edge-to-edge with status/navigation bar insets; navigation bar is transparent (contrast scrim disabled, transparent color) and hidden using `BEHAVIOR_DEFAULT` on Android 12+ (back gesture works on first swipe; re-hides when bars appear), transient swipe behavior on older versions. Top chrome always shows account/utility icons (account menu, mail, bell, search; login button when guest). Merged-shortcuts mode puts shortcuts on the same row as those icons; turning merged shortcuts off puts the VOZ logo on the account row and shortcuts on a separate row below it. With `autoHideChrome` the header rows and the breadcrumb row (`Diễn đàn › Chủ đề…`) are rendered as an overlay above the content and slide/fade out when scrolling down and back in when pulling up, without changing the content layout (screens reserve a constant top inset for the chrome so nothing jumps); an open account menu closes when the bar hides. Breadcrumb row above full-bleed blocks (14dp block gap, no mobile radius), outline node/header icons (`ic_comments`, `ic_search`, `ic_bell`, `ic_mail`, `ic_settings`), node rows without stats/description on phones, and stacked mobile post cards (avatar/name header above content).
 
 Thread list/thread/editor/settings match TuiVoz web markup: orange breadcrumb `Tạo chủ đề mới` CTA, web thread row statuses (sticky/locked), transparent thread header on page background, compact pageNav, post action bar (report/edit/delete/reply/quote icons + reaction name/count), thread breadcrumb `Diễn đàn › <forum>` updated from the loaded thread and repeated at the bottom after the reply box, web-style quick-reply/edit editor toolbar (Font Awesome vectors from `editorTools.js`), attach/submit footer row, settings note/tabbed block with web tabs, radio option cards, toggle cards, size sliders, and form inputs. Launcher icon uses TuiVoz `voz-icon-512.png` on `#23497C` adaptive background; header logo uses the web `voz-lockup.svg` paths.
 
@@ -470,7 +470,7 @@ TuiVozAndroid/
 - Triggers: push to `main`, manual `workflow_dispatch`.
 - Decodes `ANDROID_KEYSTORE_BASE64` into `release.jks` (same release key as release workflow).
 - Runs `gradle assembleDebug` with `-PreleaseStoreFile`/password/alias properties; `build.gradle.kts` signs debug with the release signing config when no separate debug keystore is given.
-- Uploads artifact `tuivoz-debug-apk` from `app/build/outputs/apk/debug/*.apk`.
+- Uploads a single universal APK as artifact `tuivoz-release-apk` (`Tuivoz.apk`).
 - Sends APK to Telegram (`sendDocument`) using `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets.
 
 ### Release (`android-release.yml`)
@@ -480,8 +480,8 @@ TuiVozAndroid/
 - Builds `assembleRelease` with:
   - `-PversionName` / `-PversionCode`
   - `-PreleaseStoreFile` / `-PreleaseStorePassword` / `-PreleaseKeyAlias` / `-PreleaseKeyPassword`
-- ABI splits produce `arm64-v8a` and universal APKs.
-- Renames APKs to `Tuivoz-Arm64-v8a.apk` and `Tuivoz.apk` and publishes a GitHub Release tagged `v<version_name>` via `softprops/action-gh-release` (not an Actions artifact). Requires `contents: write` permission.
+- Builds a single universal APK (`app-release.apk`); no ABI splits.
+- Renames it to `Tuivoz.apk` and publishes a GitHub Release tagged `v<version_name>` via `softprops/action-gh-release` (not an Actions artifact). Requires `contents: write` permission.
 
 Required secrets:
 
