@@ -851,6 +851,14 @@ private fun editorTagArg(attrText: String): String {
     ) trimmed.substring(1, trimmed.length - 1) else trimmed
 }
 
+private fun editorQuoteName(arg: String): String {
+    val name = arg.split(Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE))
+        .firstOrNull()
+        .orEmpty()
+        .trim()
+    return name.ifBlank { "Trích dẫn" }
+}
+
 private class OpenTagNode(
     val tag: String,
     val arg: String,
@@ -1068,7 +1076,7 @@ private fun applyEditorSpans(
             }
             "ispoiler" -> spans.add(BackgroundColorSpan(palette.spoilerBg))
             "quote" -> {
-                val header = item.arg.ifBlank { "Trích dẫn" }
+                val header = editorQuoteName(item.arg)
                 val headerEnd = insertHeader(start, header)
                 val adjustedEnd = map[item.contentEnd].coerceAtMost(sb.length)
                 addSpan(BbBlockHeaderSpan(header, palette.dimmed, 12f * context.resources.displayMetrics.density), start, headerEnd)
