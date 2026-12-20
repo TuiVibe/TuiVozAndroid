@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -141,7 +142,9 @@ fun ThreadScreen(
         ready = thread != null && posts.isNotEmpty(),
         resetKey = "thread-$threadId"
     )
-    val sentinelVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == "infinite-sentinel" }
+    val sentinelVisible by remember(listState) {
+        derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == "infinite-sentinel" } }
+    }
     ScreenReadyWhen(!loading || error != null)
 
     androidx.compose.runtime.DisposableEffect(threadId) {
@@ -543,7 +546,7 @@ fun ThreadScreen(
                 }
             }
 
-            items(posts, key = { it.postId }) { post ->
+            items(posts, key = { it.postId }, contentType = { "post" }) { post ->
                 val filter = FilterEngine.matchingFilter(filters, "posts", t, post, "/t/$threadId")
                 FilteredContent(filter = filter, noun = "bài viết") {
                     if (editingPost?.postId == post.postId) {

@@ -147,7 +147,7 @@ fun PostCard(
     val user = post.user
     val userBanned = rememberBannedMark(post.userId, user)
     val actionTint = if (tv.isDark) tv.text else tv.link
-    var postBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val postBoundsHolder = remember { PostBoundsHolder() }
     var capturing by remember { mutableStateOf(false) }
     var screenshotMenu by remember { mutableStateOf(false) }
     var screenshotBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -159,6 +159,7 @@ fun PostCard(
 
     androidx.compose.runtime.DisposableEffect(post.postId) {
         onDispose {
+            postBoundsHolder.bounds = null
             screenshotBytes = null
             screenshotMenu = false
             capturing = false
@@ -168,7 +169,7 @@ fun PostCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords -> postBounds = coords.boundsInWindow() }
+            .onGloballyPositioned { coords -> postBoundsHolder.bounds = coords.boundsInWindow() }
             .background(tv.contentBg)
     ) {
         Row(
@@ -244,7 +245,7 @@ fun PostCard(
                                         withFrameNanos { }
                                         val window = context.findActivity()?.window
                                             ?: throw IllegalStateException("Không chụp được bài viết.")
-                                        val bounds = postBounds
+                                        val bounds = postBoundsHolder.bounds
                                             ?: throw IllegalStateException("Không xác định được vùng bài viết.")
                                         val visible = Rect(0, 0, window.decorView.width, window.decorView.height)
                                         val source = Rect(
@@ -446,21 +447,6 @@ fun PostCard(
                 Spacer(Modifier.height(8.dp))
                 val showSignatureToggle = if (signatureExpanded) signatureContentHeight > signatureMaxHeightPx + 1
                     else signatureContentHeight > signatureBoxHeight + 1
-                if (showSignatureToggle && !signatureExpanded) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Xem thêm",
-                            color = tv.dimmed,
-                            fontSize = (11 * uiScale).sp,
-                            modifier = Modifier
-                                .padding(bottom = 4.dp)
-                                .clickable { signatureExpanded = true }
-                        )
-                    }
-                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -468,7 +454,7 @@ fun PostCard(
                         .clipToBounds()
                         .onSizeChanged { signatureBoxHeight = it.height }
                 ) {
-                    Box(Modifier.wrapContentHeight(unbounded = true)) {
+                    Box(Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true)) {
                         Box(Modifier.onSizeChanged { signatureContentHeight = it.height }) {
                             BbCodeView(
                                 html = signatureHtml,
@@ -480,18 +466,18 @@ fun PostCard(
                         }
                     }
                 }
-                if (showSignatureToggle && signatureExpanded) {
+                if (showSignatureToggle) {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Thu gọn",
+                            text = if (signatureExpanded) "Thu gọn" else "Xem thêm",
                             color = tv.dimmed,
                             fontSize = (11 * uiScale).sp,
                             modifier = Modifier
                                 .padding(top = 4.dp)
-                                .clickable { signatureExpanded = false }
+                                .clickable { signatureExpanded = !signatureExpanded }
                         )
                     }
                 }
@@ -673,6 +659,10 @@ fun PostCard(
             }
         )
     }
+}
+
+private class PostBoundsHolder {
+    var bounds: Rect? = null
 }
 
 @Composable
