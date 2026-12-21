@@ -51,9 +51,10 @@ import app.tuivoz.R
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.stickers.ImageCodec
-import coil.compose.AsyncImagePainter
-import coil.compose.SubcomposeAsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImagePainter
+import coil3.compose.SubcomposeAsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -223,7 +224,7 @@ fun GalleryOverlay(
                                 }
                             }
                     ) {
-                        val state = painter.state
+                        val state by painter.state.collectAsState()
                         when (state) {
                             is AsyncImagePainter.State.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)

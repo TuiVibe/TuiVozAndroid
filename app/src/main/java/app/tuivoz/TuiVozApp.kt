@@ -4,33 +4,34 @@ package app.tuivoz
 import android.app.Application
 import android.os.Build
 import app.tuivoz.core.AppGraph
-import coil.ImageLoader
-import coil.ImageLoaderFactory
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
+import coil3.request.crossfade
 
-class TuiVozApp : Application(), ImageLoaderFactory {
+class TuiVozApp : Application(), SingletonImageLoader.Factory {
     private val graphRef by lazy { AppGraph(this) }
 
-    override fun newImageLoader(): ImageLoader {
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
         val graph = graphRef
         return ImageLoader.Builder(this)
             .components {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    add(ImageDecoderDecoder.Factory())
+                    add(AnimatedImageDecoder.Factory())
                 } else {
                     add(GifDecoder.Factory())
                 }
                 add(
                     app.tuivoz.cache.ContentCacheImageFetcher.Factory(
-                        context = this@TuiVozApp,
                         cache = graph.contentCache,
                         tokenProvider = { graph.api.token },
                         apiBaseProvider = { graph.api.baseUrl }
                     )
                 )
             }
-            .diskCache(null as coil.disk.DiskCache?)
+            .diskCache(null as coil3.disk.DiskCache?)
             .crossfade(true)
             .build()
     }

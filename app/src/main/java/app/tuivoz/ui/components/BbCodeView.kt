@@ -89,10 +89,15 @@ import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.typefaceFor
 import app.tuivoz.stickers.ImageCodec
 import app.tuivoz.webview.EmbedWebView
-import coil.compose.AsyncImagePainter
-import coil.compose.SubcomposeAsyncImage
-import coil.imageLoader
-import coil.request.ImageRequest
+import coil3.asDrawable
+import coil3.compose.AsyncImagePainter
+import coil3.compose.SubcomposeAsyncImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.crossfade
+import coil3.size.Dimension
+import coil3.size.Size
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -350,9 +355,13 @@ private class HtmlImageGetter(
         val appContext = context
         scope.launch(Dispatchers.IO) {
             try {
-                val request = ImageRequest.Builder(appContext).data(resolved).crossfade(false).build()
+                val request = ImageRequest.Builder(appContext)
+                    .data(resolved)
+                    .crossfade(false)
+                    .size(Size(maxWidth, Dimension.Undefined))
+                    .build()
                 val result = appContext.imageLoader.execute(request)
-                val drawable = (result as? coil.request.SuccessResult)?.drawable
+                val drawable = (result as? SuccessResult)?.image?.asDrawable(appContext.resources)
                 if (drawable != null) {
                     val copy = drawable.constantState?.newDrawable() ?: drawable
                     withContext(Dispatchers.Main) {
@@ -1459,7 +1468,7 @@ private fun PostImageBlock(
             contentScale = ContentScale.Fit,
             modifier = clickModifier
         ) {
-            val state = painter.state
+            val state by painter.state.collectAsState()
             if (state is AsyncImagePainter.State.Success) {
                 val intrinsic = state.painter.intrinsicSize
                 val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&

@@ -1,39 +1,39 @@
 /** Coil fetcher that reads/writes post and avatar images through [ContentCache]. */
 package app.tuivoz.cache
 
-import android.content.Context
-import android.net.Uri
 import android.webkit.MimeTypeMap
-import coil.ImageLoader
-import coil.decode.DataSource
-import coil.decode.ImageSource
-import coil.fetch.Fetcher
-import coil.fetch.FetchResult
-import coil.fetch.SourceResult
-import coil.request.Options
+import coil3.ImageLoader
+import coil3.Uri
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.Fetcher
+import coil3.fetch.FetchResult
+import coil3.fetch.SourceFetchResult
+import coil3.request.Options
 import app.tuivoz.data.TuiVozApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.Buffer
+import okio.FileSystem
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class ContentCacheImageFetcher(
     private val url: String,
-    private val context: Context,
     private val cache: ContentCache,
     private val tokenProvider: () -> String?,
     private val apiBaseProvider: () -> String,
-    private val client: OkHttpClient
+    private val client: OkHttpClient,
+    private val fileSystem: FileSystem
 ) : Fetcher {
     override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
         if (cache.isEnabled) {
             val cached = cache.get(ContentCache.NAMESPACE_IMAGE, url)
             if (cached != null) {
-                return@withContext SourceResult(
-                    source = ImageSource(Buffer().write(cached.bytes), context),
+                return@withContext SourceFetchResult(
+                    source = ImageSource(Buffer().write(cached.bytes), fileSystem),
                     mimeType = cached.mime.ifBlank { guessMime(url) },
                     dataSource = DataSource.DISK
                 )
@@ -41,8 +41,8 @@ class ContentCacheImageFetcher(
         } else {
             val cached = cache.getMemory(ContentCache.NAMESPACE_IMAGE, url)
             if (cached != null) {
-                return@withContext SourceResult(
-                    source = ImageSource(Buffer().write(cached.bytes), context),
+                return@withContext SourceFetchResult(
+                    source = ImageSource(Buffer().write(cached.bytes), fileSystem),
                     mimeType = cached.mime.ifBlank { guessMime(url) },
                     dataSource = DataSource.MEMORY
                 )
@@ -82,8 +82,8 @@ class ContentCacheImageFetcher(
                 ?: guessMime(url)
             if (cache.isEnabled) cache.put(ContentCache.NAMESPACE_IMAGE, url, bytes, mime)
             else cache.putMemory(ContentCache.NAMESPACE_IMAGE, url, ContentCache.Entry(bytes, mime))
-            SourceResult(
-                source = ImageSource(Buffer().write(bytes), context),
+            SourceFetchResult(
+                source = ImageSource(Buffer().write(bytes), fileSystem),
                 mimeType = mime,
                 dataSource = DataSource.NETWORK
             )
@@ -91,7 +91,6 @@ class ContentCacheImageFetcher(
     }
 
     class Factory(
-        private val context: Context,
         private val cache: ContentCache,
         private val tokenProvider: () -> String? = { null },
         private val apiBaseProvider: () -> String = { "" }
@@ -106,11 +105,11 @@ class ContentCacheImageFetcher(
             if (scheme != "http" && scheme != "https") return null
             return ContentCacheImageFetcher(
                 url = data.toString(),
-                context = context,
                 cache = cache,
                 tokenProvider = tokenProvider,
                 apiBaseProvider = apiBaseProvider,
-                client = client
+                client = client,
+                fileSystem = options.fileSystem
             )
         }
     }

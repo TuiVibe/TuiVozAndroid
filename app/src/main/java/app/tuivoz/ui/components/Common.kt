@@ -79,8 +79,9 @@ import app.tuivoz.core.User
 import app.tuivoz.settings.LocalTuiVozColors
 import app.tuivoz.settings.LocalUiScale
 import app.tuivoz.stickers.ImageCodec
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
