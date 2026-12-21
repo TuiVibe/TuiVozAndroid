@@ -165,8 +165,10 @@ fun PostCard(
     var signatureExpanded by remember(post.postId) { mutableStateOf(false) }
     var signatureContentHeight by remember(post.postId) { mutableIntStateOf(0) }
     var signatureBoxHeight by remember(post.postId) { mutableIntStateOf(0) }
+    var signatureMeasured by remember(post.postId) { mutableStateOf(false) }
 
-    androidx.compose.runtime.DisposableEffect(post.postId) {
+    androidx.compose.runtime.DisposableEffect(post.postId, postScreenshot) {
+        if (!postScreenshot) postBoundsHolder.bounds = null
         onDispose {
             postBoundsHolder.bounds = null
             screenshotBytes = null
@@ -178,10 +180,14 @@ fun PostCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                val b = coords.boundsInWindow()
-                postBoundsHolder.bounds = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
-            }
+            .then(
+                if (postScreenshot) Modifier.onGloballyPositioned { coords ->
+                    val b = coords.boundsInWindow()
+                    postBoundsHolder.bounds = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+                } else {
+                    Modifier
+                }
+            )
             .background(tv.contentBg)
     ) {
         Row(
@@ -424,24 +430,44 @@ fun PostCard(
                 Spacer(Modifier.height(10.dp))
                 DashedDividerLine(color = tv.border)
                 Spacer(Modifier.height(8.dp))
-                val showSignatureToggle = if (signatureExpanded) signatureContentHeight > signatureMaxHeightPx + 1
+                val showSignatureToggle = signatureMeasured && (
+                    if (signatureExpanded) signatureContentHeight > signatureMaxHeightPx + 1
                     else signatureContentHeight > signatureBoxHeight + 1
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (signatureExpanded) Modifier else Modifier.heightIn(max = signatureMaxHeight))
                         .clipToBounds()
-                        .onSizeChanged { signatureBoxHeight = it.height }
+                        .onSizeChanged {
+                            signatureBoxHeight = it.height
+                            if (signatureContentHeight > 0) signatureMeasured = true
+                        }
                 ) {
                     Box(Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true)) {
-                        Box(Modifier.onSizeChanged { signatureContentHeight = it.height }) {
-                            BbCodeView(
-                                html = signatureHtml,
-                                baseFontSizeSp = 12f,
-                                textColorOverride = tv.dimmed,
-                                allowImageDownload = false,
-                                enableGallery = false
-                            )
+                        Box(Modifier.onSizeChanged {
+                            signatureContentHeight = it.height
+                            if (signatureBoxHeight > 0) signatureMeasured = true
+                        }) {
+                            if (signatureExpanded || !signatureMeasured) {
+                                BbCodeView(
+                                    html = signatureHtml,
+                                    baseFontSizeSp = 12f,
+                                    textColorOverride = tv.dimmed,
+                                    allowImageDownload = false,
+                                    enableGallery = false
+                                )
+                            } else {
+                                Text(
+                                    text = remember(signatureHtml) {
+                                        android.text.Html.fromHtml(signatureHtml, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+                                    },
+                                    color = tv.dimmed,
+                                    fontSize = (12 * postScale).sp,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

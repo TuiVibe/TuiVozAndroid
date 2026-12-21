@@ -77,6 +77,14 @@ private class EmbedHost(
         webView = null
         IsolatedWebView.destroy(view)
     }
+
+    fun pause() {
+        webView?.onPause()
+    }
+
+    fun resume() {
+        webView?.onResume()
+    }
 }
 
 @Composable
@@ -100,6 +108,8 @@ fun EmbedWebView(
         } else {
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
+                    Lifecycle.Event.ON_RESUME -> host.resume()
+                    Lifecycle.Event.ON_PAUSE -> host.pause()
                     Lifecycle.Event.ON_START -> host.start()
                     Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> host.stop()
                     else -> Unit
@@ -107,6 +117,7 @@ fun EmbedWebView(
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) host.start()
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) host.resume()
             onDispose {
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 host.stop()

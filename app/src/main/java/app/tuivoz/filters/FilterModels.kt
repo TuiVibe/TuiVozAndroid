@@ -13,6 +13,7 @@ import app.tuivoz.core.strList
 import app.tuivoz.settings.SettingsDefaults
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.LruCache
 import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Collections
@@ -111,6 +112,12 @@ object FilterEngine {
     private val literalRegexRe = Regex("^/(.*)/([a-z]*)$", RegexOption.IGNORE_CASE)
     private val hexColor6Re = Regex("^#[0-9a-f]{6}$", RegexOption.IGNORE_CASE)
     private val whitespaceRe = Regex("\\s+")
+    private val plainPostTextCache = object : LruCache<Long, Pair<String, String>>(256) {}
+
+    private fun plainPostText(post: Post): String {
+        plainPostTextCache.get(post.postId)?.takeIf { it.first == post.message }?.let { return it.second }
+        return BbCode.toPlain(post.message).also { plainPostTextCache.put(post.postId, post.message to it) }
+    }
 
     private fun wildcardRegex(raw: String): Regex {
         val body = raw.replace(wildcardEscapeRe, "\\\\$0").replace("*", ".*").replace("?", ".")
@@ -276,7 +283,7 @@ object FilterEngine {
                 val count = user?.messageCount?.toDouble()
                 if (count != null && count > 0 && score != null) (score / count) * 100.0 else null
             }
-            "post_text" -> post?.let { BbCode.toPlain(it.message) }
+            "post_text" -> post?.let(::plainPostText)
             "thread_title" -> thread?.title
             "thread_starter" -> starter?.username ?: thread?.username
             else -> null

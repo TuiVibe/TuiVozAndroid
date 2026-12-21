@@ -21,6 +21,7 @@ import android.text.method.LinkMovementMethod
 import android.text.style.RelativeSizeSpan
 import android.text.style.URLSpan
 import android.util.Base64
+import android.util.LruCache
 import android.widget.TextView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -297,7 +298,8 @@ private class HtmlImageGetter(
     private val textView: TextView,
     private val cache: ConcurrentHashMap<String, Drawable>,
     private val dataSaving: Boolean,
-    private val attachmentThumbs: Map<Long, Attachment>
+    private val attachmentThumbs: Map<Long, Attachment>,
+    private val inFlight: ConcurrentHashMap<String, RemoteDrawable>
 ) : Html.ImageGetter {
     private val context = rawContext.applicationContext
     private val density: Float get() = textView.resources.displayMetrics.density
@@ -352,9 +354,11 @@ private class HtmlImageGetter(
             dataSaving,
             attachmentThumbs
         )
-        val placeholder = RemoteDrawable(48, 48)
-        placeholder.fit(maxWidth, density)
+        val candidate = RemoteDrawable(48, 48)
+        candidate.fit(maxWidth, density)
+        val placeholder = inFlight.putIfAbsent(raw, candidate) ?: candidate
         cacheHtmlImage(cache, raw, placeholder)
+        if (placeholder !== candidate) return placeholder
         val appContext = context
         scope.launch(Dispatchers.IO) {
             try {
@@ -371,6 +375,7 @@ private class HtmlImageGetter(
                         if (!textView.isAttachedToWindow) return@withContext
                         placeholder.setLoaded(copy)
                         placeholder.fit(maxImageWidth(), density)
+                        inFlight.remove(raw, placeholder)
                         val current = textView.text
                         if (current != null) {
                             textView.setText(SpannableStringBuilder(current), TextView.BufferType.SPANNABLE)
@@ -382,6 +387,8 @@ private class HtmlImageGetter(
                 throw e
             } catch (_: Exception) {
                 // Keep transparent placeholder.
+            } finally {
+                inFlight.remove(raw, placeholder)
             }
         }
         return placeholder
@@ -1158,7 +1165,30 @@ private fun normalizeHtml(raw: String, baseUrl: String): String {
     return result
 }
 
+private val parsedBlocksCache = object : LruCache<String, List<HtmlBlock>>(4 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: List<HtmlBlock>): Int {
+        val parsedChars = value.sumOf { block ->
+            (block.textHtml?.length ?: 0).toLong() + block.imageUrl.length + block.imageHref.length +
+                block.quoteName.length + block.quoteSourceText.length + block.quoteSourceHref.length +
+                block.quoteHtml.length + block.spoilerTitle.length + block.spoilerHtml.length + 160L
+        }
+        return ((key.length.toLong() + parsedChars) * 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
+    }
+}
+
 private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
+    if (rawHtml.length > 1_000_000) return parseBlocksUncached(rawHtml)
+    synchronized(parsedBlocksCache) {
+        parsedBlocksCache.get(rawHtml)?.let { return it }
+    }
+    val parsed = parseBlocksUncached(rawHtml)
+    synchronized(parsedBlocksCache) {
+        parsedBlocksCache.put(rawHtml, parsed)
+    }
+    return parsed
+}
+
+private fun parseBlocksUncached(rawHtml: String): List<HtmlBlock> {
     val blocks = ArrayList<HtmlBlock>()
     fun addText(segment: String) {
         val cleaned = cleanSegment(segment)
@@ -2235,10 +2265,10 @@ private fun HtmlTextView(
             view.textSize = fontSizeSp
             view.setLinkTextColor(linkColor)
             view.applyExactLineHeight(1.5f)
-            val renderKey = androidHtml + '\u0000' + linkColor + '\u0000' + apiBase + '\u0000' + dataSaving + '\u0000' + attachmentThumbs.hashCode()
+            val renderKey = HtmlRenderKey(androidHtml, linkColor, apiBase, dataSaving, attachmentThumbs.hashCode())
             fun render() {
                 if (view.renderedKey == renderKey) return
-                val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache, dataSaving, attachmentThumbs)
+                val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache, dataSaving, attachmentThumbs, imageLoadsInFlight)
                 val parsed = try {
                     Html.fromHtml(androidHtml, Html.FROM_HTML_MODE_LEGACY, getter, tagHandler)
                 } catch (_: Exception) {
@@ -2262,11 +2292,19 @@ private fun HtmlTextView(
  * the layout width disagrees, re-set the text (which drops the stale layout)
  * and measure again.
  */
+private data class HtmlRenderKey(
+    val html: String,
+    val linkColor: Int,
+    val apiBase: String,
+    val dataSaving: Boolean,
+    val attachmentThumbsHash: Int
+)
+
 private class PostTextView(context: Context) : TextView(context) {
-    var renderedKey: String? = null
+    var renderedKey: HtmlRenderKey? = null
     private var repairing = false
     private var layoutRepairPending = false
-    private var layoutRepairCount = 0
+    private var lastRepairWidth = -1
 
     private fun layoutMismatch(viewWidth: Int): Boolean {
         val want = viewWidth - compoundPaddingLeft - compoundPaddingRight
@@ -2293,17 +2331,13 @@ private class PostTextView(context: Context) : TextView(context) {
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        if (!layoutMismatch(right - left)) {
-            layoutRepairCount = 0
-            return
-        }
-        if (layoutRepairCount >= 2) return
-        layoutRepairCount++
-        if (layoutRepairPending) return
+        val width = right - left
+        if (!layoutMismatch(width) || width == lastRepairWidth || layoutRepairPending) return
+        lastRepairWidth = width
         layoutRepairPending = true
         post {
             layoutRepairPending = false
-            if (parent != null) requestLayout()
+            if (parent != null && layoutMismatch(width)) requestLayout()
         }
     }
 }
@@ -2504,8 +2538,12 @@ fun BbCodeView(
     val apiBase = TuiVozApp.graph.api.baseUrl
     val screenActive = LocalScreenActive.current
     val imageCache = remember { ConcurrentHashMap<String, Drawable>() }
+    val imageLoadsInFlight = remember { ConcurrentHashMap<String, RemoteDrawable>() }
     DisposableEffect(Unit) {
-        onDispose { imageCache.clear() }
+        onDispose {
+            imageCache.clear()
+            imageLoadsInFlight.clear()
+        }
     }
     var smilies by remember { mutableStateOf<List<Smilie>>(emptyList()) }
     LaunchedEffect(Unit) {
