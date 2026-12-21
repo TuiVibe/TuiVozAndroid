@@ -122,7 +122,7 @@ fun ForumScreen(
         state = listState,
         modifier = Modifier.fillMaxSize().background(tv.pageBg),
         contentPadding = screenContentPadding(40.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         if (loading && threads.isEmpty() && sticky.isEmpty()) {
             item { LoadingBox() }
@@ -149,11 +149,14 @@ fun ForumScreen(
                 }
             }
             item(key = "threads-header", contentType = "header") {
-                Block(
-                    title = title.ifBlank { if (isSearchForum) "Diễn đàn tổng hợp" else "Chủ đề" },
-                    extra = "${Fmt.num(pagination.total)} chủ đề"
-                ) {
-                    if (orderedThreads.isEmpty() && !loading) EmptyBox("Chưa có chủ đề nào.")
+                Column {
+                    Spacer(Modifier.height(14.dp))
+                    Block(
+                        title = title.ifBlank { if (isSearchForum) "Diễn đàn tổng hợp" else "Chủ đề" },
+                        extra = "${Fmt.num(pagination.total)} chủ đề"
+                    ) {
+                        if (orderedThreads.isEmpty() && !loading) EmptyBox("Chưa có chủ đề nào.")
+                    }
                 }
             }
             itemsIndexed(orderedThreads, key = { _, thread -> thread.threadId }, contentType = { _, _ -> "thread" }) { index, thread ->
