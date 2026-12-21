@@ -42,6 +42,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -107,6 +108,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     var stack by remember { mutableStateOf(listOf(NavEntry(1L, Screen.Home))) }
     var shownEntry by remember { mutableStateOf(NavEntry(1L, Screen.Home)) }
     var readyEntryId by remember { mutableStateOf(0L) }
+    var readyGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
     val push: (Screen) -> Unit = { stack = stack + NavEntry(entryIds.getAndIncrement(), it) }
@@ -139,7 +141,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         }
     }
 
-    LaunchedEffect(baseUrlConfigured, session.loaded, readyEntryId) {
+    LaunchedEffect(baseUrlConfigured, session.loaded, readyEntryId, readyGeneration) {
         if (!baseUrlConfigured || !session.loaded || readyEntryId == 0L) return@LaunchedEffect
         try {
             withFrameNanos { }
@@ -332,7 +334,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
 
     val chromeHide = rememberChromeAutoHide(
         enabled = settings.autoHideChrome,
-        resetKey = currentEntry.id to current::class
+        resetKey = Triple(currentEntry.id, current::class, readyGeneration)
     )
     val chromeHidden = chromeHide.hidden
     LaunchedEffect(chromeHidden) {
@@ -606,7 +608,12 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                 .alpha(if (hidden) 0f else 1f)
                         ) {
                             stateHolder.SaveableStateProvider(entry.id) {
-                                val markReady = remember(entry.id) { { readyEntryId = entry.id } }
+                                val markReady = remember(entry.id) {
+                                    {
+                                        readyEntryId = entry.id
+                                        readyGeneration++
+                                    }
+                                }
                                 CompositionLocalProvider(
                                     LocalScreenReady provides markReady,
                                     LocalLinkHandler provides linkHandler,
