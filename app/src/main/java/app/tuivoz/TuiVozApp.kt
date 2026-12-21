@@ -27,7 +27,8 @@ class TuiVozApp : Application(), SingletonImageLoader.Factory {
                     app.tuivoz.cache.ContentCacheImageFetcher.Factory(
                         cache = graph.contentCache,
                         tokenProvider = { graph.api.token },
-                        apiBaseProvider = { graph.api.baseUrl }
+                        apiBaseProvider = { graph.api.baseUrl },
+                        client = graph.networkClients.image
                     )
                 )
             }

@@ -18,7 +18,6 @@ import okhttp3.Request
 import okio.Buffer
 import okio.FileSystem
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 class ContentCacheImageFetcher(
     private val url: String,
@@ -93,12 +92,9 @@ class ContentCacheImageFetcher(
     class Factory(
         private val cache: ContentCache,
         private val tokenProvider: () -> String? = { null },
-        private val apiBaseProvider: () -> String = { "" }
+        private val apiBaseProvider: () -> String = { "" },
+        private val client: OkHttpClient
     ) : Fetcher.Factory<Uri> {
-        private val client = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .build()
 
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val scheme = data.scheme?.lowercase()

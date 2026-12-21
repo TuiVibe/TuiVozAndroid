@@ -13,6 +13,7 @@ import app.tuivoz.webview.WebProfiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 data class SessionState(
@@ -33,6 +34,7 @@ class AppState(
     private val catalogs: CatalogRepository
 ) {
     private val _session = MutableStateFlow(SessionState())
+    private val unreadRefreshLock = kotlinx.coroutines.sync.Mutex()
     val session: StateFlow<SessionState> = _session
 
     val isLoggedIn: Boolean get() = _session.value.loggedIn
@@ -106,18 +108,25 @@ class AppState(
     }
 
     suspend fun refreshUnread() {
-        if (!_session.value.loggedIn) return
-        var alerts = _session.value.unreadAlerts
-        var conversations = _session.value.unreadConversations
+        if (!unreadRefreshLock.tryLock()) return
         try {
-            val a = api.alerts(1, true)
-            alerts = a.obj("pagination")?.int("total") ?: a.objList("alerts").size
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-        try {
-            val c = api.conversations(1, true)
-            conversations = c.obj("pagination")?.int("total") ?: c.objList("conversations").size
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-        _session.value = _session.value.copy(unreadAlerts = alerts, unreadConversations = conversations)
+            if (!_session.value.loggedIn) return
+            var alerts = _session.value.unreadAlerts
+            var conversations = _session.value.unreadConversations
+            try {
+                val a = api.alerts(1, true)
+                alerts = a.obj("pagination")?.int("total") ?: a.objList("alerts").size
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            try {
+                val c = api.conversations(1, true)
+                conversations = c.obj("pagination")?.int("total") ?: c.objList("conversations").size
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            if (_session.value.loggedIn) {
+                _session.value = _session.value.copy(unreadAlerts = alerts, unreadConversations = conversations)
+            }
+        } finally {
+            unreadRefreshLock.unlock()
+        }
     }
 
     suspend fun switchAccount(userId: Long) {

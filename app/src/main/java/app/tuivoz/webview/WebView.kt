@@ -26,8 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +67,8 @@ fun BaseWebViewScreen(
 ) {
     val tv = tvColors()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val screenActive by rememberUpdatedState(app.tuivoz.ui.components.LocalScreenActive.current)
     val errorState = remember { mutableStateOf<String?>(null) }
     val profileOrigin = remember(profileBaseUrl, url) {
         originOf(profileBaseUrl?.takeIf { it.isNotBlank() } ?: url)
@@ -85,15 +92,40 @@ fun BaseWebViewScreen(
         }
     }
 
-    LaunchedEffect(url) {
+    LaunchedEffect(url, webView) {
         errorState.value = null
         webView.loadUrl(url)
     }
 
+    DisposableEffect(webView, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    webView.onPause()
+                    webView.stopLoading()
+                }
+                Lifecycle.Event.ON_RESUME -> if (screenActive) webView.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(screenActive, webView) {
+        if (screenActive && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            webView.onResume()
+        } else {
+            webView.onPause()
+            webView.stopLoading()
+        }
+    }
+
     DisposableEffect(webView) {
         onDispose {
-            WebProfiles.onSessionClosed(webView, profileOrigin)
+            webView.onPause()
             webView.stopLoading()
+            WebProfiles.onSessionClosed(webView, profileOrigin)
             webView.webChromeClient = WebChromeClient()
             webView.webViewClient = WebViewClient()
             webView.loadUrl("about:blank")

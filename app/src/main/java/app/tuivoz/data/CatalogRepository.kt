@@ -10,7 +10,9 @@ class CatalogRepository(private val api: TuiVozApi) {
     @Volatile private var nodesMemory: NodeCatalog? = null
     @Volatile private var smiliesMemory: List<Smilie>? = null
     @Volatile private var reactionsMemory: List<Reaction>? = null
-    private val loadLock = kotlinx.coroutines.sync.Mutex()
+    private val nodesLock = kotlinx.coroutines.sync.Mutex()
+    private val smiliesLock = kotlinx.coroutines.sync.Mutex()
+    private val reactionsLock = kotlinx.coroutines.sync.Mutex()
     private val stateLock = Any()
     private var generation = 0L
 
@@ -24,7 +26,7 @@ class CatalogRepository(private val api: TuiVozApi) {
 
     suspend fun nodes(force: Boolean = false): NodeCatalog {
         if (!force) nodesMemory?.let { return it }
-        return loadLock.withLock {
+        return nodesLock.withLock {
             if (!force) nodesMemory?.let { return@withLock it }
             val gen = currentGeneration()
             val fresh = api.nodes()
@@ -36,7 +38,7 @@ class CatalogRepository(private val api: TuiVozApi) {
 
     suspend fun smilies(force: Boolean = false): List<Smilie> {
         if (!force) smiliesMemory?.let { return it }
-        return loadLock.withLock {
+        return smiliesLock.withLock {
             if (!force) smiliesMemory?.let { return@withLock it }
             val gen = currentGeneration()
             val fresh = api.smilies()
@@ -48,7 +50,7 @@ class CatalogRepository(private val api: TuiVozApi) {
 
     suspend fun reactions(force: Boolean = false): List<Reaction> {
         if (!force) reactionsMemory?.let { return it }
-        return loadLock.withLock {
+        return reactionsLock.withLock {
             if (!force) reactionsMemory?.let { return@withLock it }
             val gen = currentGeneration()
             val fresh = api.reactions()

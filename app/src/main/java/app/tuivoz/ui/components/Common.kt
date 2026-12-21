@@ -422,6 +422,7 @@ fun CachedAsyncImage(
     val request = remember(model, tempCacheKey) {
         ImageRequest.Builder(context)
             .data(model)
+            .size(Dimension.Undefined, Dimension.Undefined)
             .crossfade(true)
             .build()
     }

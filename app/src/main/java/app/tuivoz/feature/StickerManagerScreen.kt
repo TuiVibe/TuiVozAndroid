@@ -13,6 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -405,17 +411,20 @@ fun StickerManagerPanel(graph: AppGraph) {
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
         )
 
-        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-            if (albums.isEmpty()) {
-                Text(
-                    "Chưa có album nào. Thêm album imgur hoặc tạo album từ ảnh bên dưới.",
-                    color = tv.dimmed,
-                    fontSize = (14 * uiScale).sp,
-                    lineHeight = (21 * uiScale).sp,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
-                )
-            } else {
-                albums.forEachIndexed { index, album ->
+        if (albums.isEmpty()) {
+            Text(
+                "Chưa có album nào. Thêm album imgur hoặc tạo album từ ảnh bên dưới.",
+                color = tv.dimmed,
+                fontSize = (14 * uiScale).sp,
+                lineHeight = (21 * uiScale).sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(bottom = 12.dp),
+                userScrollEnabled = albums.size > 8
+            ) {
+                itemsIndexed(albums, key = { _, album -> album.id }, contentType = { _, _ -> "sticker-album" }) { index, album ->
                     StickerAlbumRow(
                         album = album,
                         index = index,
@@ -669,12 +678,14 @@ fun StickerManagerPanel(graph: AppGraph) {
                 modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
             )
         } else {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(46.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp).padding(top = 6.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                userScrollEnabled = recent.size > 18
             ) {
-                recent.forEach { image ->
+                itemsIndexed(recent, key = { index, image -> "$index-${image.url}" }, contentType = { _, _ -> "recent-sticker" }) { _, image ->
                     Box(
                         modifier = Modifier
                             .size(46.dp)
@@ -750,12 +761,14 @@ fun StickerManagerPanel(graph: AppGraph) {
                         lineHeight = (18 * uiScale).sp
                     )
                     Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(110.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        userScrollEnabled = editImages.size > 6
                     ) {
-                        editImages.forEachIndexed { idx, image ->
+                        itemsIndexed(editImages, key = { _, image -> image.url }, contentType = { _, _ -> "album-editor-image" }) { idx, image ->
                             AlbumEditorCell(
                                 image = image,
                                 index = idx,

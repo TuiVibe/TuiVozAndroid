@@ -76,7 +76,6 @@ import app.tuivoz.settings.typefaceFor
 import app.tuivoz.stickers.ImageCodec
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -84,13 +83,10 @@ import kotlin.math.roundToInt
 
 private const val PLACEHOLDER_CHAR = '\uFFFC'
 private const val MAX_PREVIEW_DIM = 1280
+private const val MAX_INLINE_IMAGE_BYTES = 16L * 1024L * 1024L
+private const val MAX_INLINE_IMAGE_PIXELS = 16_000_000L
 
-private val visualImageClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
-}
+private val visualImageClient: OkHttpClient by lazy { TuiVozApp.graph.networkClients.preview }
 private val visualMainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 private val visualThreadPool: java.util.concurrent.ExecutorService by lazy {
     java.util.concurrent.Executors.newFixedThreadPool(3) { runnable ->
@@ -665,8 +661,10 @@ internal class VisualImageDrawable(
     private fun decodeBitmap(key: String): Bitmap? {
         val bytes = try {
             if (Fmt.isDataImage(url)) {
-                if (url.length > 16 * 1024 * 1024) return null
-                Base64.decode(Fmt.dataImageBase64(url), Base64.DEFAULT)
+                if (url.length > MAX_INLINE_IMAGE_BYTES * 4L / 3L + 64L) return null
+                Base64.decode(Fmt.dataImageBase64(url), Base64.DEFAULT).also {
+                    if (it.size > MAX_INLINE_IMAGE_BYTES) return null
+                }
             } else {
                 val builder = Request.Builder().url(key).header("Accept", "image/*").header("User-Agent", app.tuivoz.data.TuiVozApi.BROWSER_UA)
                 val isLocalApi = key.startsWith(apiBase.trimEnd('/') + "/")
@@ -685,7 +683,7 @@ internal class VisualImageDrawable(
                     call.execute().use { response ->
                         if (!response.isSuccessful) return null
                         response.body.byteStream().use { stream ->
-                            val maxBytes = 64L * 1024L * 1024L
+                            val maxBytes = MAX_INLINE_IMAGE_BYTES
                             val out = java.io.ByteArrayOutputStream()
                             val buffer = ByteArray(16 * 1024)
                             var total = 0L
@@ -1698,6 +1696,7 @@ fun VisualEditor(
 
     fun emitVisual(editable: Editable) {
         val code = serializeVisual(editable)
+        if (state.lastSerialized == code) return
         state.lastSerialized = code
         onValueChangeState.value(code)
     }

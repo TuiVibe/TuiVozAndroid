@@ -11,6 +11,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -23,6 +25,12 @@ class ContentCache(context: Context) {
     @Volatile private var ttlMillis = 7L * 24L * 60L * 60L * 1000L
     @Volatile private var maxBytes = 1000L * 1024L * 1024L
     private var knownSize = -1L
+    private var lastScanAt = 0L
+    private var lastPruneAt = 0L
+    private val maintenanceQueued = AtomicBoolean(false)
+    private val maintenanceExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "tuivoz-content-cache").apply { isDaemon = true }
+    }
     private var lastEnabled: Boolean? = null
     private var lastDays = -1
     private var lastMaxMb = -1
@@ -54,7 +62,7 @@ class ContentCache(context: Context) {
             } else {
                 // Drop memory-only fallback entries from disabled mode; disk cache is authoritative now.
                 memoryEntry.evictAll()
-                if (performMaintenance) pruneLocked()
+                if (performMaintenance) scheduleMaintenance(force = true)
             }
         }
     }
@@ -76,12 +84,17 @@ class ContentCache(context: Context) {
                 deleteFileLocked(file)
                 return@withLock null
             }
+            memoryEntry.get(memoryKey(namespace, key))?.let { cached ->
+                file.setLastModified(now)
+                return@withLock cached
+            }
             val entry = runCatching { readEntry(file) }.getOrNull()
             if (entry == null) {
                 deleteFileLocked(file)
                 return@withLock null
             }
             file.setLastModified(now)
+            memoryEntry.put(memoryKey(namespace, key), entry)
             entry
         }
     }
@@ -110,8 +123,13 @@ class ContentCache(context: Context) {
                 return
             }
             file.setLastModified(System.currentTimeMillis())
-            knownSize = if (knownSize < 0L) scanSizeLocked() else (knownSize - oldLength + file.length()).coerceAtLeast(0L)
-            if (knownSize > maxBytes) pruneLocked()
+            memoryEntry.put(memoryKey(namespace, key), Entry(bytes, mime))
+            if (knownSize >= 0L) {
+                knownSize = (knownSize - oldLength + file.length()).coerceAtLeast(0L)
+                if (knownSize > maxBytes) scheduleMaintenance(force = true)
+            } else {
+                scheduleMaintenance()
+            }
         }
     }
 
@@ -121,6 +139,28 @@ class ContentCache(context: Context) {
 
     private val memoryEntry = object : LruCache<String, Entry>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Entry): Int = value.bytes.size + key.length
+    }
+
+    private fun scheduleMaintenance(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastScanAt < SCAN_INTERVAL_MS || now - lastPruneAt < PRUNE_INTERVAL_MS)) return
+        if (!maintenanceQueued.compareAndSet(false, true)) return
+        maintenanceExecutor.execute {
+            try {
+                lock.withLock {
+                    if (!enabled) return@withLock
+                    val at = System.currentTimeMillis()
+                    knownSize = scanSizeLocked()
+                    lastScanAt = at
+                    if (force || knownSize > maxBytes || at - lastPruneAt >= PRUNE_INTERVAL_MS) {
+                        pruneLocked()
+                        lastPruneAt = at
+                    }
+                }
+            } finally {
+                maintenanceQueued.set(false)
+            }
+        }
     }
 
     private fun clearDiskLocked() {
@@ -216,6 +256,8 @@ class ContentCache(context: Context) {
 
     companion object {
         private val namespaceBadCharsRe = Regex("[^A-Za-z0-9_-]")
+        private const val SCAN_INTERVAL_MS = 60_000L
+        private const val PRUNE_INTERVAL_MS = 5 * 60_000L
         const val NAMESPACE_IMAGE = "image"
         const val NAMESPACE_SMILIE = "smilie"
     }

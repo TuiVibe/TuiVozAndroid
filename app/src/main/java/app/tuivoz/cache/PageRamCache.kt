@@ -9,6 +9,9 @@ class PageRamCache(initialMaxPages: Int = DEFAULT_MAX_PAGES) {
         var posts: JSONObject? = null
         var threadSeq = 0L
         var postsSeq = 0L
+        var mergedThread: JSONObject? = null
+        var mergedThreadSeq = -1L
+        var mergedPostsSeq = -1L
     }
 
     private val lock = Any()
@@ -34,6 +37,9 @@ class PageRamCache(initialMaxPages: Int = DEFAULT_MAX_PAGES) {
         val latestPosts = entry.posts
             ?.takeIf { entry.postsSeq > entry.threadSeq }
             ?: return@synchronized full
+        entry.mergedThread?.takeIf {
+            entry.mergedThreadSeq == entry.threadSeq && entry.mergedPostsSeq == entry.postsSeq
+        }?.let { return@synchronized it }
         JSONObject().apply {
             val names = full.keys()
             while (names.hasNext()) {
@@ -43,6 +49,10 @@ class PageRamCache(initialMaxPages: Int = DEFAULT_MAX_PAGES) {
             }
             (latestPosts.optJSONArray("posts") ?: full.optJSONArray("posts"))?.let { put("posts", it) }
             (latestPosts.optJSONObject("pagination") ?: full.optJSONObject("pagination"))?.let { put("pagination", it) }
+        }.also {
+            entry.mergedThread = it
+            entry.mergedThreadSeq = entry.threadSeq
+            entry.mergedPostsSeq = entry.postsSeq
         }
     }
 
@@ -61,6 +71,7 @@ class PageRamCache(initialMaxPages: Int = DEFAULT_MAX_PAGES) {
             if (seq < entry.threadSeq) return
             entry.thread = value
             entry.threadSeq = seq
+            entry.mergedThread = null
             if (entry.postsSeq <= seq) {
                 // A newer full-thread response already contains the posts for this page.
                 entry.posts = null
@@ -99,6 +110,7 @@ class PageRamCache(initialMaxPages: Int = DEFAULT_MAX_PAGES) {
             if (entry.thread != null && entry.threadSeq > seq) return
             entry.posts = value
             entry.postsSeq = seq
+            entry.mergedThread = null
             trimLocked()
         }
     }
@@ -149,9 +161,8 @@ class PageRamCache(initialMaxPages: Int = DEFAULT_MAX_PAGES) {
             entries.values.forEach { entry ->
                 if (entry.threadId != threadId) return@forEach
                 val current = entry.thread ?: return@forEach
-                val copy = JSONObject(current.toString())
-                transform(copy)
-                entry.thread = copy
+                transform(current)
+                entry.mergedThread = null
             }
         }
     }

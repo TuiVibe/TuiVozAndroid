@@ -29,15 +29,16 @@ class AppGraph(context: Context) {
     val webProfiles = WebProfileStore(context)
     val settings = SettingsStore(context)
     val contentCache = app.tuivoz.cache.ContentCache(context)
+    val networkClients = NetworkClients()
     val pageCache = PageRamCache(settings.settings.value.ramPages)
-    val api = TuiVozApi(prefs, secure, pageCache)
+    val api = TuiVozApi(prefs, secure, pageCache, networkClients.standard)
     val catalogs = CatalogRepository(api)
     val appState = AppState(api, prefs, webProfiles, catalogs)
     val auth = AuthRepository(api, prefs, appState, webProfiles)
     val banned by lazy { BannedUsers(appContext, api, settings) }
     val filters by lazy { FilterStore(appContext) }
     val stickers by lazy { StickerStore(appContext) }
-    val updater = AppUpdater(appContext, prefs, settings)
+    val updater = AppUpdater(appContext, prefs, settings, networkClients.updater)
 
     private val requestScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val startupCleanupStarted = AtomicBoolean(false)

@@ -14,7 +14,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.WebViewDatabase
 import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.WebViewFeature
 
@@ -180,8 +179,6 @@ object IsolatedWebView {
 
     fun destroy(webView: WebView?) {
         val view = webView ?: return
-        val appContext = view.context.applicationContext
-        var last = false
         try {
             val _ = runCatching {
                 view.onPause()
@@ -196,10 +193,7 @@ object IsolatedWebView {
             (view.parent as? ViewGroup)?.removeView(view)
             val _ = runCatching { view.destroy() }
         } finally {
-            last = releaseStorageLock()
-        }
-        if (last) {
-            val _ = runCatching { WebViewDatabase.getInstance(appContext).clearHttpAuthUsernamePassword() }
+            releaseStorageLock()
         }
     }
 }

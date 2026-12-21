@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,7 +127,12 @@ fun SmiliePickerDialog(
                         modifier = Modifier.align(Alignment.Center)
                     )
                     else -> {
+                        val gridState = rememberLazyGridState()
+                        val visibleIndexes by remember {
+                            derivedStateOf { gridState.layoutInfo.visibleItemsInfo.map { it.index } }
+                        }
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(36.dp),
                             contentPadding = PaddingValues(2.dp),
                             horizontalArrangement = Arrangement.Start,
@@ -152,9 +159,12 @@ fun SmiliePickerDialog(
                                 }
                             }
                         }
-                        LaunchedEffect(shown) {
-                            val entries = shown.map { SmilieCache.Entry(it.pickerUrl(), it.pickerFallback()) }
-                            SmilieCache.prefetch(context.applicationContext, TuiVozApp.graph.api.baseUrl, entries, TuiVozApp.graph.settings.settings.value.proxyImages)
+                        LaunchedEffect(visibleIndexes, shown) {
+                            val visibleSmilies = visibleIndexes.mapNotNull { shown.getOrNull(it) }
+                            if (visibleSmilies.isNotEmpty()) {
+                                val entries = visibleSmilies.map { SmilieCache.Entry(it.pickerUrl(), it.pickerFallback()) }
+                                SmilieCache.prefetch(context, TuiVozApp.graph.api.baseUrl, entries, TuiVozApp.graph.settings.settings.value.proxyImages)
+                            }
                         }
                     }
                 }

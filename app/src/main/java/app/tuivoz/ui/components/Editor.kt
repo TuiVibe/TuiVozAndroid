@@ -257,6 +257,7 @@ fun RichEditor(
                 placeCursorAtEnd()
             }
         }
+        if (lastEmittedText == nextText) return
         lastEmittedText = nextText
         onValueChange(nextText)
         recordHistory(nextText)
@@ -267,8 +268,8 @@ fun RichEditor(
         historyPos -= 1
         val next = history[historyPos]
         fieldState.setTextAndPlaceCursorAtEnd(next)
+        if (lastEmittedText != next) onValueChange(next)
         lastEmittedText = next
-        onValueChange(next)
     }
 
     fun redo() {
@@ -276,8 +277,8 @@ fun RichEditor(
         historyPos += 1
         val next = history[historyPos]
         fieldState.setTextAndPlaceCursorAtEnd(next)
+        if (lastEmittedText != next) onValueChange(next)
         lastEmittedText = next
-        onValueChange(next)
     }
 
     fun insertAtCursor(text: String) {
@@ -497,9 +498,11 @@ fun RichEditor(
                 onValueChange = { code ->
                     if (code != fieldState.text.toString()) {
                         fieldState.setTextAndPlaceCursorAtEnd(code)
-                        lastEmittedText = code
-                        onValueChange(code)
-                        recordHistory(code)
+                        if (lastEmittedText != code) {
+                            lastEmittedText = code
+                            onValueChange(code)
+                            recordHistory(code)
+                        }
                     }
                 },
                 controller = visualController,

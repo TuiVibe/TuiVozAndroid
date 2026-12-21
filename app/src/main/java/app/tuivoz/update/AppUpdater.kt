@@ -20,7 +20,6 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 data class UpdateInfo(
     val tag: String,
@@ -41,15 +40,10 @@ sealed interface UpdateDownloadState {
 class AppUpdater(
     context: Context,
     private val prefs: Prefs,
-    private val settings: SettingsStore
+    private val settings: SettingsStore,
+    private val client: OkHttpClient
 ) {
     private val appContext = context.applicationContext
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(180, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
 
     private val _available = MutableStateFlow<UpdateInfo?>(null)
     val available: StateFlow<UpdateInfo?> = _available

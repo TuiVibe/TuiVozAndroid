@@ -16,7 +16,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 object SmilieCache {
     data class Entry(val url: String, val fallbackUrl: String = "")
@@ -45,12 +44,7 @@ object SmilieCache {
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "tuivoz-smilies").apply { isDaemon = true }
     }
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
+    private val client: OkHttpClient by lazy { TuiVozApp.graph.networkClients.image }
 
     private fun contentCache(): ContentCache? =
         runCatching { TuiVozApp.graph.contentCache }.getOrNull()

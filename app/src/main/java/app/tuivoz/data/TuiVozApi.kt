@@ -13,6 +13,10 @@ import app.tuivoz.core.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,7 +27,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 private val contentTypeNameStarRe = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
 private val contentTypeNameQuotedRe = Regex("filename=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
@@ -42,14 +45,9 @@ data class DownloadedFile(val bytes: ByteArray, val contentType: String, val fil
 class TuiVozApi(
     val prefs: Prefs,
     private val secure: SecureSessionStore,
-    private val pageCache: PageRamCache? = null
+    private val pageCache: PageRamCache? = null,
+    private val client: OkHttpClient
 ) {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
 
     val baseUrl: String get() = prefs.baseUrl
 
@@ -122,12 +120,27 @@ class TuiVozApi(
             }
         }
 
+        val call = client.newCall(builder.build())
         val response = try {
-            client.newCall(builder.build()).execute()
+            suspendCancellableCoroutine { continuation ->
+                continuation.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: java.io.IOException) {
+                        continuation.tryResumeWithException(
+                            ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
+                        )?.let(continuation::completeResume)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val token = continuation.tryResume(response)
+                        if (token != null) continuation.completeResume(token) else response.close()
+                    }
+                })
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
+            throw if (e is ApiException) e else ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
         }
         response.use { res ->
             val text = res.body.charStream().use { reader ->
