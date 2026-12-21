@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import android.app.Instrumentation
 import java.io.File
+import java.io.FileInputStream
 
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -148,9 +149,10 @@ class BaselineProfileGenerator {
                 ?: instrumentation.targetContext.filesDir
             dir.mkdirs()
             instrumentation.uiAutomation.executeShellCommand("uiautomator dump /sdcard/baseline-ui-dump.xml").close()
-            File(dir, "baseline-ui-dump.xml").writeText(
-                instrumentation.uiAutomation.executeShellCommand("cat /sdcard/baseline-ui-dump.xml").use { it.readText() }
-            )
+            val dump = instrumentation.uiAutomation.executeShellCommand("cat /sdcard/baseline-ui-dump.xml").use { pfd ->
+                FileInputStream(pfd.fileDescriptor).bufferedReader().readText()
+            }
+            File(dir, "baseline-ui-dump.xml").writeText(dump)
             instrumentation.uiAutomation.executeShellCommand("screencap -p /sdcard/baseline-ui.png").close()
             instrumentation.uiAutomation.executeShellCommand("cp /sdcard/baseline-ui.png ${dir.absolutePath}/baseline-ui.png").close()
         } catch (_: Exception) {
