@@ -20,6 +20,16 @@ jobs:
         with:
           gradle-version: "9.6.1"
 
+      - name: Install Android SDK platform 37.1
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            "$SDKMANAGER" "platforms;android-37.1"
+          else
+            echo "sdkmanager not found; AGP will auto-install platform 37.1"
+          fi
+
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

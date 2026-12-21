@@ -9,7 +9,9 @@ val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNu
 android {
     namespace = "app.tuivoz"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
