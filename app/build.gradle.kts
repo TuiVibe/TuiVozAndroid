@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("androidx.baselineprofile")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -55,11 +54,6 @@ android {
         compose = true
         buildConfig = true
     }
-    baselineProfile {
-        saveInSrc = true
-        dexLayoutOptimization = true
-        automaticGenerationDuringBuild = false
-    }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs {
@@ -76,11 +70,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.core:core-ktx:1.20.0")
-    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-gif:3.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    baselineProfile(project(":baselineprofile"))
 }

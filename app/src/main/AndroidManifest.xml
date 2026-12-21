@@ -19,8 +19,6 @@
         android:theme="@style/Theme.TuiVoz"
         android:usesCleartextTraffic="true">
 
-        <profileable android:shell="true" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true"
