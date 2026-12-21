@@ -2228,6 +2228,10 @@ private fun HtmlTextView(
     val apiBase = TuiVozApp.graph.api.baseUrl
     val dataSaving = LocalDataSaving.current
     val attachmentThumbs = LocalAttachmentThumbs.current
+    val imageLoadsInFlight = remember { ConcurrentHashMap<String, RemoteDrawable>() }
+    DisposableEffect(imageLoadsInFlight) {
+        onDispose { imageLoadsInFlight.clear() }
+    }
     val fontName = LocalTuiVozFontName.current
     val baseTypeface = remember(context, fontName) {
         typefaceFor(context, fontName) ?: Typeface.DEFAULT
