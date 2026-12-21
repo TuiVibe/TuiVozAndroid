@@ -51,8 +51,8 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             val releaseStore = project.findProperty("releaseStoreFile") as String?
             if (!releaseStore.isNullOrBlank()) {
