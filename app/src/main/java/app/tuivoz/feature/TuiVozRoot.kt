@@ -612,6 +612,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                     {
                                         readyEntryId = entry.id
                                         readyGeneration++
+                                        Unit
                                     }
                                 }
                                 CompositionLocalProvider(
