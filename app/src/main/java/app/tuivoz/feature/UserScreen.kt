@@ -439,7 +439,7 @@ fun ProfilePostDetailScreen(
                                     textDecoration = if (postBanned) TextDecoration.LineThrough else null
                                 )
                                 if (!p.user?.userTitle.isNullOrBlank()) {
-                                    Text(p.user?.userTitle.orEmpty(), color = tv.text, fontSize = (12 * uiScale).sp)
+                                    Text(p.user.userTitle, color = tv.text, fontSize = (12 * uiScale).sp)
                                 }
                                 if (!p.user?.banners.isNullOrEmpty()) {
                                     Spacer(Modifier.height(4.dp))

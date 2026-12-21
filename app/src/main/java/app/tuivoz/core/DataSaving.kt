@@ -27,7 +27,7 @@ class DataSavingMonitor(context: Context) {
     }
 
     init {
-        runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
+        val _ = runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
     }
 
     private fun refresh() {

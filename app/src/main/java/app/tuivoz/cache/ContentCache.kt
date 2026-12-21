@@ -29,9 +29,11 @@ class ContentCache(context: Context) {
 
     init {
         // Remove legacy thread JSON cache from older builds so API responses never stay on disk.
-        runCatching {
+        val _ = runCatching {
             dir.listFiles()?.forEach { file ->
-                if (file.name.startsWith("thread_")) runCatching { file.deleteRecursively() }
+                if (file.name.startsWith("thread_")) {
+                    val _ = runCatching { file.deleteRecursively() }
+                }
             }
         }
     }
@@ -104,7 +106,7 @@ class ContentCache(context: Context) {
                 }
             }.isSuccess
             if (!ok) {
-                runCatching { tmp.delete() }
+                val _ = runCatching { tmp.delete() }
                 return
             }
             file.setLastModified(System.currentTimeMillis())
@@ -123,7 +125,7 @@ class ContentCache(context: Context) {
 
     private fun clearDiskLocked() {
         if (dir.exists()) {
-            dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+            dir.listFiles()?.forEach { val _ = runCatching { it.deleteRecursively() } }
         }
         knownSize = 0L
     }
@@ -151,7 +153,7 @@ class ContentCache(context: Context) {
         dir.listFiles()?.forEach { file ->
             if (!file.isFile) return@forEach
             if (file.name.endsWith(".tmp") || now - file.lastModified() > ttlMillis) {
-                runCatching { file.delete() }
+                val _ = runCatching { file.delete() }
                 return@forEach
             }
             total += file.length()

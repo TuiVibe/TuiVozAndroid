@@ -100,7 +100,7 @@ class AppUpdater(
         pendingInstall = null
         permissionRequested = false
         if (!downloading) {
-            runCatching { File(appContext.cacheDir, "updates").deleteRecursively() }
+            val _ = runCatching { File(appContext.cacheDir, "updates").deleteRecursively() }
             prefs.putString(KEY_PENDING_TAG, "")
             _state.value = UpdateDownloadState.Idle
         }
@@ -182,7 +182,7 @@ class AppUpdater(
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IllegalStateException("GitHub trả về HTTP ${response.code}.")
-            val text = response.body?.string().orEmpty()
+            val text = response.body.string()
             val releases = JSONArray(text)
             val currentParts = versionParts(BuildConfig.VERSION_NAME)
             var best: UpdateInfo? = null
@@ -240,7 +240,7 @@ class AppUpdater(
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IllegalStateException("Tải bản cập nhật thất bại (HTTP ${response.code}).")
-            val body = response.body ?: throw IllegalStateException("Không đọc được dữ liệu cập nhật.")
+            val body = response.body
             val total = body.contentLength()
             body.byteStream().use { input ->
                 temp.outputStream().use { output ->

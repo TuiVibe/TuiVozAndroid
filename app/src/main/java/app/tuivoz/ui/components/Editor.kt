@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.placeCursorAtEnd
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -38,7 +42,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +58,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -163,7 +168,9 @@ fun RichEditor(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val api = TuiVozApp.graph.api
-    var tfv by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val fieldState = rememberTextFieldState(value)
+    var lastEmittedText by remember { mutableStateOf(value) }
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
     var attachmentKey by remember { mutableStateOf<String?>(null) }
     var uploading by remember { mutableStateOf(false) }
     var uploadingImages by remember { mutableStateOf(false) }
@@ -192,7 +199,7 @@ fun RichEditor(
             target.requestFocus()
             target.setSelection(target.text?.length ?: 0)
             val imm = target.context.getSystemService(InputMethodManager::class.java)
-            imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+            imm?.showSoftInput(target, 0)
         } else {
             withFrameNanos { }
             try { focusRequester.requestFocus() } catch (_: Exception) { }
@@ -209,8 +216,9 @@ fun RichEditor(
     }
 
     LaunchedEffect(value) {
-        if (value != tfv.text) {
-            tfv = TextFieldValue(value, TextRange(value.length))
+        if (value != fieldState.text.toString()) {
+            fieldState.setTextAndPlaceCursorAtEnd(value)
+            lastEmittedText = value
             if (history.lastOrNull() != value) {
                 history.add(value)
                 trimEditorHistory(history)
@@ -219,22 +227,45 @@ fun RichEditor(
         }
     }
 
-    fun emit(next: TextFieldValue, record: Boolean = true) {
-        tfv = next
-        onValueChange(next.text)
-        if (record && history.getOrNull(historyPos) != next.text) {
+    fun recordHistory(text: String) {
+        if (history.getOrNull(historyPos) != text) {
             while (history.size > historyPos + 1) history.removeAt(history.lastIndex)
-            history.add(next.text)
+            history.add(text)
             trimEditorHistory(history)
             historyPos = history.lastIndex
         }
+    }
+
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { current ->
+            if (current != lastEmittedText) {
+                lastEmittedText = current
+                latestOnValueChange(current)
+                recordHistory(current)
+            }
+        }
+    }
+
+    fun emit(nextText: String, caretRange: TextRange? = null) {
+        fieldState.edit {
+            replace(0, length, nextText)
+            if (caretRange != null) {
+                selection = caretRange
+            } else {
+                placeCursorAtEnd()
+            }
+        }
+        lastEmittedText = nextText
+        onValueChange(nextText)
+        recordHistory(nextText)
     }
 
     fun undo() {
         if (historyPos <= 0) return
         historyPos -= 1
         val next = history[historyPos]
-        tfv = TextFieldValue(next, TextRange(next.length))
+        fieldState.setTextAndPlaceCursorAtEnd(next)
+        lastEmittedText = next
         onValueChange(next)
     }
 
@@ -242,7 +273,8 @@ fun RichEditor(
         if (historyPos >= history.lastIndex) return
         historyPos += 1
         val next = history[historyPos]
-        tfv = TextFieldValue(next, TextRange(next.length))
+        fieldState.setTextAndPlaceCursorAtEnd(next)
+        lastEmittedText = next
         onValueChange(next)
     }
 
@@ -251,11 +283,12 @@ fun RichEditor(
             visualController.insertAtCursor(text)
             return
         }
-        val start = tfv.selection.start.coerceIn(0, tfv.text.length)
-        val end = tfv.selection.end.coerceIn(0, tfv.text.length)
-        val next = tfv.text.substring(0, start) + text + tfv.text.substring(end)
+        val current = fieldState.text.toString()
+        val start = fieldState.selection.start.coerceIn(0, current.length)
+        val end = fieldState.selection.end.coerceIn(0, current.length)
+        val next = current.substring(0, start) + text + current.substring(end)
         val caret = start + text.length
-        emit(TextFieldValue(next, TextRange(caret)))
+        emit(next, TextRange(caret))
     }
 
     fun wrap(open: String, close: String, hint: String) {
@@ -263,12 +296,13 @@ fun RichEditor(
             visualController.wrap(open, close, hint)
             return
         }
-        val start = tfv.selection.min.coerceIn(0, tfv.text.length)
-        val end = tfv.selection.max.coerceIn(0, tfv.text.length)
-        val selected = tfv.text.substring(start, end).ifBlank { hint }
-        val next = tfv.text.substring(0, start) + open + selected + close + tfv.text.substring(end)
+        val current = fieldState.text.toString()
+        val start = fieldState.selection.min.coerceIn(0, current.length)
+        val end = fieldState.selection.max.coerceIn(0, current.length)
+        val selected = current.substring(start, end).ifBlank { hint }
+        val next = current.substring(0, start) + open + selected + close + current.substring(end)
         val caret = start + open.length + selected.length + close.length
-        emit(TextFieldValue(next, TextRange(caret)))
+        emit(next, TextRange(caret))
     }
 
     fun clearSelectionFormat() {
@@ -276,24 +310,25 @@ fun RichEditor(
             visualController.clearSelectionFormat()
             return
         }
-        val start = tfv.selection.min.coerceIn(0, tfv.text.length)
-        val end = tfv.selection.max.coerceIn(0, tfv.text.length)
+        val current = fieldState.text.toString()
+        val start = fieldState.selection.min.coerceIn(0, current.length)
+        val end = fieldState.selection.max.coerceIn(0, current.length)
         if (start == end) return
-        val selected = tfv.text.substring(start, end)
+        val selected = current.substring(start, end)
         val clean = selected.replace(Regex("\\[/?[A-Za-z0-9*]+(?:=[^\\]]*|[ \\t]+[^\\]\\s]+=[^\\]]*|[ \\t]*/)?\\]"), "")
-        val next = tfv.text.substring(0, start) + clean + tfv.text.substring(end)
-        emit(TextFieldValue(next, TextRange(start + clean.length)))
+        val next = current.substring(0, start) + clean + current.substring(end)
+        emit(next, TextRange(start + clean.length))
     }
 
-    visualController.onGetBbcode = { tfv.text }
+    visualController.onGetBbcode = { fieldState.text.toString() }
     visualController.onReplace = { start, end, replacement, cursorOffset ->
-        val text = tfv.text
+        val text = fieldState.text.toString()
         val safeStart = start.coerceIn(0, text.length)
         val safeEnd = end.coerceIn(safeStart, text.length)
         val next = text.substring(0, safeStart) + replacement + text.substring(safeEnd)
         val caret = cursorOffset.coerceIn(0, next.length)
         visualController.pendingCursorOffset = caret
-        emit(TextFieldValue(next, TextRange(caret)))
+        emit(next, TextRange(caret))
     }
 
     fun uploadImages(uris: List<Uri>) {
@@ -456,8 +491,15 @@ fun RichEditor(
         }
         if (visualMode) {
             VisualEditor(
-                bbcode = tfv.text,
-                onValueChange = { code -> emit(TextFieldValue(code, TextRange(code.length))) },
+                bbcode = fieldState.text.toString(),
+                onValueChange = { code ->
+                    if (code != fieldState.text.toString()) {
+                        fieldState.setTextAndPlaceCursorAtEnd(code)
+                        lastEmittedText = code
+                        onValueChange(code)
+                        recordHistory(code)
+                    }
+                },
                 controller = visualController,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = placeholder,
@@ -467,8 +509,7 @@ fun RichEditor(
             )
         } else {
             BasicTextField(
-                value = tfv,
-                onValueChange = { emit(it) },
+                state = fieldState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = editorMinHeight)
@@ -482,9 +523,9 @@ fun RichEditor(
                     fontFamily = LocalTuiVozFontFamily.current
                 ),
                 cursorBrush = SolidColor(tv.link),
-                decorationBox = { inner ->
+                decorator = TextFieldDecorator { inner ->
                     Box(Modifier.fillMaxWidth()) {
-                        if (tfv.text.isEmpty()) {
+                        if (fieldState.text.isEmpty()) {
                             Text(placeholder, color = tv.dimmed, fontSize = (15 * uiScale).sp)
                         }
                         inner()
@@ -508,7 +549,7 @@ fun RichEditor(
                 )
                 BbCodeView(
                     html = null,
-                    bbcode = tfv.text,
+                    bbcode = fieldState.text.toString(),
                     modifier = Modifier.fillMaxWidth(),
                     baseFontSizeSp = 15f,
                     attachmentThumbs = postAttachments,
@@ -601,7 +642,7 @@ fun RichEditor(
                 }
                 Spacer(Modifier.weight(1f))
                 if (onSubmit != null) {
-                    val enabled = !sending && !uploading && tfv.text.isNotBlank()
+                    val enabled = !sending && !uploading && fieldState.text.isNotBlank()
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))

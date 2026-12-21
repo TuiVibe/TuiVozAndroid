@@ -658,7 +658,7 @@ internal class VisualImageDrawable(
                 try {
                     call.execute().use { response ->
                         if (!response.isSuccessful) return null
-                        response.body?.byteStream()?.use { stream ->
+                        response.body.byteStream().use { stream ->
                             val maxBytes = 64L * 1024L * 1024L
                             val out = java.io.ByteArrayOutputStream()
                             val buffer = ByteArray(16 * 1024)
@@ -679,7 +679,7 @@ internal class VisualImageDrawable(
             }
         } catch (_: Exception) {
             return null
-        } ?: return null
+        }
         if (bytes.isEmpty()) return null
         return ImageCodec.decodeScaled(bytes, MAX_PREVIEW_DIM)
     }

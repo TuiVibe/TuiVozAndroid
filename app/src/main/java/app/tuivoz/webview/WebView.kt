@@ -100,8 +100,8 @@ fun BaseWebViewScreen(
             webView.clearHistory()
             webView.removeAllViews()
             (webView.parent as? ViewGroup)?.removeView(webView)
-            runCatching { webView.clearFormData() }
-            runCatching { webView.clearCache(true) }
+            val _ = runCatching { webView.clearFormData() }
+            val _ = runCatching { webView.clearCache(true) }
             webView.destroy()
         }
     }

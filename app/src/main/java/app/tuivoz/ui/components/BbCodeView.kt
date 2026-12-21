@@ -2410,7 +2410,7 @@ private fun HtmlBlocksContent(
                     showDownload = showDownload,
                     active = active
                 )
-                block.embed != null -> MediaEmbedBlock(embed = block.embed!!, active = active)
+                block.embed != null -> MediaEmbedBlock(embed = block.embed, active = active)
                 block.textHtml != null -> HtmlTextView(
                     html = block.textHtml,
                     fontSizeSp = fontSizeSp,

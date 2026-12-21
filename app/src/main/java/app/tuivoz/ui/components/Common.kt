@@ -28,8 +28,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Button
@@ -634,7 +636,7 @@ private fun PageJumpButton(lastPage: Int, mobile: Boolean, onGo: (Int) -> Unit) 
     val vPad = if (mobile) 4.dp else 5.dp
     val fontSize = (if (mobile) 13f else 14f) * scale
     var editing by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
+    val fieldState = rememberTextFieldState()
     if (!editing) {
         Box(
             modifier = Modifier
@@ -658,7 +660,7 @@ private fun PageJumpButton(lastPage: Int, mobile: Boolean, onGo: (Int) -> Unit) 
         val focusRequester = remember { FocusRequester() }
         var hadFocus by remember { mutableStateOf(false) }
         val go = {
-            val n = text.toIntOrNull()
+            val n = fieldState.text.toString().toIntOrNull()
             if (n != null) onGo(n.coerceIn(1, lastPage))
             editing = false
         }
@@ -674,9 +676,11 @@ private fun PageJumpButton(lastPage: Int, mobile: Boolean, onGo: (Int) -> Unit) 
             contentAlignment = Alignment.Center
         ) {
             BasicTextField(
-                value = text,
-                onValueChange = { text = it.filter { ch -> ch.isDigit() }.take(7) },
-                singleLine = true,
+                state = fieldState,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                inputTransformation = InputTransformation.byValue { _, proposed ->
+                    proposed.filter { ch -> ch.isDigit() }.take(7)
+                },
                 textStyle = TextStyle(
                     color = tv.text,
                     fontSize = fontSize.sp,
@@ -685,7 +689,7 @@ private fun PageJumpButton(lastPage: Int, mobile: Boolean, onGo: (Int) -> Unit) 
                 ),
                 cursorBrush = SolidColor(tv.link),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { go() }),
+                onKeyboardAction = { _ -> go() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)

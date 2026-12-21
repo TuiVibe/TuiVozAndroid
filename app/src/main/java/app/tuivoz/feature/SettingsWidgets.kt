@@ -17,7 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -129,13 +131,21 @@ fun CacheNumberRow(
             Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text("$value $unit", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        Slider(
+        val sliderState = rememberSliderState(
             value = value.toFloat(),
+            trackRange = min.toFloat()..max.toFloat()
+        )
+        LaunchedEffect(value) {
+            if (sliderState.value != value.toFloat()) sliderState.value = value.toFloat()
+        }
+        Slider(
+            state = sliderState,
             onValueChange = { raw ->
                 val snapped = (((raw.toInt() - min) / step).toDouble().let { kotlin.math.round(it) } * step + min).toInt()
-                onChange(snapped.coerceIn(min, max))
+                val next = snapped.coerceIn(min, max)
+                sliderState.value = next.toFloat()
+                if (next != value) onChange(next)
             },
-            valueRange = min.toFloat()..max.toFloat(),
             colors = SliderDefaults.colors(
                 thumbColor = tv.link,
                 activeTrackColor = tv.link,
@@ -198,11 +208,21 @@ fun SizeSlider(label: String, value: Int, hint: String, onChange: (Int) -> Unit)
             Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text("$value%", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        Slider(
+        val sliderState = rememberSliderState(
             value = value.toFloat(),
-            onValueChange = { onChange(SettingsDefaults.normalizeFontScale(it.toInt())) },
-            valueRange = SettingsDefaults.FONT_SCALE_MIN.toFloat()..SettingsDefaults.FONT_SCALE_MAX.toFloat(),
             steps = ((SettingsDefaults.FONT_SCALE_MAX - SettingsDefaults.FONT_SCALE_MIN) / SettingsDefaults.FONT_SCALE_STEP) - 1,
+            trackRange = SettingsDefaults.FONT_SCALE_MIN.toFloat()..SettingsDefaults.FONT_SCALE_MAX.toFloat()
+        )
+        LaunchedEffect(value) {
+            if (sliderState.value != value.toFloat()) sliderState.value = value.toFloat()
+        }
+        Slider(
+            state = sliderState,
+            onValueChange = { raw ->
+                val next = SettingsDefaults.normalizeFontScale(raw.toInt())
+                sliderState.value = next.toFloat()
+                if (next != value) onChange(next)
+            },
             colors = SliderDefaults.colors(
                 thumbColor = tv.link,
                 activeTrackColor = tv.link,

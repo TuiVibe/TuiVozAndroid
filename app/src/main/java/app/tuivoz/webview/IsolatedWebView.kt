@@ -54,31 +54,31 @@ object IsolatedWebView {
 
     private fun hardenServiceWorker() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) return
-        runCatching {
+        val _ = runCatching {
             val settings = ServiceWorkerControllerCompat.getInstance().serviceWorkerWebSettings
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CACHE_MODE)) {
-                runCatching { settings.cacheMode = WebSettings.LOAD_NO_CACHE }
+                val _ = runCatching { settings.cacheMode = WebSettings.LOAD_NO_CACHE }
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CONTENT_ACCESS)) {
-                runCatching { settings.allowContentAccess = false }
+                val _ = runCatching { settings.allowContentAccess = false }
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_FILE_ACCESS)) {
-                runCatching { settings.allowFileAccess = false }
+                val _ = runCatching { settings.allowFileAccess = false }
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BLOCK_NETWORK_LOADS)) {
-                runCatching { settings.blockNetworkLoads = true }
+                val _ = runCatching { settings.blockNetworkLoads = true }
             }
         }
     }
 
     private fun restoreServiceWorker(snapshot: ServiceWorkerSnapshot?) {
         if (snapshot == null || !WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) return
-        runCatching {
+        val _ = runCatching {
             val settings = ServiceWorkerControllerCompat.getInstance().serviceWorkerWebSettings
-            snapshot.cacheMode?.let { runCatching { settings.cacheMode = it } }
-            snapshot.contentAccess?.let { runCatching { settings.allowContentAccess = it } }
-            snapshot.fileAccess?.let { runCatching { settings.allowFileAccess = it } }
-            snapshot.blockNetworkLoads?.let { runCatching { settings.blockNetworkLoads = it } }
+            snapshot.cacheMode?.let { val _ = runCatching { settings.cacheMode = it } }
+            snapshot.contentAccess?.let { val _ = runCatching { settings.allowContentAccess = it } }
+            snapshot.fileAccess?.let { val _ = runCatching { settings.allowFileAccess = it } }
+            snapshot.blockNetworkLoads?.let { val _ = runCatching { settings.blockNetworkLoads = it } }
         }
     }
 
@@ -89,7 +89,7 @@ object IsolatedWebView {
                 savedAcceptCookie = runCatching { manager.acceptCookie() }.getOrNull()
                 savedServiceWorker = captureServiceWorker()
             }
-            runCatching { CookieManager.getInstance().setAcceptCookie(false) }
+            val _ = runCatching { CookieManager.getInstance().setAcceptCookie(false) }
             hardenServiceWorker()
             activeCount += 1
         }
@@ -101,7 +101,9 @@ object IsolatedWebView {
             if (activeCount == 0) {
                 val restore = savedAcceptCookie
                 savedAcceptCookie = null
-                if (restore != null) runCatching { CookieManager.getInstance().setAcceptCookie(restore) }
+                if (restore != null) {
+                    val _ = runCatching { CookieManager.getInstance().setAcceptCookie(restore) }
+                }
                 val swSnapshot = savedServiceWorker
                 savedServiceWorker = null
                 restoreServiceWorker(swSnapshot)
@@ -145,7 +147,7 @@ object IsolatedWebView {
                     setGeolocationEnabled(false)
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 }
-                runCatching { clearCache(true) }
+                val _ = runCatching { clearCache(true) }
                 CookieManager.getInstance().setAcceptCookie(false)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                 webChromeClient = WebChromeClient()
@@ -181,7 +183,7 @@ object IsolatedWebView {
         val appContext = view.context.applicationContext
         var last = false
         try {
-            runCatching {
+            val _ = runCatching {
                 view.onPause()
                 view.stopLoading()
                 view.webChromeClient = WebChromeClient()
@@ -189,16 +191,15 @@ object IsolatedWebView {
                 view.loadUrl("about:blank")
                 view.clearHistory()
                 view.removeAllViews()
-                runCatching { view.clearCache(true) }
+                val _ = runCatching { view.clearCache(true) }
             }
             (view.parent as? ViewGroup)?.removeView(view)
-            runCatching { view.destroy() }
+            val _ = runCatching { view.destroy() }
         } finally {
             last = releaseStorageLock()
         }
         if (last) {
-            runCatching { WebViewDatabase.getInstance(appContext).clearHttpAuthUsernamePassword() }
+            val _ = runCatching { WebViewDatabase.getInstance(appContext).clearHttpAuthUsernamePassword() }
         }
-        Unit
     }
 }

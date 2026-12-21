@@ -201,7 +201,7 @@ object SmilieCache {
                 if (!res.isSuccessful) return null
                 val type = res.header("Content-Type").orEmpty()
                 if (type.isNotBlank() && !type.startsWith("image/")) return null
-                res.body?.byteStream()?.use { stream ->
+                res.body.byteStream().use { stream ->
                     val maxBytes = 8L * 1024L * 1024L
                     val out = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(16 * 1024)

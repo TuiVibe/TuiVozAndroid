@@ -48,15 +48,15 @@ class AppGraph(context: Context) {
     }
 
     private fun cleanupLegacyStorage() {
-        runCatching {
+        val _ = runCatching {
             val editor = prefs.raw.edit()
             prefs.raw.all.keys.filter { it.startsWith("catalog_") }.forEach { editor.remove(it) }
             editor.apply()
         }
-        runCatching {
+        val _ = runCatching {
             appContext.getSharedPreferences("tuivoz_banned", Context.MODE_PRIVATE).edit().clear().apply()
         }
-        runCatching {
+        val _ = runCatching {
             java.io.File(appContext.filesDir, "smilie_cache").deleteRecursively()
             java.io.File(appContext.cacheDir, "smilie_cache").deleteRecursively()
         }

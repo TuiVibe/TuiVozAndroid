@@ -60,7 +60,7 @@ class ContentCacheImageFetcher(
 
         client.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val bytes = response.body?.byteStream()?.use { stream ->
+            val bytes = response.body.byteStream().use { stream ->
                 val maxBytes = 64L * 1024L * 1024L
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
@@ -73,7 +73,7 @@ class ContentCacheImageFetcher(
                     out.write(buffer, 0, read)
                 }
                 out.toByteArray()
-            } ?: throw IOException("Ảnh rỗng.")
+            }
             if (bytes.isEmpty()) throw IOException("Ảnh rỗng.")
             val mime = response.header("Content-Type")
                 ?.substringBefore(';')

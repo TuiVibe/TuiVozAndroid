@@ -203,7 +203,7 @@ fun PostCard(
                 )
                 if (!user?.userTitle.isNullOrBlank()) {
                     Text(
-                        text = user?.userTitle.orEmpty(),
+                        text = user.userTitle,
                         color = tv.text,
                         fontSize = (12 * uiScale).sp,
                         lineHeight = (18 * uiScale).sp,
@@ -407,7 +407,7 @@ fun PostCard(
                 }
             }
             if (!user?.signature.isNullOrBlank()) {
-                val signatureHtml = remember(user?.signature) { BbCode.signatureHtml(user?.signature) }
+                val signatureHtml = remember(user.signature) { BbCode.signatureHtml(user.signature) }
                 val postScale = LocalPostScale.current
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val signatureMaxHeight = with(density) { (60f * postScale).sp.toDp() }

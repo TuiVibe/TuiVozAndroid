@@ -15,18 +15,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +74,26 @@ fun TvTextField(
     val fieldFontSize = if (monospace) 13.sp else 15.sp
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val fieldState = rememberTextFieldState(value)
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (fieldState.text.toString() != value) {
+            val previous = fieldState.selection
+            fieldState.edit {
+                replace(0, length, value)
+                selection = TextRange(
+                    previous.start.coerceIn(0, value.length),
+                    previous.end.coerceIn(0, value.length)
+                )
+            }
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { current ->
+            if (current != latestValue.value) latestOnValueChange.value(current)
+        }
+    }
     Column(modifier) {
         if (label != null) {
             Text(
@@ -78,9 +105,8 @@ fun TvTextField(
             )
         }
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = singleLine,
+            state = fieldState,
+            lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),
             textStyle = TextStyle(color = tv.text, fontSize = fieldFontSize, fontFamily = fieldFontFamily),
             cursorBrush = SolidColor(tv.link),
             interactionSource = interaction,
@@ -90,9 +116,9 @@ fun TvTextField(
                 .background(tv.surface, RoundedCornerShape(4.dp))
                 .border(1.dp, if (focused) tv.link else tv.border, RoundedCornerShape(4.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            decorationBox = { inner ->
+            decorator = TextFieldDecorator { inner ->
                 Box(Modifier.fillMaxWidth()) {
-                    if (value.isEmpty() && placeholder != null) {
+                    if (fieldState.text.isEmpty() && placeholder != null) {
                         Text(placeholder, color = tv.dimmed, fontSize = fieldFontSize, fontFamily = fieldFontFamily)
                     }
                     inner()

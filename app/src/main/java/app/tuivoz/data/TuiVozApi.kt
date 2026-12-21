@@ -127,7 +127,7 @@ class TuiVozApi(
             throw ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
         }
         response.use { res ->
-            val text = res.body?.charStream()?.use { reader ->
+            val text = res.body.charStream().use { reader ->
                 val maxChars = 16 * 1024 * 1024
                 val out = StringBuilder(minOf(maxChars, 64 * 1024))
                 val buffer = CharArray(8192)
@@ -137,7 +137,7 @@ class TuiVozApi(
                     out.append(buffer, 0, read)
                 }
                 out.toString()
-            }.orEmpty()
+            }
             res.header("X-Voz-Session")?.takeIf { it.isNotBlank() }?.let { rotated ->
                 token = rotated
             }
@@ -559,7 +559,7 @@ class TuiVozApi(
             if (!res.isSuccessful || !type.startsWith("image/")) {
                 throw ApiException("image_download_failed", "Không tải được ảnh.", res.code)
             }
-            val bytes = res.body?.byteStream()?.use { stream ->
+            val bytes = res.body.byteStream().use { stream ->
                 val maxBytes = 64L * 1024L * 1024L
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
@@ -572,7 +572,7 @@ class TuiVozApi(
                     out.write(buffer, 0, read)
                 }
                 out.toByteArray()
-            } ?: throw ApiException("image_download_failed", "Ảnh rỗng.", res.code)
+            }
             val total = res.header("X-Image-Total")?.trim()?.toLongOrNull() ?: 0L
             DownloadedImage(bytes, type, filename, total)
         }
@@ -599,7 +599,7 @@ class TuiVozApi(
         response.use { res ->
             res.header("X-Voz-Session")?.takeIf { it.isNotBlank() }?.let { rotated -> token = rotated }
             val type = res.header("Content-Type").orEmpty().substringBefore(';').trim()
-            val bytes = res.body?.byteStream()?.use { stream ->
+            val bytes = res.body.byteStream().use { stream ->
                 val maxBytes = 64L * 1024L * 1024L
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
@@ -612,7 +612,7 @@ class TuiVozApi(
                     out.write(buffer, 0, read)
                 }
                 out.toByteArray()
-            } ?: ByteArray(0)
+            }
             if (!res.isSuccessful || bytes.isEmpty() || type.contains("json", ignoreCase = true)) {
                 val raw = String(bytes, Charsets.UTF_8).take(400)
                 val message = runCatching {

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Build
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
@@ -43,9 +44,14 @@ object ImageCodec {
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun webpFormat(): Bitmap.CompressFormat =
+        if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
+        else Bitmap.CompressFormat.WEBP
+
     fun compressWebp(bitmap: Bitmap, quality: Int): ByteArray {
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.WEBP, quality, out)
+        bitmap.compress(webpFormat(), quality, out)
         return out.toByteArray()
     }
 

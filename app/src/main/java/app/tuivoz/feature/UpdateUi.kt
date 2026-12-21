@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -291,14 +293,21 @@ private fun UpdateIntervalSlider(value: Int, onChange: (Int) -> Unit) {
             )
             Text(label, color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        Slider(
+        val sliderState = rememberSliderState(
             value = selectedIndex.toFloat(),
+            steps = (lastIndex - 1).coerceAtLeast(0),
+            trackRange = 0f..lastIndex.toFloat()
+        )
+        LaunchedEffect(selectedIndex) {
+            if (sliderState.value != selectedIndex.toFloat()) sliderState.value = selectedIndex.toFloat()
+        }
+        Slider(
+            state = sliderState,
             onValueChange = { raw ->
                 val idx = raw.roundToInt().coerceIn(0, lastIndex)
+                sliderState.value = idx.toFloat()
                 if (idx != selectedIndex) onChange(UPDATE_SLIDER_TICKS[idx])
             },
-            valueRange = 0f..lastIndex.toFloat(),
-            steps = (lastIndex - 1).coerceAtLeast(0),
             colors = SliderDefaults.colors(
                 thumbColor = tv.link,
                 activeTrackColor = tv.link,

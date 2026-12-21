@@ -332,7 +332,7 @@ fun ConversationScreen(
                             )
                             if (!msg.user?.userTitle.isNullOrBlank()) {
                                 Text(
-                                    msg.user?.userTitle.orEmpty(),
+                                    msg.user.userTitle,
                                     color = tv.text,
                                     fontSize = (12 * uiScale).sp
                                 )

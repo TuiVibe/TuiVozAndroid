@@ -47,7 +47,11 @@ object ImageActions {
         dir.listFiles()
             ?.sortedByDescending { it.lastModified() }
             ?.drop(20)
-            ?.forEach { old -> if (old.name != file.name) runCatching { old.delete() } }
+            ?.forEach { old ->
+                if (old.name != file.name) {
+                    val _ = runCatching { old.delete() }
+                }
+            }
         return file
     }
 

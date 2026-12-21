@@ -59,7 +59,7 @@ class AppState(
             val loggedIn = me != null && data.bool("loggedIn", true)
             val expired = !loggedIn && accounts.isNotEmpty()
             if (loggedIn) {
-                me?.let { applyActiveAccount(it.userId) }
+                applyActiveAccount(me.userId)
             } else if (expired) {
                 val saved = prefs.activeAccountId
                 if (saved == 0L || accounts.none { it.userId == saved }) {

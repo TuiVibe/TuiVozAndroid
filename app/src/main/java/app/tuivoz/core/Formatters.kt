@@ -8,7 +8,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 object Fmt {
-    private val locale = Locale("vi", "VN")
+    private val locale = Locale.forLanguageTag("vi-VN")
 
     fun unixMillis(seconds: Long): Long = if (seconds > 10_000_000_000L) seconds else seconds * 1000L
 

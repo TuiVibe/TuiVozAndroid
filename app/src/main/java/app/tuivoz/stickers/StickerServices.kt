@@ -151,7 +151,7 @@ object PikUploader {
         val format = if (mime == "image/png" || mime == "image/webp" || mime == "image/gif") "webp" else "jpeg"
         try {
             if (format == "webp") {
-                bitmap.compress(Bitmap.CompressFormat.WEBP, 85, out)
+                bitmap.compress(ImageCodec.webpFormat(), 85, out)
             } else {
                 val flattened = ImageCodec.flattenOnWhite(bitmap)
                 try {
