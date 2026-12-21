@@ -18,6 +18,10 @@ sealed interface NavTarget {
     data object Login : NavTarget
 }
 
+private val navPageSegRe = Regex("^page-(\\d+)$")
+private val navPostSegRe = Regex("^post-(\\d+)$")
+private val navFragmentPostRe = Regex("post-(\\d+)")
+
 private fun idFromSegment(segment: String): Long = segment.substringAfterLast('.').toLongOrNull() ?: segment.toLongOrNull() ?: 0L
 
 private fun joinUrl(base: String, raw: String): String {
@@ -108,20 +112,20 @@ suspend fun resolveNavTarget(api: TuiVozApi, rawUrl: String): NavTarget {
         page = it
         pageFromPath = true
     }
-    val pageIndex = segments.indexOfFirst { Regex("^page-\\d+$").matches(it) }
+    val pageIndex = segments.indexOfFirst { navPageSegRe.matches(it) }
     if (pageIndex >= 0) {
-        Regex("^page-(\\d+)$").matchEntire(segments[pageIndex])?.groupValues?.getOrNull(1)?.toIntOrNull()
+        navPageSegRe.matchEntire(segments[pageIndex])?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?.coerceAtLeast(1)?.let { page = it }
         pageFromPath = true
         segments.removeAt(pageIndex)
     }
     var pathPostId: Long? = null
-    val postIndex = segments.indexOfFirst { Regex("^post-\\d+$").matches(it) }
+    val postIndex = segments.indexOfFirst { navPostSegRe.matches(it) }
     if (postIndex >= 0) {
-        pathPostId = Regex("^post-(\\d+)$").matchEntire(segments[postIndex])?.groupValues?.getOrNull(1)?.toLongOrNull()
+        pathPostId = navPostSegRe.matchEntire(segments[postIndex])?.groupValues?.getOrNull(1)?.toLongOrNull()
         segments.removeAt(postIndex)
     }
-    val fragmentPostId = Regex("post-(\\d+)")
+    val fragmentPostId = navFragmentPostRe
         .find(uri.fragment.orEmpty())?.groupValues?.getOrNull(1)?.toLongOrNull()
     val queryPostId = uri.getQueryParameter("post")?.toLongOrNull()
 

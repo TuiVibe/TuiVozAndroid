@@ -47,6 +47,9 @@ import app.tuivoz.ui.components.parseHexColor
 import app.tuivoz.ui.components.tvColors
 import app.tuivoz.ui.components.tvFieldColors
 
+private val isoDateRe = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+private val hexColor6Re = Regex("^#[0-9a-fA-F]{6}$")
+
 @Composable
 fun FilterEditorDialog(
     initial: UserFilter?,
@@ -99,7 +102,7 @@ fun FilterEditorDialog(
             } else {
                 if (c.value.trim().isEmpty()) return "${def.label}: chưa nhập giá trị."
                 if (def.kind == "number" && c.value.trim().toDoubleOrNull() == null) return "${def.label}: giá trị phải là số."
-                if (def.kind == "date" && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(c.value.trim())) return "${def.label}: ngày dạng YYYY-MM-DD."
+                if (def.kind == "date" && !isoDateRe.matches(c.value.trim())) return "${def.label}: ngày dạng YYYY-MM-DD."
             }
         }
         if (scope == "custom") {
@@ -315,7 +318,7 @@ fun FilterEditorDialog(
                     error = err
                     return@TextButton
                 }
-                val normalizedColor = color.trim().let { if (Regex("^#[0-9a-fA-F]{6}$").matches(it)) it else "#ff6600" }
+                val normalizedColor = color.trim().let { if (hexColor6Re.matches(it)) it else "#ff6600" }
                 val filter = UserFilter(
                     id = id,
                     enabled = enabled,

@@ -87,6 +87,10 @@ import app.tuivoz.core.dataSavingSafeImageSrc
 import app.tuivoz.core.str
 import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalTuiVozFontName
+import app.tuivoz.settings.rememberEmbedPlayback
+import app.tuivoz.settings.rememberImageDownload
+import app.tuivoz.settings.rememberImageOptimize
+import app.tuivoz.settings.rememberProxyImages
 import app.tuivoz.settings.typefaceFor
 import app.tuivoz.stickers.ImageCodec
 import app.tuivoz.webview.EmbedWebView
@@ -293,8 +297,7 @@ private class HtmlImageGetter(
     private val textView: TextView,
     private val cache: ConcurrentHashMap<String, Drawable>,
     private val dataSaving: Boolean,
-    private val attachmentThumbs: Map<Long, Attachment>,
-    private val onImageLoaded: () -> Unit
+    private val attachmentThumbs: Map<Long, Attachment>
 ) : Html.ImageGetter {
     private val context = rawContext.applicationContext
     private val density: Float get() = textView.resources.displayMetrics.density
@@ -368,7 +371,11 @@ private class HtmlImageGetter(
                         if (!textView.isAttachedToWindow) return@withContext
                         placeholder.setLoaded(copy)
                         placeholder.fit(maxImageWidth(), density)
-                        onImageLoaded()
+                        val current = textView.text
+                        if (current != null) {
+                            textView.setText(SpannableStringBuilder(current), TextView.BufferType.SPANNABLE)
+                        }
+                        textView.requestLayout()
                     }
                 }
             } catch (e: CancellationException) {
@@ -489,6 +496,62 @@ private val divTagRe = Regex("(?i)<(/?)div\\b[^>]*>")
 private val spoilerOpenRe = Regex("<details\\b[^>]*\\bclass\\s*=\\s*\"[^\"]*post-spoiler[^\"]*\"[^>]*>", RegexOption.IGNORE_CASE)
 private val detailsTagRe = Regex("(?i)<(/?)details\\b[^>]*>")
 private val summaryTagRe = Regex("(?is)<summary\\b[^>]*>([\\s\\S]*?)</summary>")
+private val tagScanRe2 = Regex("<[^>]+>")
+private val whitespaceRe = Regex("\\s+")
+private val imgVozPrefixRe = Regex("^https?://voz\\.vn", RegexOption.IGNORE_CASE)
+private val urlFragmentRe = Regex("[?#].*$")
+private val bbImgAttachRe = Regex("\\[(IMG|ATTACH)([^\\]]*)\\]([\\s\\S]*?)\\[/\\1\\]", RegexOption.IGNORE_CASE)
+private val bbImgSizeRe = Regex("(?i)size\\s*=\\s*\"?(\\d+)\\s*x\\s*(\\d+)\"?")
+private val bbImgWidthRe = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)")
+private val bbImgHeightRe = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)")
+private val digitsOnlyRe = Regex("^\\d+$")
+private val quoteAuthorSplitRe = Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE)
+private val usernameSafeRe = Regex("^[A-Za-z0-9._-]+$")
+private val spoilerTagCheckRe = Regex("\\[spoiler[=\\]]", RegexOption.IGNORE_CASE)
+private val spoilerPlaceholderRe = Regex("<div\\b[^>]*>([^<]*)</div>", RegexOption.IGNORE_CASE)
+private val unfurlTitleH3Re = Regex("(?is)<h3\\b[^>]*contentRow-header[^>]*>[\\s\\S]*?<a\\b([^>]*)>([\\s\\S]*?)</a>")
+private val unfurlAnchorRe = Regex("(?is)<a\\b([^>]*)>([\\s\\S]*?)</a>")
+private val unfurlSnippetRe = Regex("(?is)<div\\b[^>]*class\\s*=\\s*\"[^\"]*contentRow-snippet[^\"]*\"[^>]*>([\\s\\S]*?)</div>")
+private val unfurlImageRe = Regex("(?is)<img\\b[^>]*bbCodeBlockUnfurl-image[^>]*>")
+private val unfurlIconRe = Regex("(?is)<img\\b[^>]*bbCodeBlockUnfurl-icon[^>]*>")
+private val leadingBrRe = Regex("^(?:<br\\s*/?>\\s*)+", RegexOption.IGNORE_CASE)
+private val trailingBrRe = Regex("(?:\\s*<br\\s*/?>)+$", RegexOption.IGNORE_CASE)
+private val frameYoutubePathRe = Regex("^/embed/[\\w-]+/?$")
+private val frameVimeoPathRe = Regex("^/video/\\d+/?$")
+private val frameDailymotionPathRe = Regex("^/embed/video/[\\w-]+/?$")
+private val frameFacebookPathRe = Regex("^/plugins/(?:video|post)\\.php$")
+private val frameSpotifyPathRe = Regex("^/embed/(?:track|album|playlist|episode|show)/[\\w-]+/?$")
+private val frameTiktokPathRe = Regex("^/(?:player/v1|embed/v2)/\\d+/?$")
+private val frameDouyinPathRe = Regex("^/player/video/?$")
+private val frameTwitterPathRe = Regex("^/embed/Tweet\\.html$")
+private val frameImgurPathRe = Regex("^/[\\w-]+/embed/?$")
+private val frameRedditPathRe = Regex("^/r/[\\w]+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE)
+private val keyYoutubeRe = Regex("^[\\w-]{11}$")
+private val keyVimeoRe = Regex("^\\d+$")
+private val keyDailymotionRe = Regex("^[\\w-]+$")
+private val keyHttpRe = Regex("^https?://", RegexOption.IGNORE_CASE)
+private val keyLongIdRe = Regex("^\\d{6,25}$")
+private val keyRedditRe = Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE)
+private val keyImgurRe = Regex("^[\\w-]{5,12}$")
+private val keyFlickrRe = Regex("^[\\w-]{3,32}$")
+private val facebookDataHrefRe = Regex("(?i)\\bdata-href\\s*=\\s*\"([^\"]+)\"")
+private val facebookHostRe = Regex("^https://(?:www\\.|m\\.)?facebook\\.com/", RegexOption.IGNORE_CASE)
+private val douyinVideoPathRe = Regex("/(?:share/)?video/(\\d{6,25})(?:[/?#]|$)")
+private val douyinShortPathRe = Regex("^/[\\w-]{4,32}/?$")
+private val hrefProtocolRelativeRe = Regex("(?i)href=\"//([^\"]+)\"")
+private val hrefRootRelativeRe = Regex("(?i)href=\"/(?!/)([^\"]*)\"")
+private val anchorOpenSpaceRe = Regex("(<a\\b[^>]*>)\\s+")
+private val anchorCloseSpaceRe = Regex("\\s+(</a>)")
+private val blockOpenSpaceRe = Regex(">\\s+<(?=/?(?:div|p|br|blockquote|table|tbody|tr|td|ul|ol|li|h[1-6])\\b)", RegexOption.IGNORE_CASE)
+private val blockTagSpaceRe = Regex("(<(?:div|p|blockquote|table|tbody|tr|td|ul|ol|li|h[1-6])\\b[^>]*>)\\s+", RegexOption.IGNORE_CASE)
+private val quoteSourceRe = Regex("^\\s*<a\\b([^>]*)>([\\s\\S]*?)</a>\\s*", RegexOption.IGNORE_CASE)
+private val flickrHostRe = Regex("^(?:live\\.staticflickr\\.com|staticflickr\\.com|farm(?:[1-6]|[89])\\.staticflickr\\.com)$")
+private val attrReCache = ConcurrentHashMap<String, Regex>()
+private fun attrRegex(name: String): Regex =
+    attrReCache.getOrPut(name) { Regex("(?i)\\b${Regex.escape(name)}\\s*=\\s*\"([^\"]*)\"") }
+private val tagOpenCache = ConcurrentHashMap<String, Regex>()
+private fun tagCloseRegex(tag: String): Regex =
+    tagOpenCache.getOrPut(tag) { Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE) }
 
 private fun indexOfTag(html: String, tag: String, start: Int): Int =
     html.indexOf(tag, start, ignoreCase = true)
@@ -496,7 +559,7 @@ private fun indexOfTag(html: String, tag: String, start: Int): Int =
 private fun isSmilieImg(tag: String): Boolean = smilieImgRe.containsMatchIn(tag)
 
 private fun attrValue(tag: String, name: String): String {
-    val m = Regex("(?i)\\b${Regex.escape(name)}\\s*=\\s*\"([^\"]*)\"").find(tag) ?: return ""
+    val m = attrRegex(name).find(tag) ?: return ""
     return Html.fromHtml(m.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString()
 }
 
@@ -508,15 +571,14 @@ private fun normalizeImgKey(src: String): String {
     val raw = src.trim()
     Fmt.attachmentIdFromUrl(raw)?.let { return "attach:$it" }
     return raw
-        .replace(Regex("^https?://voz\\.vn", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("[?#].*$"), "")
+        .replace(imgVozPrefixRe, "")
+        .replace(urlFragmentRe, "")
         .trimEnd('/')
 }
 
 private fun bbcodeImageSizes(bbcode: String): Map<String, BbImageSize> {
     val sizes = HashMap<String, BbImageSize>()
-    val re = Regex("\\[(IMG|ATTACH)([^\\]]*)\\]([\\s\\S]*?)\\[/\\1\\]", RegexOption.IGNORE_CASE)
-    for (match in re.findAll(bbcode)) {
+    for (match in bbImgAttachRe.findAll(bbcode)) {
         val tag = match.groupValues[1].uppercase()
         val attrs = match.groupValues[2]
         val inner = match.groupValues[3].trim()
@@ -528,9 +590,9 @@ private fun bbcodeImageSizes(bbcode: String): Map<String, BbImageSize> {
             "attach:$id"
         }
         if (key.isEmpty()) continue
-        val size = Regex("(?i)size\\s*=\\s*\"?(\\d+)\\s*x\\s*(\\d+)\"?").find(attrs)
-        val widthAttr = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)").find(attrs)
-        val heightAttr = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)").find(attrs)
+        val size = bbImgSizeRe.find(attrs)
+        val widthAttr = bbImgWidthRe.find(attrs)
+        val heightAttr = bbImgHeightRe.find(attrs)
         val width = size?.groupValues?.get(1)?.toIntOrNull() ?: widthAttr?.groupValues?.get(1)?.toIntOrNull()
         val height = size?.groupValues?.get(2)?.toIntOrNull() ?: heightAttr?.groupValues?.get(1)?.toIntOrNull()
         if (width != null && width > 0 || height != null && height > 0) {
@@ -603,7 +665,7 @@ private fun parseSpoilerTree(source: String): SpoilerTag {
             continue
         }
         if (tag in spoilerAtomicTags) {
-            val closeRe = Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE)
+            val closeRe = tagCloseRegex(tag)
             val close = closeRe.find(source, last)
             if (close != null) {
                 val node = SpoilerTag(tag, "", mutableListOf(SpoilerText(source.substring(last, close.range.first))))
@@ -681,7 +743,7 @@ private fun renderSpoilerTag(node: SpoilerTag): String {
     }
     if (tag == "attach") {
         val id = spoilerPlain(node).trim()
-        return if (Regex("^\\d+$").matches(id)) {
+        return if (digitsOnlyRe.matches(id)) {
             "<img src=\"https://voz.vn/attachments/$id/\" alt=\"Ảnh đính kèm\" />"
         } else ""
     }
@@ -714,11 +776,11 @@ private fun renderSpoilerTag(node: SpoilerTag): String {
     }
     val attrs = StringBuilder()
     if (tag == "quote") {
-        val name = node.arg.split(Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE)).firstOrNull().orEmpty()
+        val name = node.arg.split(quoteAuthorSplitRe).firstOrNull().orEmpty()
         attrs.append(" class=\"xfBb-quote\" data-name=\"${htmlEscape(name)}\"")
     } else if (tag == "user") {
         val id = node.arg.trim()
-        val href = if (Regex("^[A-Za-z0-9._-]+$").matches(id)) "https://voz.vn/u/$id/" else null
+        val href = if (usernameSafeRe.matches(id)) "https://voz.vn/u/$id/" else null
         if (href != null) attrs.append(" href=\"${htmlEscape(href)}\"")
     } else if (tag == "url") {
         val href = spoilerSafeUrl(node.arg.ifBlank { spoilerPlain(node) })
@@ -746,12 +808,11 @@ private fun renderSpoilerTag(node: SpoilerTag): String {
 }
 
 private fun restoreSpoilersHtml(html: String, bbcode: String): String {
-    if (!Regex("\\[spoiler[=\\]]", RegexOption.IGNORE_CASE).containsMatchIn(bbcode)) return html
+    if (!spoilerTagCheckRe.containsMatchIn(bbcode)) return html
     val tree = parseSpoilerTree(bbcode)
     val spoilers = ArrayList<SpoilerTag>()
     collectSpoilers(tree, spoilers)
-    val placeholderRe = Regex("<div\\b[^>]*>([^<]*)</div>", RegexOption.IGNORE_CASE)
-    val matches = placeholderRe.findAll(html).filter { m ->
+    val matches = spoilerPlaceholderRe.findAll(html).filter { m ->
         val text = Html.fromHtml(m.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString().trim()
         text.length < 200 && text.contains("spoiler", ignoreCase = true)
     }.toList()
@@ -807,16 +868,16 @@ private fun findDivElementEnd(html: String, openStart: Int, openEnd: Int): Int {
 }
 
 private fun parseUnfurl(fragment: String, openTag: String): UnfurlData? {
-    val titleMatch = Regex("(?is)<h3\\b[^>]*contentRow-header[^>]*>[\\s\\S]*?<a\\b([^>]*)>([\\s\\S]*?)</a>").find(fragment)
-        ?: Regex("(?is)<a\\b([^>]*)>([\\s\\S]*?)</a>").find(fragment)
+    val titleMatch = unfurlTitleH3Re.find(fragment)
+        ?: unfurlAnchorRe.find(fragment)
     val titleHref = titleMatch?.let { attrValue("<a ${it.groupValues[1]}>", "href") }.orEmpty()
     val title = titleMatch?.let { stripHtmlText(it.groupValues[2]) }.orEmpty()
     val url = attrValue(openTag, "data-url").ifBlank { titleHref }
-    val snippet = Regex("(?is)<div\\b[^>]*class\\s*=\\s*\"[^\"]*contentRow-snippet[^\"]*\"[^>]*>([\\s\\S]*?)</div>")
+    val snippet = unfurlSnippetRe
         .find(fragment)?.let { stripHtmlText(it.groupValues[1]) }.orEmpty()
-    val imageUrl = Regex("(?is)<img\\b[^>]*bbCodeBlockUnfurl-image[^>]*>")
+    val imageUrl = unfurlImageRe
         .find(fragment)?.let { attrValue(it.value, "src") }.orEmpty()
-    val faviconUrl = Regex("(?is)<img\\b[^>]*bbCodeBlockUnfurl-icon[^>]*>")
+    val faviconUrl = unfurlIconRe
         .find(fragment)?.let { attrValue(it.value, "src") }.orEmpty()
     val host = attrValue(openTag, "data-host").ifBlank {
         try { Uri.parse(url).host.orEmpty() } catch (_: Exception) { "" }
@@ -834,15 +895,15 @@ private fun parseUnfurl(fragment: String, openTag: String): UnfurlData? {
 
 private fun stripHtmlText(html: String): String =
     try {
-        Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
+        Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().replace(whitespaceRe, " ").trim()
     } catch (_: Exception) {
-        html.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+        html.replace(tagScanRe2, " ").replace(whitespaceRe, " ").trim()
     }
 
 private fun cleanSegment(html: String): String {
     var s = html.trim()
-    s = s.replace(Regex("^(?:<br\\s*/?>\\s*)+", RegexOption.IGNORE_CASE), "")
-    s = s.replace(Regex("(?:\\s*<br\\s*/?>)+$", RegexOption.IGNORE_CASE), "")
+    s = s.replace(leadingBrRe, "")
+    s = s.replace(trailingBrRe, "")
     return s.trim()
 }
 
@@ -856,18 +917,18 @@ private fun safeFrameSrc(raw: String): String? {
     val path = uri.path.orEmpty()
     val allowed = when (host) {
         "youtube.com", "www.youtube.com", "www.youtube-nocookie.com" ->
-            Regex("^/embed/[\\w-]+/?$").matches(path)
-        "player.vimeo.com" -> Regex("^/video/\\d+/?$").matches(path)
-        "www.dailymotion.com" -> Regex("^/embed/video/[\\w-]+/?$").matches(path)
-        "www.facebook.com" -> Regex("^/plugins/(?:video|post)\\.php$").matches(path)
-        "open.spotify.com" -> Regex("^/embed/(?:track|album|playlist|episode|show)/[\\w-]+/?$").matches(path)
+            frameYoutubePathRe.matches(path)
+        "player.vimeo.com" -> frameVimeoPathRe.matches(path)
+        "www.dailymotion.com" -> frameDailymotionPathRe.matches(path)
+        "www.facebook.com" -> frameFacebookPathRe.matches(path)
+        "open.spotify.com" -> frameSpotifyPathRe.matches(path)
         "w.soundcloud.com" -> path == "/player" || path == "/player/"
-        "www.tiktok.com" -> Regex("^/(?:player/v1|embed/v2)/\\d+/?$").matches(path)
-        "open.douyin.com" -> Regex("^/player/video/?$").matches(path)
-        "platform.twitter.com" -> Regex("^/embed/Tweet\\.html$").matches(path)
-        "imgur.com" -> Regex("^/[\\w-]+/embed/?$").matches(path)
+        "www.tiktok.com" -> frameTiktokPathRe.matches(path)
+        "open.douyin.com" -> frameDouyinPathRe.matches(path)
+        "platform.twitter.com" -> frameTwitterPathRe.matches(path)
+        "imgur.com" -> frameImgurPathRe.matches(path)
         "www.redditmedia.com", "embed.reddit.com" ->
-            Regex("^/r/[\\w]+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(path)
+            frameRedditPathRe.matches(path)
         else -> false
     }
     return if (allowed) value else null
@@ -909,27 +970,26 @@ private fun buildMediaEmbed(siteRaw: String, keyRaw: String, iframeSrcRaw: Strin
     val siteLabel = mediaSiteLabel(site)
     when (site) {
         "youtube" -> {
-            val valid = Regex("^[\\w-]{11}$")
-            val id = if (valid.matches(key)) key else null
+            val id = if (keyYoutubeRe.matches(key)) key else null
             val src = iframe ?: id?.let { "https://www.youtube.com/embed/$it" } ?: return null
             val href = id?.let { "https://www.youtube.com/watch?v=$it" } ?: src
             return MediaEmbed(site, id ?: key, src, href, siteLabel, 16f / 9f, null, 560, true)
         }
         "vimeo" -> {
-            val id = key.takeIf { Regex("^\\d+$").matches(it) }
+            val id = key.takeIf { keyVimeoRe.matches(it) }
             val src = iframe ?: id?.let { "https://player.vimeo.com/video/$it" } ?: return null
             val href = id?.let { "https://vimeo.com/$it" } ?: src
             return MediaEmbed(site, id ?: key, src, href, siteLabel, 16f / 9f, null, 560, true)
         }
         "dailymotion" -> {
-            val src = iframe ?: key.takeIf { Regex("^[\\w-]+$").matches(it) }
+            val src = iframe ?: key.takeIf { keyDailymotionRe.matches(it) }
                 ?.let { "https://www.dailymotion.com/embed/video/$it" } ?: return null
             val href = key.takeIf { it.isNotBlank() }?.let { "https://www.dailymotion.com/video/$it" } ?: src
             return MediaEmbed(site, key, src, href, siteLabel, 16f / 9f, null, 560, false)
         }
         "facebook" -> {
             val src = iframe ?: return null
-            val href = if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(key)) key else src
+            val href = if (keyHttpRe.containsMatchIn(key)) key else src
             return MediaEmbed(site, key, src, href, siteLabel, 16f / 9f, null, 560, true)
         }
         "spotify" -> {
@@ -941,25 +1001,25 @@ private fun buildMediaEmbed(siteRaw: String, keyRaw: String, iframeSrcRaw: Strin
             return MediaEmbed(site, key, src, src, siteLabel, 16f / 9f, null, 560, false)
         }
         "tiktok" -> {
-            val id = key.takeIf { Regex("^\\d{6,25}$").matches(it) }
+            val id = key.takeIf { keyLongIdRe.matches(it) }
             val src = iframe ?: id?.let { "https://www.tiktok.com/player/v1/$it" } ?: return null
             val href = id?.let { "https://www.tiktok.com/@_/video/$it" } ?: src
             return MediaEmbed(site, id ?: key, src, href, siteLabel, 9f / 16f, null, 325, true)
         }
         "douyin" -> {
-            val id = key.takeIf { Regex("^\\d{6,25}$").matches(it) }
+            val id = key.takeIf { keyLongIdRe.matches(it) }
             val src = iframe ?: id?.let { "https://open.douyin.com/player/video?vid=$it&autoplay=0" } ?: return null
             val href = id?.let { "https://www.douyin.com/video/$it" } ?: src
             return MediaEmbed(site, id ?: key, src, href, siteLabel, 325f / 735f, null, 325, true)
         }
         "twitter", "x" -> {
-            val id = key.takeIf { Regex("^\\d+$").matches(it) }
+            val id = key.takeIf { keyVimeoRe.matches(it) }
             val src = iframe ?: id?.let { "https://platform.twitter.com/embed/Tweet.html?id=$it&dnt=true" } ?: return null
             val href = id?.let { "https://x.com/i/status/$it" } ?: src
             return MediaEmbed(site, id ?: key, src, href, siteLabel, null, 650, 550, site == "twitter")
         }
         "reddit" -> {
-            val path = key.takeIf { Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(it) }
+            val path = key.takeIf { keyRedditRe.matches(it) }
             val src = iframe ?: path?.let {
                 "https://www.redditmedia.com/r/$it?ref_source=embed&ref=share&embed=true"
             } ?: return null
@@ -967,13 +1027,13 @@ private fun buildMediaEmbed(siteRaw: String, keyRaw: String, iframeSrcRaw: Strin
             return MediaEmbed(site, path ?: key, src, href, siteLabel, null, 650, 550, false)
         }
         "imgur" -> {
-            val id = key.takeIf { Regex("^[\\w-]{5,12}$").matches(it) }
+            val id = key.takeIf { keyImgurRe.matches(it) }
             val src = iframe ?: id?.let { "https://imgur.com/$it/embed" } ?: return null
             val href = id?.let { "https://imgur.com/$it" } ?: src
             return MediaEmbed(site, id ?: key, src, href, siteLabel, null, 500, 560, false)
         }
         "flickr" -> {
-            if (!Regex("^[\\w-]{3,32}$").matches(key)) return null
+            if (!keyFlickrRe.matches(key)) return null
             if (iframe != null) return MediaEmbed(site, key, iframe, "https://flic.kr/p/$key", siteLabel)
             return MediaEmbed(site, key, "", "https://flic.kr/p/$key", siteLabel, oembed = true)
         }
@@ -1008,27 +1068,27 @@ private fun mediaFallbackHref(siteRaw: String, keyRaw: String): String {
     val site = siteRaw.trim().lowercase()
     val key = keyRaw.trim()
     if (key.isBlank()) return ""
-    if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(key)) return key
+    if (keyHttpRe.containsMatchIn(key)) return key
     return when (site) {
-        "youtube" -> key.takeIf { Regex("^[\\w-]{11}$").matches(it) }?.let { "https://www.youtube.com/watch?v=$it" }
-        "vimeo" -> key.takeIf { Regex("^\\d+$").matches(it) }?.let { "https://vimeo.com/$it" }
-        "twitter", "x" -> key.takeIf { Regex("^\\d+$").matches(it) }?.let { "https://x.com/i/status/$it" }
-        "tiktok" -> key.takeIf { Regex("^\\d{6,25}$").matches(it) }?.let { "https://www.tiktok.com/@_/video/$it" }
-        "douyin" -> key.takeIf { Regex("^\\d{6,25}$").matches(it) }?.let { "https://www.douyin.com/video/$it" }
-        "facebook" -> key.takeIf { Regex("^\\d+$").matches(it) }?.let { "https://www.facebook.com/watch/?v=$it" }
-        "dailymotion" -> key.takeIf { Regex("^[\\w-]+$").matches(it) }?.let { "https://www.dailymotion.com/video/$it" }
-        "reddit" -> key.takeIf { Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(it) }
+        "youtube" -> key.takeIf { keyYoutubeRe.matches(it) }?.let { "https://www.youtube.com/watch?v=$it" }
+        "vimeo" -> key.takeIf { keyVimeoRe.matches(it) }?.let { "https://vimeo.com/$it" }
+        "twitter", "x" -> key.takeIf { keyVimeoRe.matches(it) }?.let { "https://x.com/i/status/$it" }
+        "tiktok" -> key.takeIf { keyLongIdRe.matches(it) }?.let { "https://www.tiktok.com/@_/video/$it" }
+        "douyin" -> key.takeIf { keyLongIdRe.matches(it) }?.let { "https://www.douyin.com/video/$it" }
+        "facebook" -> key.takeIf { keyVimeoRe.matches(it) }?.let { "https://www.facebook.com/watch/?v=$it" }
+        "dailymotion" -> key.takeIf { keyDailymotionRe.matches(it) }?.let { "https://www.dailymotion.com/video/$it" }
+        "reddit" -> key.takeIf { keyRedditRe.matches(it) }
             ?.let { "https://www.reddit.com/r/$it" }
-        "imgur" -> key.takeIf { Regex("^[\\w-]{5,12}$").matches(it) }?.let { "https://imgur.com/$it" }
-        "flickr" -> key.takeIf { Regex("^[\\w-]{3,32}$").matches(it) }?.let { "https://flic.kr/p/$it" }
+        "imgur" -> key.takeIf { keyImgurRe.matches(it) }?.let { "https://imgur.com/$it" }
+        "flickr" -> key.takeIf { keyFlickrRe.matches(it) }?.let { "https://flic.kr/p/$it" }
         else -> ""
     }.orEmpty()
 }
 
 private fun parseFacebookDiv(fragment: String, openTag: String): MediaEmbed? {
     val href = attrValue(openTag, "data-href").trim()
-        .ifBlank { Regex("(?i)\\bdata-href\\s*=\\s*\"([^\"]+)\"").find(fragment)?.groupValues?.getOrNull(1).orEmpty() }
-    if (!Regex("^https://(?:www\\.|m\\.)?facebook\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(href)) return null
+        .ifBlank { facebookDataHrefRe.find(fragment)?.groupValues?.getOrNull(1).orEmpty() }
+    if (!facebookHostRe.containsMatchIn(href)) return null
     val encoded = Uri.encode(href)
     return buildMediaEmbed(
         "facebook",
@@ -1044,7 +1104,7 @@ private fun douyinDirectId(href: String): String? {
     val host = uri.host?.lowercase().orEmpty()
     val allowed = host in setOf("www.douyin.com", "douyin.com", "www.iesdouyin.com", "iesdouyin.com")
     if (!allowed) return null
-    return Regex("/(?:share/)?video/(\\d{6,25})(?:[/?#]|$)")
+    return douyinVideoPathRe
         .find(uri.path.orEmpty())
         ?.groupValues
         ?.getOrNull(1)
@@ -1055,7 +1115,7 @@ private fun isDouyinShortLink(href: String): Boolean {
     if (uri.scheme?.lowercase() != "https") return false
     if (uri.userInfo != null || (uri.port > 0 && uri.port != 443)) return false
     return uri.host?.equals("v.douyin.com", ignoreCase = true) == true &&
-        Regex("^/[\\w-]{4,32}/?$").matches(uri.path.orEmpty())
+        douyinShortPathRe.matches(uri.path.orEmpty())
 }
 
 private fun douyinMediaEmbed(id: String): MediaEmbed = MediaEmbed(
@@ -1072,16 +1132,15 @@ private fun douyinMediaEmbed(id: String): MediaEmbed = MediaEmbed(
 private fun normalizeHtml(raw: String, baseUrl: String): String {
     val base = baseUrl.trimEnd('/')
     var html = raw
-    html = html.replace(Regex("(?i)href=\"//([^\"]+)\""), "href=\"https://$1\"")
-    html = html.replace(Regex("(?i)href=\"/(?!/)([^\"]*)\""), "href=\"$base/$1\"")
+    html = html.replace(hrefProtocolRelativeRe, "href=\"https://$1\"")
+    html = html.replace(hrefRootRelativeRe, "href=\"$base/$1\"")
 
-    val tagRe = Regex("<[^>]+>")
     val out = StringBuilder(html.length)
     var last = 0
     var preDepth = 0
-    for (m in tagRe.findAll(html)) {
+    for (m in tagScanRe2.findAll(html)) {
         val text = html.substring(last, m.range.first)
-        out.append(if (preDepth > 0) text else text.replace(Regex("\\s+"), " "))
+        out.append(if (preDepth > 0) text else text.replace(whitespaceRe, " "))
         val tag = m.value
         val lower = tag.lowercase()
         if (lower.startsWith("<pre")) preDepth++
@@ -1090,12 +1149,12 @@ private fun normalizeHtml(raw: String, baseUrl: String): String {
         last = m.range.last + 1
     }
     val tail = html.substring(last)
-    out.append(if (preDepth > 0) tail else tail.replace(Regex("\\s+"), " "))
+    out.append(if (preDepth > 0) tail else tail.replace(whitespaceRe, " "))
     var result = out.toString()
-    result = result.replace(Regex("(<a\\b[^>]*>)\\s+"), "$1")
-    result = result.replace(Regex("\\s+(</a>)"), "$1")
-    result = result.replace(Regex(">\\s+<(?=/?(?:div|p|br|blockquote|table|tbody|tr|td|ul|ol|li|h[1-6])\\b)", RegexOption.IGNORE_CASE), "><")
-    result = result.replace(Regex("(<(?:div|p|blockquote|table|tbody|tr|td|ul|ol|li|h[1-6])\\b[^>]*>)\\s+", RegexOption.IGNORE_CASE), "$1")
+    result = result.replace(anchorOpenSpaceRe, "$1")
+    result = result.replace(anchorCloseSpaceRe, "$1")
+    result = result.replace(blockOpenSpaceRe, "><")
+    result = result.replace(blockTagSpaceRe, "$1")
     return result
 }
 
@@ -1361,8 +1420,7 @@ private fun parseBlocks(rawHtml: String): List<HtmlBlock> {
         var content = html.substring(openEnd + 1, closeStart)
         var sourceText = ""
         var sourceHref = ""
-        val sourceRe = Regex("^\\s*<a\\b([^>]*)>([\\s\\S]*?)</a>\\s*", RegexOption.IGNORE_CASE)
-        val sourceMatch = sourceRe.find(content)
+        val sourceMatch = quoteSourceRe.find(content)
         if (sourceMatch != null) {
             val attrs = sourceMatch.groupValues[1]
             if (attrs.contains("quote-source", ignoreCase = true) || attrs.contains("/p/", ignoreCase = true)) {
@@ -1413,7 +1471,9 @@ private fun PostImageBlock(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val openLink = rememberLinkHandler()
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val imageOptimize = rememberImageOptimize()
+    val proxyImages = rememberProxyImages()
+    val imageDownload = rememberImageDownload()
     val config = LocalConfiguration.current
     val apiBase = TuiVozApp.graph.api.baseUrl
     val dataSaving = LocalDataSaving.current
@@ -1421,12 +1481,12 @@ private fun PostImageBlock(
     val allowDownload = LocalAllowImageDownload.current
     var saved by remember { mutableStateOf(false) }
     var downloadMenu by remember { mutableStateOf(false) }
-    val maxWidthDp = remember(config.screenWidthDp, settings.imageOptimize) {
+    val maxWidthDp = remember(config.screenWidthDp, imageOptimize) {
         val available = (config.screenWidthDp - 20).coerceAtLeast(120).dp
-        if (settings.imageOptimize) minOf(available, 500.dp) else available
+        if (imageOptimize) minOf(available, 500.dp) else available
     }
-    val finalSrc = remember(rawUrl, settings.proxyImages, apiBase, dataSaving, attachmentThumbs) {
-        dataSavingSafeImageSrc(apiBase, rawUrl, settings.proxyImages, dataSaving, attachmentThumbs)
+    val finalSrc = remember(rawUrl, proxyImages, apiBase, dataSaving, attachmentThumbs) {
+        dataSavingSafeImageSrc(apiBase, rawUrl, proxyImages, dataSaving, attachmentThumbs)
     }
     val isData = Fmt.isDataImage(finalSrc)
     val model by produceState<Any?>(initialValue = if (isData) null else finalSrc, finalSrc) {
@@ -1498,7 +1558,7 @@ private fun PostImageBlock(
                     contentScale = ContentScale.Fit,
                     modifier = imageModifier.clip(RoundedCornerShape(3.dp))
                 )
-                val action = showDownload && allowDownload && settings.imageDownload
+                val action = showDownload && allowDownload && imageDownload
                 val large = intrinsic.width > 0f && intrinsic.height > 0f &&
                     (minOf(intrinsic.width, intrinsic.height) >= 96f || intrinsic.width * intrinsic.height >= 20_000f)
                 if (action && large) {
@@ -1572,9 +1632,9 @@ private fun MediaEmbedBlock(
     }
     val openLink = rememberLinkHandler()
     val apiBase = TuiVozApp.graph.api.baseUrl
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val embedPlayback = rememberEmbedPlayback()
     val screenActive = LocalScreenActive.current
-    val clickToLoad = !forceAuto && settings.embedPlayback != "auto"
+    val clickToLoad = !forceAuto && embedPlayback != "auto"
     var activated by remember(embed.src) { mutableStateOf(!clickToLoad) }
     val canRunEmbed = active && screenActive
     LaunchedEffect(canRunEmbed, clickToLoad) {
@@ -1645,8 +1705,8 @@ private fun DouyinLinkBlock(
 ) {
     val tv = tvColors()
     val openLink = rememberLinkHandler()
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
-    val clickToLoad = settings.embedPlayback != "auto"
+    val embedPlayback = rememberEmbedPlayback()
+    val clickToLoad = embedPlayback != "auto"
     var started by remember(embed.href) { mutableStateOf(!clickToLoad) }
     LaunchedEffect(clickToLoad) {
         if (clickToLoad) started = false else started = true
@@ -1659,7 +1719,7 @@ private fun DouyinLinkBlock(
         try {
             val data = TuiVozApp.graph.api.douyin(embed.href)
             val id = data.str("id")
-            if (Regex("^\\d{6,25}$").matches(id)) {
+            if (keyLongIdRe.matches(id)) {
                 resolved = douyinMediaEmbed(id)
             } else {
                 failed = true
@@ -1739,7 +1799,7 @@ private fun safeOembedImage(value: String): String? {
     if (uri.scheme?.lowercase() != "https") return null
     if (uri.userInfo != null || (uri.port > 0 && uri.port != 443)) return null
     val host = uri.host?.lowercase().orEmpty()
-    val allowed = Regex("^(?:live\\.staticflickr\\.com|staticflickr\\.com|farm(?:[1-6]|[89])\\.staticflickr\\.com)$")
+    val allowed = flickrHostRe
         .matches(host)
     return if (allowed) value else null
 }
@@ -1967,13 +2027,12 @@ private fun preserveCodeWhitespace(text: String): String {
 
 private fun androidifyCodeBlocks(html: String, codeBg: String, preBg: String, preFg: String): String {
     if (!html.contains("<pre", ignoreCase = true) && !html.contains("<code", ignoreCase = true)) return html
-    val tagRe = Regex("<[^>]+>")
     val out = StringBuilder(html.length + 64)
     var last = 0
     var preDepth = 0
     var codeDepth = 0
     var skipPreNewline = false
-    for (m in tagRe.findAll(html)) {
+    for (m in tagScanRe2.findAll(html)) {
         var text = html.substring(last, m.range.first)
         if (skipPreNewline) {
             skipPreNewline = false
@@ -2177,11 +2236,9 @@ private fun HtmlTextView(
             view.setLinkTextColor(linkColor)
             view.applyExactLineHeight(1.5f)
             val renderKey = androidHtml + '\u0000' + linkColor + '\u0000' + apiBase + '\u0000' + dataSaving + '\u0000' + attachmentThumbs.hashCode()
-            fun render(force: Boolean = false) {
-                if (!force && view.renderedKey == renderKey) return
-                val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache, dataSaving, attachmentThumbs) {
-                    if (view.isAttachedToWindow) view.post { if (view.isAttachedToWindow) render(force = true) }
-                }
+            fun render() {
+                if (view.renderedKey == renderKey) return
+                val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache, dataSaving, attachmentThumbs)
                 val parsed = try {
                     Html.fromHtml(androidHtml, Html.FROM_HTML_MODE_LEGACY, getter, tagHandler)
                 } catch (_: Exception) {

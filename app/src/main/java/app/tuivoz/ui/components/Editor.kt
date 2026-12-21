@@ -85,6 +85,8 @@ data class UploadedAttachment(
     val key: String
 )
 
+private val editorBbcodeTagsRe = Regex("\\[/?[A-Za-z0-9*]+(?:=[^\\]]*|[ \\t]+[^\\]\\s]+=[^\\]]*|[ \\t]*/)?\\]")
+
 private const val MAX_EDITOR_HISTORY = 100
 private const val MAX_EDITOR_HISTORY_CHARS = 2_000_000
 
@@ -315,7 +317,7 @@ fun RichEditor(
         val end = fieldState.selection.max.coerceIn(0, current.length)
         if (start == end) return
         val selected = current.substring(start, end)
-        val clean = selected.replace(Regex("\\[/?[A-Za-z0-9*]+(?:=[^\\]]*|[ \\t]+[^\\]\\s]+=[^\\]]*|[ \\t]*/)?\\]"), "")
+        val clean = selected.replace(editorBbcodeTagsRe, "")
         val next = current.substring(0, start) + clean + current.substring(end)
         emit(next, TextRange(start + clean.length))
     }

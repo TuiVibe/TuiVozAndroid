@@ -32,6 +32,9 @@ object ImageDownloader {
     )
 
     private val ILLEGAL_NAME = Regex("[<>:\"/\\\\|?*\\x00-\\x1f]")
+    private val EXT_NAME = Regex("[a-z0-9]{2,5}", RegexOption.IGNORE_CASE)
+    private val DOT_EXT = Regex("\\.[^.]+$")
+    private val WEBP_URL = Regex("\\.webp(?:$|[?#])", RegexOption.IGNORE_CASE)
 
     fun isAnimatedWebp(bytes: ByteArray): Boolean {
         val len = minOf(bytes.size, 65_536)
@@ -51,10 +54,10 @@ object ImageDownloader {
         val ext = when {
             forceJpg -> "jpg"
             else -> EXTENSIONS[type.substringBefore(';').trim().lowercase()]
-                ?: base.substringAfterLast('.', "").takeIf { Regex("[a-z0-9]{2,5}", RegexOption.IGNORE_CASE).matches(it) }
+                ?: base.substringAfterLast('.', "").takeIf { EXT_NAME.matches(it) }
                 ?: "jpg"
         }
-        return "${base.replace(Regex("\\.[^.]+$"), "")}.$ext"
+        return "${base.replace(DOT_EXT, "")}.$ext"
     }
 
     private fun webpToJpeg(bytes: ByteArray): ByteArray? {
@@ -93,7 +96,7 @@ object ImageDownloader {
 
     fun prepare(download: DownloadedImage, sourceUrl: String): Prepared {
         val mime = download.contentType.substringBefore(';').trim().lowercase().ifBlank { "image/jpeg" }
-        val isWebp = mime == "image/webp" || Regex("\\.webp(?:$|[?#])", RegexOption.IGNORE_CASE).containsMatchIn(sourceUrl)
+        val isWebp = mime == "image/webp" || WEBP_URL.containsMatchIn(sourceUrl)
         val convert = isWebp && !isAnimatedWebp(download.bytes)
         if (convert) {
             val jpg = webpToJpeg(download.bytes)

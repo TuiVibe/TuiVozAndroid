@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.TuiVozApp
+import app.tuivoz.settings.rememberProxyImages
 import app.tuivoz.core.Smilie
 import app.tuivoz.stickers.StickerImage
 
@@ -51,16 +52,16 @@ private fun Smilie.pickerFallback(): String =
 @Composable
 private fun SmilieBitmap(url: String, fallbackUrl: String, sizeDp: Float) {
     val context = LocalContext.current.applicationContext
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val proxyImages = rememberProxyImages()
     val apiBase = TuiVozApp.graph.api.baseUrl
     val density = LocalDensity.current
     val px = with(density) { sizeDp.dp.roundToPx() }.coerceAtLeast(1)
-    var bitmap by remember(url, fallbackUrl, settings.proxyImages, apiBase, px) {
+    var bitmap by remember(url, fallbackUrl, proxyImages, apiBase, px) {
         mutableStateOf(SmilieCache.cached(url)?.let { scaledSmilieBitmap(it, px) })
     }
-    LaunchedEffect(url, fallbackUrl, settings.proxyImages, apiBase, px) {
+    LaunchedEffect(url, fallbackUrl, proxyImages, apiBase, px) {
         if (bitmap == null) {
-            val loaded = SmilieCache.load(context.applicationContext, apiBase, url, fallbackUrl, settings.proxyImages)
+            val loaded = SmilieCache.load(context.applicationContext, apiBase, url, fallbackUrl, proxyImages)
             bitmap = loaded?.let { scaledSmilieBitmap(it, px) }
         }
     }

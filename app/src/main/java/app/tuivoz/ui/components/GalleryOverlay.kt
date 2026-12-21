@@ -49,6 +49,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.tuivoz.R
 import app.tuivoz.TuiVozApp
+import app.tuivoz.settings.rememberProxyImages
 import app.tuivoz.core.Fmt
 import app.tuivoz.stickers.ImageCodec
 import coil3.compose.AsyncImagePainter
@@ -81,7 +82,7 @@ fun GalleryOverlay(
     if (items.isEmpty()) return
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val proxyImages = rememberProxyImages()
     val apiBase = TuiVozApp.graph.api.baseUrl
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -98,9 +99,9 @@ fun GalleryOverlay(
     var lastTapTime by remember(index) { mutableStateOf(0L) }
     var lastTapPos by remember(index) { mutableStateOf(Offset.Zero) }
     val item = items[index]
-    val displayUrl = remember(item.url, apiBase, settings.proxyImages) {
+    val displayUrl = remember(item.url, apiBase, proxyImages) {
         val normalized = Fmt.normalizeImageUrl(apiBase, item.url)
-        if (Fmt.isDataImage(normalized)) normalized else Fmt.postImageUrl(apiBase, normalized, settings.proxyImages)
+        if (Fmt.isDataImage(normalized)) normalized else Fmt.postImageUrl(apiBase, normalized, proxyImages)
     }
     val model by produceState<Any?>(initialValue = if (Fmt.isDataImage(displayUrl)) null else displayUrl, displayUrl) {
         value = if (Fmt.isDataImage(displayUrl)) {

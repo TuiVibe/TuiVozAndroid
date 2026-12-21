@@ -23,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +50,7 @@ import app.tuivoz.data.findUserByName
 import app.tuivoz.files.SaveDeviceFileResult
 import app.tuivoz.files.rememberSaveAttachment
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.settings.rememberFullNumbers
 import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Avatar
 import app.tuivoz.ui.components.BbCodeView
@@ -240,9 +240,9 @@ fun ConversationScreen(
     val tv = tvColors()
     val uiScale = LocalUiScale.current
     val context = LocalContext.current.applicationContext
+    val fullNumbers = rememberFullNumbers() != "off"
     val graph = TuiVozApp.graph
     val scope = rememberCoroutineScope()
-    val settings by graph.settings.settings.collectAsState()
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var messages by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
@@ -299,7 +299,7 @@ fun ConversationScreen(
             item {
                 Block(
                     title = c.title.ifBlank { "(Không tiêu đề)" },
-                    extra = "${Fmt.num(c.replyCount, settings.fullNumbers != "off")} trả lời",
+                    extra = "${Fmt.num(c.replyCount, fullNumbers)} trả lời",
                     headerAction = { TvHeaderButton("Rời hội thoại", onClick = { showLeave = true }, danger = true) }
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {

@@ -53,6 +53,8 @@ import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
 
+private val whitespaceRe = Regex("\\s+")
+
 @Composable
 fun BookmarksScreen(
     onOpenThread: (Long, Long) -> Unit,
@@ -140,7 +142,7 @@ fun BookmarksScreen(
                                         fontSize = (12 * uiScale).sp
                                     )
                                     Text(
-                                        BbCode.toPlain(post.message).replace(Regex("\\s+"), " ").take(220),
+                                        BbCode.toPlain(post.message).replace(whitespaceRe, " ").take(220),
                                         color = tv.dimmed2,
                                         fontSize = (13 * uiScale).sp,
                                         maxLines = 2,

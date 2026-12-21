@@ -25,6 +25,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+private val contentTypeNameStarRe = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+private val contentTypeNameQuotedRe = Regex("filename=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+
 class ApiException(
     val code: String?,
     override val message: String,
@@ -630,11 +633,11 @@ class TuiVozApi(
                     res.code
                 )
             }
-            val name = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE)
+            val name = contentTypeNameStarRe
                 .find(res.header("Content-Disposition").orEmpty())
                 ?.groupValues?.get(1)
                 ?.let { runCatching { Uri.decode(it) }.getOrNull() }
-                ?: Regex("filename=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+                ?: contentTypeNameQuotedRe
                     .find(res.header("Content-Disposition").orEmpty())
                     ?.groupValues?.get(1)
                 ?: ""

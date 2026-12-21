@@ -61,6 +61,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+private val searchWhitespaceRe = Regex("\\s+")
+
 @Composable
 fun SearchScreen(onResults: (Long, String, String) -> Unit) {
     val tv = tvColors()
@@ -193,7 +195,7 @@ fun SearchResultsScreen(
             rows = res.objList("results").mapNotNull { item ->
                 val resultObj = item.obj("result") ?: item
                 val post = Post.from(resultObj) ?: return@mapNotNull null
-                val thread = Thread.from(resultObj.obj("Thread") ?: post.raw?.obj("Thread") ?: item.obj("Thread"))
+                val thread = Thread.from(resultObj.obj("Thread") ?: item.obj("Thread"))
                 SearchResultRow(post, thread)
             }
             pagination = Pagination.from(res.obj("pagination"))
@@ -254,7 +256,7 @@ fun SearchResultsScreen(
                                     Text(" · ${Fmt.timeAgo(row.post.postDate)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                                 }
                                 Text(
-                                    BbCode.toPlain(row.post.message).replace(Regex("\\s+"), " ").take(240),
+                                    BbCode.toPlain(row.post.message).replace(searchWhitespaceRe, " ").take(240),
                                     color = tv.dimmed2,
                                     fontSize = (13 * uiScale).sp,
                                     maxLines = 3,

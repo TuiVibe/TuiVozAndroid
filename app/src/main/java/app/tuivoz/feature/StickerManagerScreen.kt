@@ -78,6 +78,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
+private val whitespaceRe = Regex("\\s+")
+private val albumFileNameBadRe = Regex("[^a-zA-Z0-9\\u00C0-\\u1EF9]")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StickerManagerPanel(graph: AppGraph) {
@@ -184,7 +187,7 @@ fun StickerManagerPanel(graph: AppGraph) {
     }
 
     fun saveEdit(album: StickerAlbum) {
-        val name = editName.replace(Regex("\\s+"), " ").trim().take(StickerRules.MAX_NAME)
+        val name = editName.replace(whitespaceRe, " ").trim().take(StickerRules.MAX_NAME)
         if (name.isEmpty()) {
             editError = "Tên album không được để trống."
             return
@@ -215,7 +218,7 @@ fun StickerManagerPanel(graph: AppGraph) {
             .put("addOnly", true)
             .put("albums", JSONArray().put(StickerRules.toJson(album)))
             .toString(2)
-        val safe = album.name.replace(Regex("[^a-zA-Z0-9\\u00C0-\\u1EF9]"), "_").take(30).ifBlank { "album" }
+        val safe = album.name.replace(albumFileNameBadRe, "_").take(30).ifBlank { "album" }
         saveExport("voz-sticker-album-$safe.json", payload)
     }
 

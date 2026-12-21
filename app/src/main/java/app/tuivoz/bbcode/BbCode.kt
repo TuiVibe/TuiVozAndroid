@@ -28,6 +28,33 @@ private val sigSizes = mapOf(
     "5" to "18px", "6" to "22px", "7" to "26px"
 )
 private val sigBadUrlChars = Regex("[\\u0000-\\u0020\\[\\]\"<>]")
+private val sigUrlSchemeRe = Regex("^https?://", RegexOption.IGNORE_CASE)
+private val sigRgbFuncRe = Regex("^rgba?\\(([^)]*)\\)$", RegexOption.IGNORE_CASE)
+private val sigRgbSplitRe = Regex("[,\\s/]+")
+private val sigAlphaOnlyRe = Regex("^[a-zA-Z]+$")
+private val sigPxSuffixRe = Regex("px$", RegexOption.IGNORE_CASE)
+private val sigLeadingEqualsRe = Regex("^=\\s*")
+private val sigDigitsRe = Regex("\\d+")
+private val sigUsernameRe = Regex("^[A-Za-z0-9._-]+$")
+private val sigQuoteAuthorSplitRe = Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE)
+private val sigImageSizeRe = Regex("(?:^|\\s)(?:size\\s*=|=\\s*)\\s*\"?(\\d+)(?:x(\\d+))?\"?", RegexOption.IGNORE_CASE)
+private val sigWidthAttrRe = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE)
+private val sigHeightAttrRe = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE)
+private val sigSizeAttrStripRe = Regex("\\s*(?:size|width|height)\\s*=\\s*\"[^\"]*\"", RegexOption.IGNORE_CASE)
+private val sigSizeAttrLeadRe = Regex("^\\s*=\\s*([a-zA-Z]+)\\s*")
+private val sigSizeAttrNumRe = Regex("=\\s*\\d+(?:x\\d+)?")
+private val sigInlineAttachRe = Regex("\\[attach[^\\]]*\\]\\s*(\\d+)\\s*\\[/attach\\]", RegexOption.IGNORE_CASE)
+private val sigBlankLinesRe = Regex("\\n{3,}")
+private val sigKeyDouyinRe = Regex("^\\d{6,25}$")
+private val sigKeyFacebookRe = Regex("^\\d+$")
+private val sigKeyDailymotionRe = Regex("^[\\w-]+$")
+private val sigKeyFlickrRe = Regex("^[\\w-]{3,32}$")
+private val sigKeyYoutubeRe = Regex("^[\\w-]{11}$")
+private val sigKeyRedditRe = Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE)
+private val sigKeyImgurRe = Regex("^[\\w-]{5,12}$")
+private val sigAtomicCloseCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+private fun sigAtomicCloseRe(tag: String): Regex =
+    sigAtomicCloseCache.getOrPut(tag) { Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE) }
 
 private fun sigEscape(value: String): String = value
     .replace("&", "&amp;")
@@ -38,7 +65,7 @@ private fun sigEscape(value: String): String = value
 
 private fun sigSafeUrl(value: String): String? {
     val raw = value.trim()
-    if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(raw)) return null
+    if (!sigUrlSchemeRe.containsMatchIn(raw)) return null
     if (sigBadUrlChars.containsMatchIn(raw)) return null
     return try {
         val uri = URI(raw)
@@ -64,9 +91,9 @@ internal fun sigSafeColor(value: String): String? {
             else -> null
         }
     }
-    val rgb = Regex("^rgba?\\(([^)]*)\\)$", RegexOption.IGNORE_CASE).matchEntire(raw)
+    val rgb = sigRgbFuncRe.matchEntire(raw)
     if (rgb != null) {
-        val parts = rgb.groupValues[1].split(Regex("[,\\s/]+")).filter { it.isNotEmpty() }
+        val parts = rgb.groupValues[1].split(sigRgbSplitRe).filter { it.isNotEmpty() }
         if (parts.size < 3) return null
         fun channel(part: String): Int? {
             val value = part.trim()
@@ -90,11 +117,11 @@ internal fun sigSafeColor(value: String): String? {
         }
         return String.format(java.util.Locale.US, "#%02x%02x%02x", r, g, b)
     }
-    return sigNamedColors[raw.lowercase().takeIf { Regex("^[a-zA-Z]+$").matches(it) } ?: ""]
+    return sigNamedColors[raw.lowercase().takeIf { sigAlphaOnlyRe.matches(it) } ?: ""]
 }
 
 internal fun sigSafeSize(value: String): String? {
-    val raw = value.trim().replace(Regex("px$", RegexOption.IGNORE_CASE), "")
+    val raw = value.trim().replace(sigPxSuffixRe, "")
     sigSizes[raw]?.let { return it }
     val px = raw.toDoubleOrNull() ?: return null
     return if (px >= 8.0 && px <= 40.0) "${px.toInt()}px" else null
@@ -118,24 +145,24 @@ private fun mediaWatchUrl(site: String, key: String): String? {
     val k = key.trim()
     return when {
         rawSite == "douyin" ->
-            if (Regex("^\\d{6,25}$").matches(k)) "https://www.douyin.com/video/$k" else null
+            if (sigKeyDouyinRe.matches(k)) "https://www.douyin.com/video/$k" else null
         rawSite == "facebook" ->
-            if (Regex("^\\d+$").matches(k)) "https://www.facebook.com/watch/?v=$k" else null
+            if (sigKeyFacebookRe.matches(k)) "https://www.facebook.com/watch/?v=$k" else null
         rawSite == "dailymotion" ->
-            if (Regex("^[\\w-]+$").matches(k)) "https://www.dailymotion.com/video/$k" else null
+            if (sigKeyDailymotionRe.matches(k)) "https://www.dailymotion.com/video/$k" else null
         rawSite == "flickr" ->
-            if (Regex("^[\\w-]{3,32}$").matches(k)) "https://flic.kr/p/$k" else null
-        rawSite == "youtube" && Regex("^[\\w-]{11}$").matches(k) -> "https://www.youtube.com/watch?v=$k"
+            if (sigKeyFlickrRe.matches(k)) "https://flic.kr/p/$k" else null
+        rawSite == "youtube" && sigKeyYoutubeRe.matches(k) -> "https://www.youtube.com/watch?v=$k"
         rawSite == "twitter" || rawSite == "x" ->
-            if (Regex("^\\d+$").matches(k)) "https://x.com/i/status/$k" else null
+            if (sigKeyFacebookRe.matches(k)) "https://x.com/i/status/$k" else null
         rawSite == "tiktok" ->
-            if (Regex("^\\d+$").matches(k)) "https://www.tiktok.com/@_/video/$k" else null
+            if (sigKeyFacebookRe.matches(k)) "https://www.tiktok.com/@_/video/$k" else null
         rawSite == "reddit" ->
-            if (Regex("^\\w+/comments/[a-z0-9]+(?:/[\\w-]*)?/?$", RegexOption.IGNORE_CASE).matches(k)) "https://www.reddit.com/r/$k" else null
+            if (sigKeyRedditRe.matches(k)) "https://www.reddit.com/r/$k" else null
         rawSite == "imgur" ->
-            if (Regex("^[\\w-]{5,12}$").matches(k)) "https://imgur.com/$k" else null
+            if (sigKeyImgurRe.matches(k)) "https://imgur.com/$k" else null
         rawSite == "vimeo" ->
-            if (Regex("^\\d+$").matches(k)) "https://vimeo.com/$k" else null
+            if (sigKeyFacebookRe.matches(k)) "https://vimeo.com/$k" else null
         else -> sigSafeUrl(k)
     }
 }
@@ -165,7 +192,7 @@ private fun parseSigNodes(source: String): List<SigNode> {
             continue
         }
         if (tag == "*" && stack.last().tag == "*") stack.removeAt(stack.lastIndex)
-        val trimmedArg = attrText.replace(Regex("^=\\s*"), "")
+        val trimmedArg = attrText.replace(sigLeadingEqualsRe, "")
         val arg = if (trimmedArg.length >= 2 &&
             ((trimmedArg.first() == '"' && trimmedArg.last() == '"') ||
                 (trimmedArg.first() == '\'' && trimmedArg.last() == '\''))
@@ -174,7 +201,7 @@ private fun parseSigNodes(source: String): List<SigNode> {
         stack.last().children.add(node)
         if (tag == "hr" || tag == "br") continue
         if (tag in sigAtomicTags) {
-            val close = Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE).find(source, offset)
+            val close = sigAtomicCloseRe(tag).find(source, offset)
             if (close != null) {
                 node.children.add(SigText(source.substring(offset, close.range.first)))
                 offset = close.range.last + 1
@@ -210,9 +237,9 @@ private fun sigTextOf(nodes: List<SigNode>): String = buildString {
 }
 
 private fun parseImageSize(attrs: String): Pair<Int?, Int?> {
-    val size = Regex("(?:^|\\s)(?:size\\s*=|=\\s*)\\s*\"?(\\d+)(?:x(\\d+))?\"?", RegexOption.IGNORE_CASE).find(attrs)
-    val widthAttr = Regex("(?i)\\bwidth\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
-    val heightAttr = Regex("(?i)\\bheight\\s*=\\s*\"?(\\d+)(?:px)?\"?", RegexOption.IGNORE_CASE).find(attrs)
+    val size = sigImageSizeRe.find(attrs)
+    val widthAttr = sigWidthAttrRe.find(attrs)
+    val heightAttr = sigHeightAttrRe.find(attrs)
     val sizeW = size?.groupValues?.get(1)?.toIntOrNull()
     val sizeH = size?.groupValues?.get(2)?.toIntOrNull() ?: sizeW
     val w = widthAttr?.groupValues?.get(1)?.toIntOrNull() ?: sizeW
@@ -274,7 +301,7 @@ private fun renderSigTag(node: SigTag): String {
         }
         "user" -> {
             val id = node.arg.trim()
-            if (!Regex("^[A-Za-z0-9._-]+$").matches(id)) body
+            if (!sigUsernameRe.matches(id)) body
             else "<a href=\"${sigEscape("https://voz.vn/u/$id/")}\">$body</a>"
         }
         "img" -> {
@@ -287,7 +314,7 @@ private fun renderSigTag(node: SigTag): String {
             sigSafeUrl(srcText)?.let { "<img src=\"${sigEscape(it)}\"$extra />" } ?: ""
         }
         "attach" -> {
-            val id = Regex("\\d+").find(sigTextOf(node.children).trim())?.value
+            val id = sigDigitsRe.find(sigTextOf(node.children).trim())?.value
             if (id == null) body else {
                 val (w, h) = parseImageSize(node.attrs)
                 val extra = buildString {
@@ -300,7 +327,7 @@ private fun renderSigTag(node: SigTag): String {
         "ispoiler" -> "<span style=\"background-color:#888;color:#888\">$body</span>"
         "quote" -> {
             val name = node.arg
-                .split(Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE))
+                .split(sigQuoteAuthorSplitRe)
                 .firstOrNull()
                 .orEmpty()
                 .trim()
@@ -348,7 +375,7 @@ object BbCode {
         bbcode.orEmpty()
             .replace(quoteRe, "")
             .replace(tagRe, "")
-            .replace(Regex("\\n{3,}"), "\n\n")
+            .replace(sigBlankLinesRe, "\n\n")
             .trim()
 
     fun stripQuotes(bbcode: String?): String {
@@ -363,7 +390,7 @@ object BbCode {
             last = match.range.last + 1
         }
         if (depth == 0) out.append(source.substring(last))
-        return out.toString().replace(Regex("\\n{3,}"), "\n\n").trim()
+        return out.toString().replace(sigBlankLinesRe, "\n\n").trim()
     }
 
     fun quoteBlock(post: Post): String {
@@ -392,9 +419,9 @@ object BbCode {
     private fun sizedAttrs(rawAttrs: String, width: Int, height: Int?): String {
         val w = width.coerceAtLeast(16)
         val rest = rawAttrs
-            .replace(Regex("\\s*(?:size|width|height)\\s*=\\s*\"[^\"]*\"", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("^\\s*=\\s*([a-zA-Z]+)\\s*")) { match -> " type=\"${match.groupValues[1]}\" " }
-            .replace(Regex("=\\s*\\d+(?:x\\d+)?"), "")
+            .replace(sigSizeAttrStripRe, "")
+            .replace(sigSizeAttrLeadRe) { match -> " type=\"${match.groupValues[1]}\" " }
+            .replace(sigSizeAttrNumRe, "")
             .trim()
         val spec = if (height != null && height > 0 && abs(height - w) > 1) {
             "size=\"${w}x${height}\""
@@ -434,7 +461,7 @@ object BbCode {
                 if (inner.isEmpty()) return@mapNotNull null
                 BbMediaTag(match.range, BbMediaKind.IMG, inner, null, w, h, attrs, match.value)
             } else {
-                val id = Regex("\\d+").find(inner)?.value?.toLongOrNull() ?: return@mapNotNull null
+                val id = sigDigitsRe.find(inner)?.value?.toLongOrNull() ?: return@mapNotNull null
                 BbMediaTag(
                     match.range,
                     BbMediaKind.ATTACH,
@@ -450,7 +477,7 @@ object BbCode {
     }
 
     fun inlineAttachIds(bbcode: String): Set<Long> =
-        Regex("\\[attach[^\\]]*\\]\\s*(\\d+)\\s*\\[/attach\\]", RegexOption.IGNORE_CASE)
+        sigInlineAttachRe
             .findAll(bbcode)
             .mapNotNull { it.groupValues[1].toLongOrNull() }
             .toSet()

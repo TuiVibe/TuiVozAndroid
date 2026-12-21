@@ -21,20 +21,17 @@ data class User(
     val canConverse: Boolean,
     val canPostProfile: Boolean,
     val signature: String,
-    val raw: JSONObject? = null,
-    val banners: List<UserBadge> = emptyList()
+    val banners: List<UserBadge> = emptyList(),
+    val isStaff: Boolean = false,
+    val canViewProfile: Boolean? = null,
+    val canViewProfilePosts: Boolean? = null,
+    val lastActivity: Long = 0L,
+    val trophyPoints: Int = 0,
+    val location: String = "",
+    val canWarn: Boolean = false
 ) {
     val bestAvatar: String?
         get() = avatarUrls["m"] ?: avatarUrls["s"] ?: avatarUrls["l"] ?: avatarUrls["o"] ?: avatarUrls["h"] ?: avatarUrls.values.firstOrNull()
-
-    val isStaff: Boolean
-        get() = raw?.bool("is_staff") == true
-
-    val canViewProfile: Boolean?
-        get() = raw?.opt("can_view_profile") as? Boolean
-
-    val canViewProfilePosts: Boolean?
-        get() = raw?.opt("can_view_profile_posts") as? Boolean
 
     /** Matches web bannedUsers.js: flags only mark "worth asking", error code decides. */
     val mayBeBanned: Boolean
@@ -58,7 +55,6 @@ data class User(
                 canConverse = o.bool("can_converse", true),
                 canPostProfile = o.bool("can_post_profile"),
                 signature = o.str("signature"),
-                raw = o,
                 banners = o.objList("banners").mapNotNull { b ->
                     val text = b.str("text")
                     if (text.isBlank()) null else UserBadge(
@@ -66,7 +62,14 @@ data class User(
                         background = b.str("background"),
                         color = b.str("color")
                     )
-                }
+                },
+                isStaff = o.bool("is_staff"),
+                canViewProfile = o.opt("can_view_profile") as? Boolean,
+                canViewProfilePosts = o.opt("can_view_profile_posts") as? Boolean,
+                lastActivity = o.long("last_activity"),
+                trophyPoints = o.int("trophy_points"),
+                location = o.str("location"),
+                canWarn = o.bool("can_warn")
             )
         }
 
@@ -99,7 +102,7 @@ data class Thread(
     val canDelete: Boolean,
     val prefixId: Int,
     val prefixTitle: String,
-    val raw: JSONObject? = null
+    val canModerate: Boolean = false
 ) {
     val lastPage: Int
         get() = maxOf(1, (replyCount + 20) / 20)
@@ -136,7 +139,8 @@ data class Thread(
                 canDelete = o.bool("can_delete"),
                 prefixId = prefix?.int("prefix_id") ?: o.int("prefix_id"),
                 prefixTitle = prefix?.str("title") ?: o.str("prefix_title"),
-                raw = o
+                canModerate = o.bool("can_edit") || o.bool("can_lock_unlock") || o.bool("can_stick_unstick") ||
+                    o.bool("can_move") || o.bool("can_soft_delete")
             )
         }
 
@@ -196,8 +200,7 @@ data class Post(
     val canEdit: Boolean,
     val canSoftDelete: Boolean,
     val canReact: Boolean,
-    val attachments: List<Attachment>,
-    val raw: JSONObject? = null
+    val attachments: List<Attachment>
 ) {
     companion object {
         fun from(o: JSONObject?): Post? {
@@ -222,8 +225,7 @@ data class Post(
                 canEdit = o.bool("can_edit"),
                 canSoftDelete = o.bool("can_soft_delete"),
                 canReact = o.bool("can_react", true),
-                attachments = o.objList("Attachments").map { Attachment.from(it) },
-                raw = o
+                attachments = o.objList("Attachments").map { Attachment.from(it) }
             )
         }
 
@@ -246,8 +248,7 @@ data class Node(
     val lastThreadTitle: String,
     val lastPostUsername: String,
     val lastPostUserId: Long,
-    val isUnread: Boolean = false,
-    val raw: JSONObject? = null
+    val isUnread: Boolean = false
 ) {
     val isSearchForum: Boolean get() = nodeTypeId == "SearchForum"
     val isCategory: Boolean get() = nodeTypeId == "Category"
@@ -269,8 +270,7 @@ data class Node(
                 lastThreadTitle = data.str("last_thread_title"),
                 lastPostUsername = data.str("last_post_username"),
                 lastPostUserId = data.long("last_post_user_id"),
-                isUnread = data.bool("is_unread"),
-                raw = o
+                isUnread = data.bool("is_unread")
             )
         }
     }
@@ -378,8 +378,7 @@ data class Alert(
     val alertUrl: String,
     val alertText: String = "",
     val reactionTitle: String = "",
-    val action: String = "",
-    val raw: JSONObject? = null
+    val action: String = ""
 ) {
     val isUnread: Boolean get() = readDate == 0L
 
@@ -400,8 +399,7 @@ data class Alert(
                 alertUrl = o.str("alert_url"),
                 alertText = o.str("alert_text"),
                 reactionTitle = o.str("reaction_title"),
-                action = o.str("action"),
-                raw = o
+                action = o.str("action")
             )
         }
     }
@@ -417,8 +415,7 @@ data class Conversation(
     val replyCount: Int,
     val lastMessageDate: Long,
     val isUnread: Boolean,
-    val canReply: Boolean,
-    val raw: JSONObject? = null
+    val canReply: Boolean
 ) {
     val otherNames: String
         get() = recipients.filterKeys { it != userId.toString() }.values.joinToString(", ").ifBlank { username }
@@ -439,8 +436,7 @@ data class Conversation(
                 replyCount = o.int("reply_count"),
                 lastMessageDate = o.long("last_message_date"),
                 isUnread = o.bool("is_unread"),
-                canReply = o.bool("can_reply", true),
-                raw = o
+                canReply = o.bool("can_reply", true)
             )
         }
     }
@@ -457,8 +453,7 @@ data class ConversationMessage(
     val messageDate: Long,
     val lastEditDate: Long,
     val canEdit: Boolean,
-    val attachments: List<Attachment>,
-    val raw: JSONObject? = null
+    val attachments: List<Attachment>
 ) {
     companion object {
         fun from(o: JSONObject?): ConversationMessage? {
@@ -477,8 +472,7 @@ data class ConversationMessage(
                 messageDate = o.long("message_date"),
                 lastEditDate = o.long("last_edit_date"),
                 canEdit = o.bool("can_edit"),
-                attachments = o.objList("Attachments").map { Attachment.from(it) },
-                raw = o
+                attachments = o.objList("Attachments").map { Attachment.from(it) }
             )
         }
     }
@@ -494,8 +488,7 @@ data class ProfilePost(
     val postDate: Long,
     val commentCount: Int,
     val latestComments: List<ProfilePostComment>,
-    val canComment: Boolean,
-    val raw: JSONObject? = null
+    val canComment: Boolean
 ) {
     companion object {
         fun from(o: JSONObject?): ProfilePost? {
@@ -513,8 +506,7 @@ data class ProfilePost(
                 postDate = o.long("post_date"),
                 commentCount = o.int("comment_count"),
                 latestComments = parseLatestComments(o),
-                canComment = o.bool("can_comment", true),
-                raw = o
+                canComment = o.bool("can_comment", true)
             )
         }
 
@@ -545,8 +537,7 @@ data class ProfilePostComment(
     val user: User?,
     val message: String,
     val messageParsed: String,
-    val commentDate: Long,
-    val raw: JSONObject? = null
+    val commentDate: Long
 ) {
     companion object {
         fun from(o: JSONObject?): ProfilePostComment? {
@@ -562,8 +553,7 @@ data class ProfilePostComment(
                 user = user,
                 message = o.str("message"),
                 messageParsed = o.str("message_parsed"),
-                commentDate = o.long("comment_date").takeIf { it != 0L } ?: o.long("post_date"),
-                raw = o
+                commentDate = o.long("comment_date").takeIf { it != 0L } ?: o.long("post_date")
             )
         }
     }

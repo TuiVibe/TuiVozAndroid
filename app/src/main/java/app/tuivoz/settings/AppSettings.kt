@@ -58,6 +58,9 @@ data class AppSettings(
 )
 
 object SettingsDefaults {
+    private val shortcutBadCharsRe = Regex("[\\s\"<>`]")
+    private val whitespaceRe = Regex("\\s+")
+
     const val MAX_SHORTCUTS = 200
     const val MAX_NAME = 40
 
@@ -131,7 +134,7 @@ object SettingsDefaults {
     fun normalizeUrl(value: String?): String? {
         val raw = value?.trim().orEmpty()
         if (raw.isEmpty() || raw.length > 500) return null
-        if (raw.startsWith("/") && !raw.startsWith("//")) return raw.replace(Regex("[\\s\"<>`]"), "")
+        if (raw.startsWith("/") && !raw.startsWith("//")) return raw.replace(shortcutBadCharsRe, "")
         return try {
             val uri = java.net.URI(raw)
             if (uri.scheme != "http" && uri.scheme != "https") return null
@@ -144,7 +147,7 @@ object SettingsDefaults {
 
     fun normalizeShortcut(raw: JSONObject?): NavShortcut? {
         if (raw == null) return null
-        val name = raw.str("name").replace(Regex("\\s+"), " ").trim().take(MAX_NAME)
+        val name = raw.str("name").replace(whitespaceRe, " ").trim().take(MAX_NAME)
         val url = normalizeUrl(raw.str("url")) ?: return null
         if (name.isEmpty()) return null
         val id = raw.str("id").take(64).ifBlank { makeId() }

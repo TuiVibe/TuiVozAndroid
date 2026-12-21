@@ -170,7 +170,7 @@ fun UserProfileScreen(
                                     Spacer(Modifier.height(4.dp))
                                     UserBadges(u)
                                 }
-                                val location = u.raw?.str("location").orEmpty()
+                                val location = u.location
                                 if (location.isNotBlank()) {
                                     Text("Từ $location", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                                 }
@@ -183,7 +183,7 @@ fun UserProfileScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             StatCell("Bài viết", Fmt.num(u.messageCount))
                             StatCell("Điểm tương tác", Fmt.num(u.reactionScore))
-                            StatCell("Thành tích", Fmt.num(u.raw?.int("trophy_points") ?: 0))
+                            StatCell("Thành tích", Fmt.num(u.trophyPoints))
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

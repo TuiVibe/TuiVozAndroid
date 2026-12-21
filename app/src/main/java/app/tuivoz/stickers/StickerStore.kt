@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val whitespaceRe = Regex("\\s+")
+
 class StickerStore(context: Context) {
     private val prefs = Prefs(context)
     private val albumsKey = "stickers_albums_v1"
@@ -66,7 +68,7 @@ class StickerStore(context: Context) {
     }
 
     fun renameAlbum(id: String, name: String) {
-        val clean = name.replace(Regex("\\s+"), " ").trim().take(StickerRules.MAX_NAME)
+        val clean = name.replace(whitespaceRe, " ").trim().take(StickerRules.MAX_NAME)
         if (clean.isEmpty()) return
         updateAlbumOrIgnore(id) { it.copy(name = clean) }
     }

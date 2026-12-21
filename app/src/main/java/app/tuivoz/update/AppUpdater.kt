@@ -318,9 +318,11 @@ class AppUpdater(
         private const val KEY_LAST_CHECK = "update_last_check_ms"
         private const val KEY_PENDING_TAG = "update_pending_tag"
 
+        private val versionDigitsRe = Regex("\\d+")
+
         fun versionParts(raw: String): List<Int> {
             val cleaned = raw.trim().removePrefix("v").removePrefix("V")
-            return Regex("\\d+").findAll(cleaned).map { it.value.toIntOrNull() ?: 0 }.toList()
+            return versionDigitsRe.findAll(cleaned).map { it.value.toIntOrNull() ?: 0 }.toList()
         }
 
         fun compareVersions(a: List<Int>, b: List<Int>): Int {

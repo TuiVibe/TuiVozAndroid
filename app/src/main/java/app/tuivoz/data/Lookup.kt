@@ -17,6 +17,10 @@ suspend fun TuiVozApi.findUserByName(input: String): User {
         ?: throw IllegalStateException("Không tìm thấy thành viên.")
 }
 
+private val lookupMemberUrlRe = Regex("members/(?:[^/.\\s]+\\.)?(\\d+)/?(?:\\?|$)")
+private val lookupIdRe = Regex("^(\\d+)$")
+private val lookupUsernameRe = Regex("^[^\\s/.]{2,40}$")
+
 fun searchIdFrom(payload: JSONObject): Long? =
     payload.obj("search")?.str("search_id")?.toLongOrNull()
         ?: payload.str("search_id").toLongOrNull()
@@ -29,12 +33,12 @@ sealed interface ProfileInput {
 fun parseProfileInput(raw: String): ProfileInput? {
     val input = raw.trim()
     if (input.isEmpty()) return null
-    val urlMatch = Regex("members/(?:[^/.\\s]+\\.)?(\\d+)/?(?:\\?|$)").find(input)
+    val urlMatch = lookupMemberUrlRe.find(input)
     if (urlMatch != null) return ProfileInput.UserId(urlMatch.groupValues[1].toLongOrNull() ?: return null)
-    val idMatch = Regex("^(\\d+)$").matchEntire(input)
+    val idMatch = lookupIdRe.matchEntire(input)
     if (idMatch != null) return ProfileInput.UserId(idMatch.groupValues[1].toLongOrNull() ?: return null)
     val name = input.removePrefix("@").trimEnd('/')
-    if (Regex("^[^\\s/.]{2,40}$").matches(name)) return ProfileInput.Username(name)
+    if (lookupUsernameRe.matches(name)) return ProfileInput.Username(name)
     return null
 }
 

@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,11 +31,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tuivoz.R
-import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.Thread
 import app.tuivoz.filters.UserFilter
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.settings.rememberFullNumbers
 
 @Composable
 fun ThreadRow(
@@ -52,8 +51,7 @@ fun ThreadRow(
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
-    val full = settings.fullNumbers == "all"
+    val full = rememberFullNumbers() == "all"
     val starter = thread.user
     val starterBanned = rememberBannedMark(thread.userId, starter)
     var memberTarget by remember { mutableStateOf<Long?>(null) }

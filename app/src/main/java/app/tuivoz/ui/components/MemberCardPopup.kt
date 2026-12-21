@@ -25,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,11 +43,11 @@ import androidx.compose.ui.window.DialogProperties
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.core.User
-import app.tuivoz.core.int
 import app.tuivoz.core.long
 import app.tuivoz.core.obj
 import app.tuivoz.data.conversationIdFrom
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.settings.rememberFullNumbers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -65,7 +64,7 @@ fun MemberCardPopup(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val graph = TuiVozApp.graph
-    val settings by graph.settings.settings.collectAsState()
+    val fullNumbers = rememberFullNumbers() != "off"
     var user by remember(userId) { mutableStateOf(fallbackUser) }
     var loading by remember(userId) { mutableStateOf(fallbackUser == null) }
     var showCompose by remember(userId) { mutableStateOf(false) }
@@ -183,10 +182,10 @@ fun MemberCardPopup(
                                         lineHeight = (19 * uiScale).sp
                                     )
                                 }
-                                val lastActivity = display.raw?.long("last_activity") ?: 0L
+                                val lastActivity = display.lastActivity
                                 if (lastActivity > 0) {
                                     Text(
-                                        text = "Hoạt động: ${Fmt.timeAgo(lastActivity, settings.fullNumbers != "off")}",
+                                        text = "Hoạt động: ${Fmt.timeAgo(lastActivity, fullNumbers)}",
                                         color = tv.dimmed,
                                         fontSize = (13 * uiScale).sp,
                                         lineHeight = (19 * uiScale).sp
@@ -202,7 +201,7 @@ fun MemberCardPopup(
                         ) {
                             MemberStat("Bài viết", Fmt.groupedVi(display.messageCount), uiScale)
                             MemberStat("Điểm cảm xúc", Fmt.groupedVi(display.reactionScore), uiScale)
-                            MemberStat("Điểm", Fmt.groupedVi(display.raw?.int("trophy_points") ?: 0), uiScale)
+                            MemberStat("Điểm", Fmt.groupedVi(display.trophyPoints), uiScale)
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(tv.border))
                         Row(

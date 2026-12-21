@@ -26,6 +26,11 @@ data class StickerAlbum(
 )
 
 object StickerRules {
+    private val dataImageRe = Regex("^data:image/(png|jpe?g|gif|webp|svg\\+xml);base64,", RegexOption.IGNORE_CASE)
+    private val whitespaceRe = Regex("\\s+")
+    private val albumIdRe = Regex("^[\\w-]{1,32}$")
+    private val imgurAlbumUrlRe = Regex("imgur\\.com/a/(.+?)(?:[/?#]|$)", RegexOption.IGNORE_CASE)
+
     const val MAX_RECENT = 30
     const val MAX_ALBUMS = 100
     const val MAX_IMAGES = 500
@@ -39,7 +44,7 @@ object StickerRules {
     fun normalizeUrl(value: String?): String? {
         val raw = value?.trim().orEmpty()
         if (raw.isEmpty()) return null
-        if (Regex("^data:image/(png|jpe?g|gif|webp|svg\\+xml);base64,", RegexOption.IGNORE_CASE).containsMatchIn(raw)) {
+        if (dataImageRe.containsMatchIn(raw)) {
             return if (raw.length <= MAX_BASE64) raw else null
         }
         if (raw.length > 1000) return null
@@ -63,7 +68,7 @@ object StickerRules {
 
     fun normalizeAlbum(raw: JSONObject?): StickerAlbum? {
         if (raw == null) return null
-        val name = raw.str("name").replace(Regex("\\s+"), " ").trim().take(MAX_NAME)
+        val name = raw.str("name").replace(whitespaceRe, " ").trim().take(MAX_NAME)
         if (name.isEmpty()) return null
         val images = raw.objList("images").mapNotNull { normalizeImage(it) }.take(MAX_IMAGES)
         if (images.isEmpty()) return null
@@ -77,7 +82,7 @@ object StickerRules {
             preview = preview,
             images = images,
             link = if (type == "imgur") normalizeUrl(raw.str("link")) else null,
-            albumId = if (type == "imgur") raw.str("albumId").takeIf { Regex("^[\\w-]{1,32}$").matches(it) } else null,
+            albumId = if (type == "imgur") raw.str("albumId").takeIf { albumIdRe.matches(it) } else null,
             savedAt = raw.str("savedAt").ifBlank { System.currentTimeMillis().toString() }
         )
     }
@@ -141,10 +146,10 @@ object StickerRules {
     }
 
     fun extractAlbumId(value: String?): String? {
-        val match = Regex("imgur\\.com/a/(.+?)(?:[/?#]|$)", RegexOption.IGNORE_CASE).find(value.orEmpty()) ?: return null
+        val match = imgurAlbumUrlRe.find(value.orEmpty()) ?: return null
         val path = match.groupValues[1]
         val parts = path.split("-")
         val candidate = if (parts.size > 1) parts.last() else path
-        return candidate.takeIf { Regex("^[\\w-]{1,32}$").matches(it) }
+        return candidate.takeIf { albumIdRe.matches(it) }
     }
 }

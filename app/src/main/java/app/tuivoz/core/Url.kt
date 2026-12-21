@@ -5,6 +5,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.text.Normalizer
 import java.util.Locale
 
+private val combiningMarksRe = Regex("\\p{M}+")
+private val nonSlugCharsRe = Regex("[^a-z0-9]+")
+
 /**
  * Accepts a bare domain, a full TuiVoz URL with path/query/fragment, or a URL without scheme.
  * Returns only the origin, e.g. https://tuivoz.vercel.app
@@ -30,8 +33,8 @@ fun normalizeTuiVozBaseUrl(input: String): String? {
 fun slugify(text: String): String {
     val lowered = text.lowercase(Locale.ROOT).replace('đ', 'd')
     val decomposed = Normalizer.normalize(lowered, Normalizer.Form.NFD)
-    val plain = decomposed.replace(Regex("\\p{M}+"), "")
-    return plain.replace(Regex("[^a-z0-9]+"), "-").trim('-')
+    val plain = decomposed.replace(combiningMarksRe, "")
+    return plain.replace(nonSlugCharsRe, "-").trim('-')
 }
 
 fun threadWebPath(threadId: Long, title: String): String {

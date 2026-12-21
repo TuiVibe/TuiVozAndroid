@@ -43,7 +43,9 @@ sealed interface SaveDeviceFileResult {
 }
 
 fun safeFileName(name: String, fallback: String = "attachment"): String =
-    name.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().take(180).ifBlank { fallback }
+    name.replace(illegalFileNameRe, "_").trim().take(180).ifBlank { fallback }
+
+private val illegalFileNameRe = Regex("[\\\\/:*?\"<>|\\x00-\\x1f]")
 
 fun mimeTypeForName(name: String, fallback: String = "application/octet-stream"): String =
     when (name.substringAfterLast('.', "").lowercase()) {

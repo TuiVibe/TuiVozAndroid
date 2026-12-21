@@ -9,6 +9,7 @@ import kotlin.math.abs
 
 object Fmt {
     private val locale = Locale.forLanguageTag("vi-VN")
+    private val attachmentUrlRe = Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE)
 
     fun unixMillis(seconds: Long): Long = if (seconds > 10_000_000_000L) seconds else seconds * 1000L
 
@@ -115,7 +116,7 @@ object Fmt {
     }
 
     fun attachmentIdFromUrl(raw: String): Long? =
-        Regex("/attachments/(?:[^/?#]*\\.)?(\\d+)/?", RegexOption.IGNORE_CASE)
+        attachmentUrlRe
             .find(raw)
             ?.groupValues
             ?.get(1)

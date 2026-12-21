@@ -105,23 +105,29 @@ object FilterDefs {
 object FilterEngine {
     private const val MAX_REGEX_CACHE = 256
     private val regexCache = Collections.synchronizedMap(HashMap<String, Regex?>())
+    private val wildcardEscapeRe = Regex("[.+^\${}()|\\[\\]\\\\]")
+    private val urlSchemeRe = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
+    private val hostPathRe = Regex("^(?:localhost|\\d{1,3}(?:\\.\\d{1,3}){3}|[\\w-]+\\.[\\w.-]+)(?::\\d+)?(/.*)$", RegexOption.IGNORE_CASE)
+    private val literalRegexRe = Regex("^/(.*)/([a-z]*)$", RegexOption.IGNORE_CASE)
+    private val hexColor6Re = Regex("^#[0-9a-f]{6}$", RegexOption.IGNORE_CASE)
+    private val whitespaceRe = Regex("\\s+")
 
     private fun wildcardRegex(raw: String): Regex {
-        val body = raw.replace(Regex("[.+^\${}()|\\[\\]\\\\]"), "\\\\$0").replace("*", ".*").replace("?", ".")
+        val body = raw.replace(wildcardEscapeRe, "\\\\$0").replace("*", ".*").replace("?", ".")
         return Regex("^$body$", RegexOption.IGNORE_CASE)
     }
 
     fun normalizeUrlPattern(raw: String?): String {
         val s = raw?.trim().orEmpty()
         if (s.isEmpty()) return ""
-        if (Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(s) || s.startsWith("//")) {
+        if (urlSchemeRe.containsMatchIn(s) || s.startsWith("//")) {
             return try {
                 URI(if (s.startsWith("//")) "https:$s" else s).path?.ifBlank { s } ?: s
             } catch (_: Exception) {
                 s
             }
         }
-        val hostPath = Regex("^(?:localhost|\\d{1,3}(?:\\.\\d{1,3}){3}|[\\w-]+\\.[\\w.-]+)(?::\\d+)?(/.*)$", RegexOption.IGNORE_CASE).find(s)
+        val hostPath = hostPathRe.find(s)
         return hostPath?.groupValues?.get(1) ?: s
     }
 
@@ -134,7 +140,7 @@ object FilterEngine {
     }
 
     private fun urlRegex(pattern: String): Regex? {
-        val literal = Regex("^/(.*)/([a-z]*)$", RegexOption.IGNORE_CASE).find(pattern)
+        val literal = literalRegexRe.find(pattern)
         return try {
             if (literal != null) {
                 val flags = literal.groupValues[2]
@@ -332,8 +338,8 @@ object FilterEngine {
             val mode = if (def.kind == "text" && c.str("mode") in modes) c.str("mode") else "contains"
             FilterCondition(field, op, mode, c.bool("or"), c.str("value").take(500))
         }.take(20)
-        val color = raw.str("color").takeIf { Regex("^#[0-9a-f]{6}$", RegexOption.IGNORE_CASE).matches(it) } ?: "#ff6600"
-        val name = raw.str("name").replace(Regex("\\s+"), " ").trim().take(80)
+        val color = raw.str("color").takeIf { hexColor6Re.matches(it) } ?: "#ff6600"
+        val name = raw.str("name").replace(whitespaceRe, " ").trim().take(80)
         val urls = raw.arr("customUrls").let { arr ->
             val out = ArrayList<UrlRule>()
             val seen = HashSet<String>()

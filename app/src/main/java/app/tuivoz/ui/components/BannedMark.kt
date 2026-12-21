@@ -2,11 +2,11 @@
 package app.tuivoz.ui.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import app.tuivoz.TuiVozApp
 import app.tuivoz.core.User
+import app.tuivoz.settings.rememberBannedUsersMode
 
 /**
  * Resolves whether [userId] is banned.
@@ -17,14 +17,15 @@ import app.tuivoz.core.User
  */
 @Composable
 fun rememberBannedMark(userId: Long, user: User? = null, onDemand: Boolean = false): Boolean {
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
-    val mode = settings.bannedUsers
+    val mode = rememberBannedUsersMode()
     val banned by produceState(
         initialValue = false,
         userId,
         mode,
         onDemand,
-        user?.raw
+        user?.isStaff,
+        user?.canViewProfile,
+        user?.canViewProfilePosts
     ) {
         value = when {
             mode == "off" || userId <= 0L -> false

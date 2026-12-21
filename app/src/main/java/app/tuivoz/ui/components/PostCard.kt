@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +70,10 @@ import app.tuivoz.files.SaveDeviceFileResult
 import app.tuivoz.files.rememberSaveAttachment
 import app.tuivoz.settings.LocalPostScale
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.settings.rememberFullNumbers
+import app.tuivoz.settings.rememberPostScreenshot
+import app.tuivoz.settings.rememberProxyImages
+import app.tuivoz.settings.rememberReactorNames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -107,9 +110,11 @@ fun PostCard(
     val uiScale = LocalUiScale.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val full = rememberFullNumbers() != "off"
     val dataSaving = rememberDataSaving()
-    val full = settings.fullNumbers != "off"
+    val postScreenshot = rememberPostScreenshot()
+    val proxyImages = rememberProxyImages()
+    val reactorNames = rememberReactorNames()
     val apiBase = TuiVozApp.graph.api.baseUrl
     val attachmentThumbs = remember(post.attachments) {
         post.attachments.associate { it.attachmentId to it }
@@ -240,7 +245,7 @@ fun PostCard(
                 if (post.lastEditDate > 0) {
                     Text("· Đã sửa ${Fmt.timeAgo(post.lastEditDate, full)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                 }
-                if (settings.postScreenshot && !capturing) {
+                if (postScreenshot && !capturing) {
                     Box {
                         PostIconAction(R.drawable.ic_camera, "Chụp bài viết", tv.dimmed) {
                             if (!capturing) {
@@ -366,7 +371,7 @@ fun PostCard(
                                 val url = Fmt.attachmentViewUrl(apiBase, att, inline = true)
                                 val thumb = att.thumbnailUrl.takeIf { it.isNotBlank() }
                                 val previewUrl = if (dataSaving && att.isImage && thumb != null) {
-                                    Fmt.imageSrc(apiBase, thumb, settings.proxyImages)
+                                    Fmt.imageSrc(apiBase, thumb, proxyImages)
                                 } else {
                                     att.thumbnailUrl.takeIf { it.isNotBlank() }?.let { Fmt.avatarUrl(it) } ?: url
                                 }
@@ -518,7 +523,7 @@ fun PostCard(
                 }
             }
             val totalReactions = post.reactionCounts.values.sum()
-            val showStrip = settings.reactorNames && !dataSaving && totalReactions > 0
+            val showStrip = reactorNames && !dataSaving && totalReactions > 0
             if (showStrip) {
                 val strip = reactorStrip
                 LaunchedEffect(post.postId, strip == null) {

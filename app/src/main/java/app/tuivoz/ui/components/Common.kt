@@ -81,6 +81,10 @@ import app.tuivoz.core.Pagination
 import app.tuivoz.core.User
 import app.tuivoz.settings.LocalTuiVozColors
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.settings.rememberDataSavingMode
+import app.tuivoz.settings.rememberProxyImages
+import app.tuivoz.settings.rememberStaticAvatars
+import app.tuivoz.settings.rememberTempCacheKey
 import app.tuivoz.stickers.ImageCodec
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -96,9 +100,9 @@ fun toast(context: android.content.Context, message: String) {
 /** True when data saving is on, or auto mode is active (cellular 4G/5G or Android Data Saver). */
 @Composable
 fun rememberDataSavingState(): Boolean {
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val mode = rememberDataSavingMode()
     val auto by TuiVozApp.graph.dataSaving.autoActive.collectAsState()
-    return when (settings.dataSaving) {
+    return when (mode) {
         "on" -> true
         "off" -> false
         else -> auto
@@ -145,7 +149,9 @@ fun parseHexColor(hex: String, fallback: Color): Color = try {
 }
 
 private fun validHex(value: String, fallback: String): String =
-    if (Regex("^#[\\da-fA-F]{3}([\\da-fA-F]{3})?$").matches(value)) value else fallback
+    if (hexColorRe.matches(value)) value else fallback
+
+private val hexColorRe = Regex("^#[\\da-fA-F]{3}([\\da-fA-F]{3})?$")
 
 /** User banners/badges matching web userBadges.js. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -412,8 +418,8 @@ fun CachedAsyncImage(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current.applicationContext
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
-    val request = remember(model, settings.tempCacheEnabled, settings.tempCacheDays, settings.tempCacheMaxMb) {
+    val tempCacheKey = rememberTempCacheKey()
+    val request = remember(model, tempCacheKey) {
         ImageRequest.Builder(context)
             .data(model)
             .crossfade(true)
@@ -431,13 +437,13 @@ fun CachedAsyncImage(
 fun Avatar(user: User?, size: Dp = 36.dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val tv = tvColors()
     val dataSaving = rememberDataSavingState()
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val staticAvatars = rememberStaticAvatars()
     val rawUrl = Fmt.avatarUrl(user?.bestAvatar)
     val url = if (dataSaving && rawUrl != null) {
         val thumb = user?.avatarUrls?.get("s")
         Fmt.avatarUrl(thumb?.takeIf { it.isNotBlank() } ?: rawUrl)
     } else rawUrl
-    val freeze = settings.staticAvatars && !dataSaving && url != null
+    val freeze = staticAvatars && !dataSaving && url != null
     val still by produceState<android.graphics.Bitmap?>(initialValue = null, url, freeze) {
         value = if (freeze) AvatarStatic.stillFor(url) else null
     }
@@ -479,10 +485,10 @@ fun TvImage(
 ) {
     if (url.isNullOrBlank()) return
     val context = LocalContext.current.applicationContext
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val proxyImages = rememberProxyImages()
     val apiBase = TuiVozApp.graph.api.baseUrl
-    val resolved = remember(url, settings.proxyImages, apiBase) {
-        Fmt.imageSrc(apiBase, url, settings.proxyImages)
+    val resolved = remember(url, proxyImages, apiBase) {
+        Fmt.imageSrc(apiBase, url, proxyImages)
     }
     if (resolved.isBlank()) return
     val isData = Fmt.isDataImage(resolved)

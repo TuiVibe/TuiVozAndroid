@@ -181,7 +181,7 @@ class ContentCache(context: Context) {
     }
 
     private fun safeNamespace(namespace: String): String =
-        namespace.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "cache" }
+        namespace.replace(namespaceBadCharsRe, "_").ifBlank { "cache" }
 
     private fun fileFor(namespace: String, key: String): File {
         val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
@@ -215,6 +215,7 @@ class ContentCache(context: Context) {
     }
 
     companion object {
+        private val namespaceBadCharsRe = Regex("[^A-Za-z0-9_-]")
         const val NAMESPACE_IMAGE = "image"
         const val NAMESPACE_SMILIE = "smilie"
     }

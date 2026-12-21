@@ -49,7 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +71,7 @@ import app.tuivoz.core.Fmt
 import app.tuivoz.core.Smilie
 import app.tuivoz.settings.LocalTuiVozFontName
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.settings.rememberProxyImages
 import app.tuivoz.settings.typefaceFor
 import app.tuivoz.stickers.ImageCodec
 import okhttp3.OkHttpClient
@@ -143,7 +143,7 @@ class VisualEditorController {
         val safeStart = start.coerceIn(0, code.length)
         val safeEnd = end.coerceIn(safeStart, code.length)
         val selected = code.substring(safeStart, safeEnd)
-        val clean = selected.replace(Regex("\\[/?[A-Za-z0-9*]+(?:=[^\\]]*|[ \\t]+[^\\]\\s]+=[^\\]]*|[ \\t]*/)?\\]"), "")
+        val clean = selected.replace(editorStripTagsRe, "")
         onReplace(safeStart, safeEnd, clean, safeStart + clean.length)
     }
 }
@@ -343,6 +343,33 @@ private data class VisualToken(
     val raw: String
 )
 
+private val editorStripTagsRe = Regex("\\[/?[A-Za-z0-9*]+(?:=[^\\]]*|[ \\t]+[^\\]\\s]+=[^\\]]*|[ \\t]*/)?\\]")
+private val editorHrRe = Regex("\\[hr(?:\\s[^\\]]*)?/?\\](?:\\s*\\[/hr\\])?", RegexOption.IGNORE_CASE)
+private val editorArgLeadRe = Regex("^=\\s*")
+private val editorQuoteSplitRe = Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE)
+private val editorHexRe = Regex("^[0-9a-fA-F]+$")
+private val editorRgbaRe = Regex("^rgba?\\(([^)]*)\\)$", RegexOption.IGNORE_CASE)
+private val editorRgbSplitRe = Regex("[,\\s/]+")
+private val editorSizeRe = Regex("^(\\d+)(px)?$", RegexOption.IGNORE_CASE)
+private val editorCloseTagCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+private fun editorCloseTagRe(tag: String): Regex =
+    editorCloseTagCache.getOrPut(tag) { Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE) }
+
+private val smilieMatcherLock = Any()
+private var smilieMatcherSmilies: List<Smilie>? = null
+private var smilieMatcherCached: SmilieMatcher? = null
+
+private fun smilieMatcherFor(smilies: List<Smilie>): SmilieMatcher {
+    synchronized(smilieMatcherLock) {
+        val cached = smilieMatcherCached
+        if (cached != null && smilieMatcherSmilies === smilies) return cached
+        val created = SmilieMatcher(smilies)
+        smilieMatcherSmilies = smilies
+        smilieMatcherCached = created
+        return created
+    }
+}
+
 private class SmilieMatcher(smilies: List<Smilie>) {
     private val byCode: Map<String, Smilie>
     private val pattern: Regex?
@@ -435,8 +462,7 @@ private fun visualTokens(bbcode: String, matcher: SmilieMatcher): List<VisualTok
         last = tag.range.last + 1
     }
     addRange(last, bbcode.length)
-    val hrRegex = Regex("\\[hr(?:\\s[^\\]]*)?/?\\](?:\\s*\\[/hr\\])?", RegexOption.IGNORE_CASE)
-    for (match in hrRegex.findAll(bbcode)) {
+    for (match in editorHrRe.findAll(bbcode)) {
         val range = match.range
         if (out.none { it.range.first <= range.last && it.range.last >= range.first }) {
             out.add(VisualToken(range, raw = match.value))
@@ -472,7 +498,7 @@ private fun bbcodeOffsetForVisualIndex(editable: Editable, index: Int): Int {
 
 private fun visualIndexForBbcodeOffset(bbcode: String, offset: Int, smilies: List<Smilie>): Int {
     val target = offset.coerceIn(0, bbcode.length)
-    val matcher = SmilieMatcher(smilies)
+    val matcher = smilieMatcherFor(smilies)
     var visual = 0
     var last = 0
     for (tag in visualTokens(bbcode, matcher)) {
@@ -846,7 +872,7 @@ private val editorVoidTags = setOf("hr")
 private val editorKnownTags = editorInlineTags + editorBlockTags + editorAtomicTags + editorVoidTags + "*"
 
 private fun editorTagArg(attrText: String): String {
-    val trimmed = attrText.replace(Regex("^=\\s*"), "")
+    val trimmed = attrText.replace(editorArgLeadRe, "")
     return if (trimmed.length >= 2 &&
         ((trimmed.first() == '"' && trimmed.last() == '"') ||
             (trimmed.first() == '\'' && trimmed.last() == '\''))
@@ -854,7 +880,7 @@ private fun editorTagArg(attrText: String): String {
 }
 
 private fun editorQuoteName(arg: String): String {
-    val name = arg.split(Regex(",\\s*(?:post|member):", RegexOption.IGNORE_CASE))
+    val name = arg.split(editorQuoteSplitRe)
         .firstOrNull()
         .orEmpty()
         .trim()
@@ -915,7 +941,7 @@ private fun parseEditorTags(source: String, skip: List<IntRange>): BbParsedTags 
             continue
         }
         if (tag in editorAtomicTags) {
-            val close = Regex("\\[/${Regex.escape(tag)}\\]", RegexOption.IGNORE_CASE).find(source, tagEnd)
+            val close = editorCloseTagRe(tag).find(source, tagEnd)
             if (close != null) {
                 hidden.add(tagStart until tagEnd)
                 hidden.add(close.range.first until close.range.last + 1)
@@ -940,7 +966,7 @@ private fun parseEditorColor(raw: String): Int? {
             6, 8 -> hex
             else -> return null
         }
-        if (!Regex("^[0-9a-fA-F]+$").matches(expanded)) return null
+        if (!editorHexRe.matches(expanded)) return null
         val number = expanded.toLong(16)
         return when (expanded.length) {
             6 -> (0xFF000000L or number).toInt()
@@ -954,9 +980,9 @@ private fun parseEditorColor(raw: String): Int? {
             else -> null
         }
     }
-    val rgb = Regex("^rgba?\\(([^)]*)\\)$", RegexOption.IGNORE_CASE).matchEntire(value)
+    val rgb = editorRgbaRe.matchEntire(value)
     if (rgb != null) {
-        val parts = rgb.groupValues[1].split(Regex("[,\\s/]+")).filter { it.isNotEmpty() }
+        val parts = rgb.groupValues[1].split(editorRgbSplitRe).filter { it.isNotEmpty() }
         if (parts.size < 3) return null
         fun channel(part: String): Int? {
             val value = part.trim()
@@ -988,7 +1014,7 @@ private fun parseEditorColor(raw: String): Int? {
 }
 
 private fun parseEditorSizeRatio(raw: String): Float? {
-    val m = Regex("^(\\d+)(px)?$", RegexOption.IGNORE_CASE).matchEntire(raw.trim()) ?: return null
+    val m = editorSizeRe.matchEntire(raw.trim()) ?: return null
     val n = m.groupValues[1].toIntOrNull() ?: return null
     val px = if (m.groupValues[2].isNotEmpty()) n else 8 + n * 2
     return px.coerceIn(10, 48) / 15f
@@ -1152,7 +1178,7 @@ private fun buildVisualContent(
 ): SpannableStringBuilder {
     val sb = SpannableStringBuilder()
     val apiBase = TuiVozApp.graph.api.baseUrl
-    val matcher = SmilieMatcher(smilies)
+    val matcher = smilieMatcherFor(smilies)
     val tokens = visualTokens(bbcode, matcher)
     val map = IntArray(bbcode.length + 1)
     var last = 0
@@ -1641,7 +1667,7 @@ fun VisualEditor(
     val context = LocalContext.current
     val uiScale = LocalUiScale.current
     val fontName = LocalTuiVozFontName.current
-    val settings by TuiVozApp.graph.settings.settings.collectAsState()
+    val proxyImages = rememberProxyImages()
     val onValueChangeState = rememberUpdatedState(onValueChange)
     val state = remember { VisualEditorState() }
     state.onFocusChanged = onFocusChanged
@@ -1748,7 +1774,7 @@ fun VisualEditor(
                 view.applyLineSpacing()
                 view.setAccentColors(tv.link.toArgb(), tv.contentBg.toArgb(), 0xFF0D2137.toInt())
                 view.setOverlayScale(uiScale)
-                if (state.lastSerialized != bbcode || state.lastSmilies !== smilies || state.lastAttachments != attachments || state.lastProxy != settings.proxyImages || state.lastPalette != palette) {
+                if (state.lastSerialized != bbcode || state.lastSmilies !== smilies || state.lastAttachments != attachments || state.lastProxy != proxyImages || state.lastPalette != palette) {
                     state.updating = true
                     view.clearImageSelection()
                     val smilieLoads = ArrayList<() -> Unit>()
@@ -1756,7 +1782,7 @@ fun VisualEditor(
                     val spanned = buildVisualContent(
                         context = context,
                         bbcode = bbcode,
-                        proxy = settings.proxyImages,
+                        proxy = proxyImages,
                         placeholderColor = tv.surfaceRaised.toArgb(),
                         attachments = attachments,
                         smilies = smilies,
@@ -1770,7 +1796,7 @@ fun VisualEditor(
                     state.lastSerialized = bbcode
                     state.lastSmilies = smilies
                     state.lastAttachments = attachments
-                    state.lastProxy = settings.proxyImages
+                    state.lastProxy = proxyImages
                     state.lastPalette = palette
                     val pending = controller.pendingCursorOffset
                     controller.pendingCursorOffset = null

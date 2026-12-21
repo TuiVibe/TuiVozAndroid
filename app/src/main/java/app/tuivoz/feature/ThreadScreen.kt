@@ -52,7 +52,6 @@ import app.tuivoz.core.Reaction
 import app.tuivoz.core.ReactionUser
 import app.tuivoz.core.ReactorStrip
 import app.tuivoz.core.Thread
-import app.tuivoz.core.bool
 import app.tuivoz.core.int
 import app.tuivoz.core.long
 import app.tuivoz.core.obj
@@ -61,6 +60,10 @@ import app.tuivoz.core.str
 import app.tuivoz.data.resolveUnreadTarget
 import app.tuivoz.filters.FilterEngine
 import app.tuivoz.settings.LocalUiScale
+import app.tuivoz.settings.rememberAnonHideReply
+import app.tuivoz.settings.rememberFullNumbers
+import app.tuivoz.settings.rememberInfiniteScroll
+import app.tuivoz.settings.rememberReactorNames
 import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.BreadcrumbItem
@@ -104,10 +107,16 @@ fun ThreadScreen(
     val scope = rememberCoroutineScope()
     val session by graph.appState.session.collectAsState()
     val filters by graph.filters.filters.collectAsState()
-    val settings by graph.settings.settings.collectAsState()
+    val fullNumbers = rememberFullNumbers()
+    val infiniteScroll = rememberInfiniteScroll()
+    val reactorNames = rememberReactorNames()
+    val anonHideReply = rememberAnonHideReply()
 
     var thread by remember { mutableStateOf<Thread?>(null) }
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
+    val postAttachments = remember(posts) {
+        posts.flatMap { it.attachments }.associateBy({ it.attachmentId }, { it })
+    }
     var pagination by remember { mutableStateOf(Pagination(1, 1, 0, 20)) }
     var topPagination by remember { mutableStateOf(Pagination(initialPage, 1, 0, 20)) }
     var page by rememberSaveable { mutableIntStateOf(initialPage) }
@@ -118,7 +127,7 @@ fun ThreadScreen(
     var reload by remember { mutableIntStateOf(0) }
     var loadingMore by remember { mutableStateOf(false) }
     var loadMoreError by remember { mutableStateOf<String?>(null) }
-    var scrollArmed by remember { mutableStateOf(settings.infiniteScroll == "on") }
+    var scrollArmed by remember { mutableStateOf(infiniteScroll == "on") }
     var userGestured by remember { mutableStateOf(false) }
     var reactions by remember { mutableStateOf<List<Reaction>>(emptyList()) }
     var unreadResolved by rememberSaveable { mutableStateOf(!initialUnread) }
@@ -183,8 +192,8 @@ fun ThreadScreen(
         }
     }
 
-    LaunchedEffect(settings.infiniteScroll) {
-        scrollArmed = settings.infiniteScroll == "on"
+    LaunchedEffect(infiniteScroll) {
+        scrollArmed = infiniteScroll == "on"
     }
 
     LaunchedEffect(listState.isScrollInProgress) {
@@ -241,7 +250,7 @@ fun ThreadScreen(
         error = null
         loadMoreError = null
         loadingMore = false
-        scrollArmed = settings.infiniteScroll == "on"
+        scrollArmed = infiniteScroll == "on"
         userGestured = false
         try {
             var requestPage = pageRequest
@@ -284,7 +293,7 @@ fun ThreadScreen(
             if (reactions.isEmpty()) {
                 try { reactions = graph.catalogs.reactions() } catch (_: Exception) { }
             }
-            if (session.loggedIn && session.me?.raw?.bool("can_warn") == true && warnings.isEmpty()) {
+            if (session.loggedIn && session.me?.canWarn == true && warnings.isEmpty()) {
                 try {
                     val w = graph.api.warnings()
                     warnings = w.objList("warnings")
@@ -317,11 +326,11 @@ fun ThreadScreen(
         sentinelVisible,
         scrollArmed,
         userGestured,
-        settings.infiniteScroll,
+        infiniteScroll,
         pagination.lastPage,
         loadMoreError
     ) {
-        if (sentinelVisible && userGestured && scrollArmed && settings.infiniteScroll != "off" &&
+        if (sentinelVisible && userGestured && scrollArmed && infiniteScroll != "off" &&
             page < pagination.lastPage && loadMoreError == null && !loadingMore
         ) {
             loadMore()
@@ -339,8 +348,8 @@ fun ThreadScreen(
         }
     }
 
-    LaunchedEffect(settings.reactorNames) {
-        if (!settings.reactorNames) reactorStrips = emptyMap()
+    LaunchedEffect(reactorNames) {
+        if (!reactorNames) reactorStrips = emptyMap()
     }
 
     LaunchedEffect(replyFocusRequest) {
@@ -399,11 +408,17 @@ fun ThreadScreen(
         scope.launch {
             sending = true
             try {
-                graph.api.createPost(threadId, replyText, replyAttachmentKey)
+                val created = graph.api.createPost(threadId, replyText, replyAttachmentKey)
                 replyText = ""
                 replyAttachmentKey = null
                 toast(context, "Đã gửi trả lời.")
-                reloadCurrent()
+                val createdPost = Post.from(created.obj("post") ?: created)
+                if (createdPost != null) {
+                    posts = posts + createdPost
+                    postPages = postPages + (createdPost.postId to page)
+                }
+                val pg = Pagination.from(created.obj("pagination"))
+                if (pg.lastPage > 0) pagination = pg
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -551,10 +566,7 @@ fun ThreadScreen(
         if (t != null) {
             item {
                 val headerFg = if (tv.isDark) tv.text else tv.blockHeaderFg
-                val canModerate = session.loggedIn && t.raw?.let { raw ->
-                    raw.bool("can_edit") || raw.bool("can_lock_unlock") || raw.bool("can_stick_unstick") ||
-                        raw.bool("can_move") || raw.bool("can_soft_delete")
-                } == true
+                val canModerate = session.loggedIn && t.canModerate
                 Column(Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -572,7 +584,7 @@ fun ThreadScreen(
                         )
                         if (!isPhone) {
                             Text(
-                                text = "${Fmt.num(t.replyCount, settings.fullNumbers != "off")} trả lời · ${Fmt.num(t.viewCount, settings.fullNumbers != "off")} xem",
+                                text = "${Fmt.num(t.replyCount, fullNumbers != "off")} trả lời · ${Fmt.num(t.viewCount, fullNumbers != "off")} xem",
                                 color = headerFg.copy(alpha = 0.9f),
                                 fontSize = (13 * uiScale).sp,
                                 maxLines = 1
@@ -623,8 +635,7 @@ fun ThreadScreen(
                                 onAttachmentKeyChange = { editAttachmentKey = it },
                                 minLines = 5,
                                 showAttach = true,
-                                postAttachments = posts.flatMap { it.attachments }
-                                    .associateBy({ it.attachmentId }, { it }) + post.attachments.associateBy({ it.attachmentId }, { it })
+                                postAttachments = postAttachments + post.attachments.associateBy({ it.attachmentId }, { it })
                             )
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -632,11 +643,25 @@ fun ThreadScreen(
                                     scope.launch {
                                         try {
                                             val extra = editAttachmentKey?.let { key -> JSONObject().put("attachment_key", key) }
-                                            graph.api.editPost(post.postId, editText, extra)
+                                            val edited = graph.api.editPost(post.postId, editText, extra)
+                                            val updated = Post.from(edited.obj("post") ?: edited)
+                                            if (updated != null) {
+                                                posts = posts.map { if (it.postId == post.postId) it.copy(
+                                                    message = updated.message,
+                                                    messageParsed = updated.messageParsed,
+                                                    lastEditDate = updated.lastEditDate.takeIf { d -> d > 0L } ?: (System.currentTimeMillis() / 1000L),
+                                                    attachments = updated.attachments.ifEmpty { it.attachments }
+                                                ) else it }
+                                            } else {
+                                                posts = posts.map { if (it.postId == post.postId) it.copy(
+                                                    message = editText,
+                                                    messageParsed = "",
+                                                    lastEditDate = System.currentTimeMillis() / 1000L
+                                                ) else it }
+                                            }
                                             editingPost = null
                                             editAttachmentKey = null
                                             toast(context, "Đã lưu bài viết.")
-                                            reloadCurrent()
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (e: Exception) { toast(context, e.message ?: "Sửa bài thất bại.") }
@@ -649,7 +674,7 @@ fun ThreadScreen(
                         PostCard(
                             post = post,
                             reactions = reactions,
-                            canWarn = session.me?.raw?.bool("can_warn") == true,
+                            canWarn = session.me?.canWarn == true,
                             threadId = threadId,
                             threadTitle = t.title,
                             threadPage = postPages[post.postId] ?: page,
@@ -681,7 +706,7 @@ fun ThreadScreen(
                         pagination,
                         onPage = { onOpenPage(it) },
                         compact = true,
-                        showScrollArm = settings.infiniteScroll == "manual" && page < pagination.lastPage,
+                        showScrollArm = infiniteScroll == "manual" && page < pagination.lastPage,
                         scrollArmed = scrollArmed,
                         onScrollArm = {
                             if (!scrollArmed) {
@@ -693,7 +718,7 @@ fun ThreadScreen(
                 }
             }
 
-            if (pagination.lastPage > 1 && settings.infiniteScroll != "off" &&
+            if (pagination.lastPage > 1 && infiniteScroll != "off" &&
                 (page < pagination.lastPage || loadingMore || loadMoreError != null)
             ) {
                 item(key = "infinite-sentinel") {
@@ -711,7 +736,7 @@ fun ThreadScreen(
             }
 
             item(key = "reply") {
-                val hideReply = settings.anonMode == "hide" && settings.anonHideReply
+                val hideReply = anonHideReply
                 if (t.canReply && !hideReply) {
                     if (session.loggedIn) {
                         Column(
@@ -732,8 +757,7 @@ fun ThreadScreen(
                                 minLines = 4,
                                 focusRequest = replyFocusRequest,
                                 onEditorFocusChanged = { replyFocused = it },
-                                postAttachments = posts.flatMap { it.attachments }
-                                    .associateBy({ it.attachmentId }, { it })
+                                postAttachments = postAttachments
                             )
                         }
                     } else {
@@ -763,7 +787,7 @@ fun ThreadScreen(
             item { EmptyBox("Không tìm thấy chủ đề.") }
         }
     }
-    if (scrollArmed && settings.infiniteScroll != "off" && page < pagination.lastPage) {
+    if (scrollArmed && infiniteScroll != "off" && page < pagination.lastPage) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -802,10 +826,15 @@ fun ThreadScreen(
                                 .put("title", title)
                                 .put("discussion_open", open)
                                 .put("sticky", sticky)
-                            graph.api.updateThread(threadId, body)
+                            val res = graph.api.updateThread(threadId, body)
+                            val updated = Thread.from(res.obj("thread") ?: res)
+                            if (updated != null) {
+                                thread = updated
+                            } else {
+                                thread = thread?.copy(title = title, discussionOpen = open, sticky = sticky)
+                            }
                             showEditThread = false
                             toast(context, "Đã cập nhật chủ đề.")
-                            reloadCurrent()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) { toast(context, e.message ?: "Cập nhật thất bại.") }
@@ -821,10 +850,11 @@ fun ThreadScreen(
             onMove = { target, alert ->
                 scope.launch {
                     try {
-                        graph.api.moveThread(threadId, target, alert)
+                        val res = graph.api.moveThread(threadId, target, alert)
+                        val moved = Thread.from(res.obj("thread") ?: res)
+                        thread = moved ?: thread?.copy(nodeId = target)
                         showMoveThread = false
                         toast(context, "Đã di chuyển chủ đề.")
-                        reloadCurrent()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) { toast(context, e.message ?: "Di chuyển thất bại.") }
