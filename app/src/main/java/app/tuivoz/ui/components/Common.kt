@@ -89,6 +89,8 @@ import app.tuivoz.stickers.ImageCodec
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Dimension
+import coil3.size.Size as CoilSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -422,7 +424,7 @@ fun CachedAsyncImage(
     val request = remember(model, tempCacheKey) {
         ImageRequest.Builder(context)
             .data(model)
-            .size(Dimension.Undefined, Dimension.Undefined)
+            .size(CoilSize(Dimension.Undefined, Dimension.Undefined))
             .crossfade(true)
             .build()
     }

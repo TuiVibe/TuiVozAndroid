@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Response
@@ -126,14 +128,15 @@ class TuiVozApi(
                 continuation.invokeOnCancellation { call.cancel() }
                 call.enqueue(object : Callback {
                     override fun onFailure(call: Call, e: java.io.IOException) {
-                        continuation.tryResumeWithException(
-                            ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
-                        )?.let(continuation::completeResume)
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                ApiException("network_error", e.message ?: "Không kết nối được máy chủ.", 0)
+                            )
+                        }
                     }
 
                     override fun onResponse(call: Call, response: Response) {
-                        val token = continuation.tryResume(response)
-                        if (token != null) continuation.completeResume(token) else response.close()
+                        if (continuation.isActive) continuation.resume(response) else response.close()
                     }
                 })
             }

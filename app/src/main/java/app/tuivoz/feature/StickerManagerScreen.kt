@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -685,7 +685,7 @@ fun StickerManagerPanel(graph: AppGraph) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 userScrollEnabled = recent.size > 18
             ) {
-                itemsIndexed(recent, key = { index, image -> "$index-${image.url}" }, contentType = { _, _ -> "recent-sticker" }) { _, image ->
+                gridItemsIndexed(recent, key = { index, image -> "$index-${image.url}" }, contentType = { _, _ -> "recent-sticker" }) { _, image ->
                     Box(
                         modifier = Modifier
                             .size(46.dp)
@@ -768,7 +768,7 @@ fun StickerManagerPanel(graph: AppGraph) {
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         userScrollEnabled = editImages.size > 6
                     ) {
-                        itemsIndexed(editImages, key = { _, image -> image.url }, contentType = { _, _ -> "album-editor-image" }) { idx, image ->
+                        gridItemsIndexed(editImages, key = { _, image -> image.url }, contentType = { _, _ -> "album-editor-image" }) { idx, image ->
                             AlbumEditorCell(
                                 image = image,
                                 index = idx,
