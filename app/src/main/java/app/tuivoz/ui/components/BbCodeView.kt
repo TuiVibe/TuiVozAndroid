@@ -97,7 +97,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import coil3.size.Dimension
-import coil3.size.Size
+import coil3.size.Size as CoilSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -358,7 +358,7 @@ private class HtmlImageGetter(
                 val request = ImageRequest.Builder(appContext)
                     .data(resolved)
                     .crossfade(false)
-                    .size(Size(maxWidth, Dimension.Undefined))
+                    .size(CoilSize(maxWidth, Dimension.Undefined))
                     .build()
                 val result = appContext.imageLoader.execute(request)
                 val drawable = (result as? SuccessResult)?.image?.asDrawable(appContext.resources)
@@ -1469,8 +1469,9 @@ private fun PostImageBlock(
             modifier = clickModifier
         ) {
             val state by painter.state.collectAsState()
-            if (state is AsyncImagePainter.State.Success) {
-                val intrinsic = state.painter.intrinsicSize
+            val current = state
+            if (current is AsyncImagePainter.State.Success) {
+                val intrinsic = current.painter.intrinsicSize
                 val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
                     intrinsic.width.isFinite() && intrinsic.height.isFinite()
                 ) intrinsic.width / intrinsic.height else 1.5f
@@ -1486,7 +1487,7 @@ private fun PostImageBlock(
                 }
                 Box {
                     Image(
-                        painter = state.painter,
+                        painter = current.painter,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = imageModifier.clip(RoundedCornerShape(3.dp))

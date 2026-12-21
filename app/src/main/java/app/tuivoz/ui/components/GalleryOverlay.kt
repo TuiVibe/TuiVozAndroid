@@ -225,7 +225,7 @@ fun GalleryOverlay(
                             }
                     ) {
                         val state by painter.state.collectAsState()
-                        when (state) {
+                        when (val current = state) {
                             is AsyncImagePainter.State.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
                             }
@@ -234,7 +234,7 @@ fun GalleryOverlay(
                             }
                             is AsyncImagePainter.State.Success -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Image(
-                                    painter = state.painter,
+                                    painter = current.painter,
                                     contentDescription = item.filename,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
