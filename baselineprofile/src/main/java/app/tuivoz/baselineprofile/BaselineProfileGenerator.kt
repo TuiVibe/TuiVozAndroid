@@ -66,9 +66,9 @@ class BaselineProfileGenerator {
             device.swipe(540, viewportBottom - 500, 540, 260, 14)
             device.waitForIdle(1_000)
         }
-        val nextPage = device.findObject(By.text("Sau ›"))
-        if (nextPage != null) {
-            nextPage.click()
+        val guideNextPage = device.findObject(By.text("Sau ›"))
+        if (guideNextPage != null) {
+            guideNextPage.click()
             device.waitForIdle(5_000)
         }
         device.pressBack()
