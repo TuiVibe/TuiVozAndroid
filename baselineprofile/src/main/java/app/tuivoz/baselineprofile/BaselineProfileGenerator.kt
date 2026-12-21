@@ -35,7 +35,7 @@ class BaselineProfileGenerator {
             device.pressBack()
             val save = device.findObject(By.text("Lưu và tiếp tục"))
                 ?: error("First-run save button was not found")
-            save.click()
+            if (save.isClickable) save.click() else device.click(save.visibleBounds.centerX(), save.visibleBounds.centerY())
         } else if (!device.wait(Until.hasObject(By.text("Diễn đàn")), 10_000)) {
             dumpUi(instrument)
             val hostField = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10_000)
