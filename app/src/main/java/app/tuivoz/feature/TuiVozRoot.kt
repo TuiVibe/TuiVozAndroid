@@ -133,7 +133,14 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         graph.appState.refresh(silent = true)
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(baseUrlConfigured && session.loaded && readyEntryId != 0L) {
+        if (baseUrlConfigured && session.loaded && readyEntryId != 0L) {
+            graph.onInitialContentReady()
+        }
+    }
+
+    LaunchedEffect(baseUrlConfigured, session.loaded, readyEntryId) {
+        if (!baseUrlConfigured || !session.loaded || readyEntryId == 0L) return@LaunchedEffect
         try {
             withFrameNanos { }
             graph.updater.checkOnLaunch()
@@ -311,8 +318,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         }
     }
 
-    LaunchedEffect(current, settings.vozSupport, session.loggedIn) {
-        if (settings.vozSupport && session.loggedIn && graph.prefs.forumCookie.isNotBlank()) {
+    LaunchedEffect(currentEntry.id, readyEntryId, settings.vozSupport, session.loggedIn) {
+        if (readyEntryId == currentEntry.id && settings.vozSupport && session.loggedIn && graph.prefs.forumCookie.isNotBlank()) {
             try {
                 graph.api.supportBeacon("d")
             } catch (e: kotlinx.coroutines.CancellationException) {

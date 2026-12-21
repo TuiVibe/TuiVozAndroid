@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -222,51 +223,52 @@ fun SearchResultsScreen(
     ) {
         if (loading && rows.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
-        item {
+        item(key = "search-results-header", contentType = "header") {
             Block(title = "Kết quả cho “${member.ifBlank { query }}”", extra = "${Fmt.num(pagination.total)} kết quả") {
-                Column {
-                    if (rows.isEmpty() && !loading) EmptyBox("Không có kết quả.")
-                    rows.forEachIndexed { index, row ->
-                        val filter = FilterEngine.matchingFilter(filters, "posts", row.thread, row.post, "/search")
-                        FilteredContent(filter = filter, noun = "bài viết") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val threadId = row.thread?.threadId ?: row.post.threadId
-                                        if (threadId > 0L) onOpenThread(threadId, row.post.postId)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    row.thread?.title?.ifBlank { "Bài #${row.post.postId}" } ?: "Bài #${row.post.postId}",
-                                    color = tv.link,
-                                    fontSize = (15 * uiScale).sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        row.post.username,
-                                        color = tv.link,
-                                        fontSize = (12 * uiScale).sp,
-                                        modifier = Modifier.clickable { if (row.post.userId > 0) onOpenUser(row.post.userId) }
-                                    )
-                                    Text(" · ${Fmt.timeAgo(row.post.postDate)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
-                                }
-                                Text(
-                                    BbCode.toPlain(row.post.message).replace(searchWhitespaceRe, " ").take(240),
-                                    color = tv.dimmed2,
-                                    fontSize = (13 * uiScale).sp,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 3.dp)
-                                )
-                            }
+                if (rows.isEmpty() && !loading) EmptyBox("Không có kết quả.")
+            }
+        }
+        items(rows, key = { it.post.postId }, contentType = { "post" }) { row ->
+            val filter = FilterEngine.matchingFilter(filters, "posts", row.thread, row.post, "/search")
+            FilteredContent(filter = filter, noun = "bài viết") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tv.contentBg)
+                        .clickable {
+                            val threadId = row.thread?.threadId ?: row.post.threadId
+                            if (threadId > 0L) onOpenThread(threadId, row.post.postId)
                         }
-                        if (index != rows.lastIndex) DividerLine()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        row.thread?.title?.ifBlank { "Bài #${row.post.postId}" } ?: "Bài #${row.post.postId}",
+                        color = tv.link,
+                        fontSize = (15 * uiScale).sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            row.post.username,
+                            color = tv.link,
+                            fontSize = (12 * uiScale).sp,
+                            modifier = Modifier.clickable { if (row.post.userId > 0) onOpenUser(row.post.userId) }
+                        )
+                        Text(" · ${Fmt.timeAgo(row.post.postDate)}", color = tv.dimmed, fontSize = (12 * uiScale).sp)
                     }
+                    val snippet = remember(row.post.postId, row.post.message) {
+                        BbCode.toPlain(row.post.message).replace(searchWhitespaceRe, " ").take(240)
+                    }
+                    Text(
+                        snippet,
+                        color = tv.dimmed2,
+                        fontSize = (13 * uiScale).sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
                 }
             }
         }

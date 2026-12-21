@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +109,7 @@ fun ForumScreen(
     val subForums = remember(catalog, nodeId) {
         catalog?.children(nodeId)?.filterNot { it.isCategory } ?: emptyList()
     }
+    val orderedThreads = remember(sticky, threads) { sticky + threads }
 
     val listState = rememberRestorableListState(
         ready = !loading && (threads.isNotEmpty() || sticky.isNotEmpty()),
@@ -129,56 +131,43 @@ fun ForumScreen(
         }
         if (!loading || threads.isNotEmpty() || sticky.isNotEmpty()) {
             if (subForums.isNotEmpty()) {
-                item {
-                    Block {
-                        Column {
-                            subForums.forEachIndexed { index, node ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            if (node.isSearchForum) onOpenSearchForum(node.nodeId, node.title)
-                                            else onOpenForum(node.nodeId, node.title)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(node.title, color = if (tv.isDark) tv.text else tv.link, fontSize = (16 * uiScale).sp, modifier = Modifier.weight(1f))
-                                }
-                                if (index != subForums.lastIndex) DividerLine(color = tv.border)
+                items(subForums, key = { "node-${it.nodeId}" }, contentType = { "subforum" }) { node ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tv.contentBg)
+                            .clickable {
+                                if (node.isSearchForum) onOpenSearchForum(node.nodeId, node.title)
+                                else onOpenForum(node.nodeId, node.title)
                             }
-                        }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(node.title, color = if (tv.isDark) tv.text else tv.link, fontSize = (16 * uiScale).sp, modifier = Modifier.weight(1f))
                     }
                 }
             }
-            item {
+            item(key = "threads-header", contentType = "header") {
                 Block(
                     title = title.ifBlank { if (isSearchForum) "Diễn đàn tổng hợp" else "Chủ đề" },
                     extra = "${Fmt.num(pagination.total)} chủ đề"
                 ) {
-                    Column {
-                        if (sticky.isEmpty() && threads.isEmpty() && !loading) {
-                            EmptyBox("Chưa có chủ đề nào.")
-                        }
-                        val path = "/f/$nodeId"
-                        val ordered = sticky + threads
-                        ordered.forEachIndexed { index, thread ->
-                            val filter = FilterEngine.matchingFilter(filters, "threads", thread, null, path)
-                            FilteredContent(filter = filter, noun = "chủ đề") {
-                                ThreadRow(
-                                    thread = thread,
-                                    sticky = thread.sticky,
-                                    showForum = isSearchForum,
-                                    onClick = { onOpenThread(thread.threadId, 1) },
-                                    onOpenPage = onOpenThread,
-                                    onOpenUnread = onOpenUnread,
-                                    onUserClick = onOpenUser,
-                                    onOpenConversation = onOpenConversation
-                                )
-                            }
-                            if (index != ordered.lastIndex) DividerLine()
-                        }
-                    }
+                    if (orderedThreads.isEmpty() && !loading) EmptyBox("Chưa có chủ đề nào.")
+                }
+            }
+            items(orderedThreads, key = { it.threadId }, contentType = { "thread" }) { thread ->
+                val filter = FilterEngine.matchingFilter(filters, "threads", thread, null, "/f/$nodeId")
+                FilteredContent(filter = filter, noun = "chủ đề") {
+                    ThreadRow(
+                        thread = thread,
+                        sticky = thread.sticky,
+                        showForum = isSearchForum,
+                        onClick = { onOpenThread(thread.threadId, 1) },
+                        onOpenPage = onOpenThread,
+                        onOpenUnread = onOpenUnread,
+                        onUserClick = onOpenUser,
+                        onOpenConversation = onOpenConversation
+                    )
                 }
             }
             item {
@@ -235,26 +224,25 @@ fun NewThreadsScreen(
     ) {
         if (loading && threads.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
-        item {
+        item(key = "new-threads-header", contentType = "header") {
             Block(title = "Bài mới", extra = "${Fmt.num(pagination.total)} chủ đề") {
-                Column {
-                    if (threads.isEmpty() && !loading) EmptyBox("Chưa có bài mới.")
-                    threads.forEachIndexed { index, thread ->
-                        val filter = FilterEngine.matchingFilter(filters, "threads", thread, null, "/new")
-                        FilteredContent(filter = filter, noun = "chủ đề") {
-                            ThreadRow(
-                                thread = thread,
-                                showForum = true,
-                                onClick = { onOpenThread(thread.threadId, 1) },
-                                onOpenPage = onOpenThread,
-                                onOpenUnread = onOpenUnread,
-                                onUserClick = onOpenUser,
-                                onOpenConversation = onOpenConversation
-                            )
-                        }
-                        if (index != threads.lastIndex) DividerLine()
-                    }
-                }
+                if (threads.isEmpty() && !loading) EmptyBox("Chưa có bài mới.")
+            }
+        }
+        items(threads, key = { it.threadId }, contentType = { "thread" }) { thread ->
+            FilteredContent(
+                filter = FilterEngine.matchingFilter(filters, "threads", thread, null, "/new"),
+                noun = "chủ đề"
+            ) {
+                ThreadRow(
+                    thread = thread,
+                    showForum = true,
+                    onClick = { onOpenThread(thread.threadId, 1) },
+                    onOpenPage = onOpenThread,
+                    onOpenUnread = onOpenUnread,
+                    onUserClick = onOpenUser,
+                    onOpenConversation = onOpenConversation
+                )
             }
         }
         item { PaginationBar(pagination, onPage = { page = it }, compact = true) }

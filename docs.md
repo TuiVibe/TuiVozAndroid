@@ -10,9 +10,10 @@ The app only talks to the TuiVoz host. It never calls `voz.vn` directly; all for
 ## 1. Build & run
 
 - JDK 17
-- Android SDK compile/target 35, min SDK 26
-- Kotlin 2.0.21, AGP 8.7.3, Compose BOM 2024.12.01
-- Gradle wrapper is not committed; GitHub Actions uses Gradle 8.9.
+- Android SDK compile/target 37.1, min SDK 26
+- AGP 9.4.1, Kotlin Compose plugin 2.5.0, Compose BOM 2026.12.00
+- Gradle wrapper is not committed; GitHub Actions uses Gradle 9.6.1.
+- R8 optimization is enabled for release (`optimization { enable = true }` in `app/build.gradle.kts`); R8 full mode is the default.
 - No local Gradle build was run in this workspace; validate in Android Studio or CI.
 
 Common commands (local):
@@ -466,9 +467,9 @@ TuiVozAndroid/
 
 ### Push build (`android-debug.yml`)
 
-- Triggers: push to `main`, manual `workflow_dispatch`.
+- Triggers: push to `main` for paths under `TuiVozAndroid/app/**`, or manual `workflow_dispatch`.
 - Decodes `ANDROID_KEYSTORE_BASE64` into `release.jks` (same release key as release workflow).
-- Runs `gradle assembleRelease` with `-PreleaseStoreFile`/password/alias properties.
+- Runs `gradle assembleRelease` with `-PreleaseStoreFile`/password/alias properties (R8 optimization is enabled for the release build).
 - Uploads a single universal APK as artifact `tuivoz-release-apk` (`Tuivoz.apk`).
 - Sends APK to Telegram (`sendDocument`) using `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets.
 

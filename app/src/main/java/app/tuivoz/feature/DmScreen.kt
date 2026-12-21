@@ -121,49 +121,46 @@ fun DmListScreen(onOpenConversation: (Long) -> Unit, onOpenUser: (Long) -> Unit)
     ) {
         if (loading && conversations.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
-        item {
+        item(key = "conversation-header", contentType = "header") {
             Block(
                 title = "Hộp thư",
                 extra = "${Fmt.num(pagination.total)} hội thoại",
                 headerAction = { TvHeaderButton("+ Tin nhắn mới", onClick = { showNew = true }) }
             ) {
-                Column {
-                    if (conversations.isEmpty() && !loading) EmptyBox("Chưa có cuộc trò chuyện nào.")
-                    conversations.forEachIndexed { index, conv ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(if (conv.isUnread) tv.unreadBg else tv.contentBg)
-                                .clickable { onOpenConversation(conv.conversationId) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Avatar(
-                                user = conv.starter,
-                                size = 40.dp,
-                                onClick = if (conv.userId > 0) ({ onOpenUser(conv.userId) }) else null
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    conv.title.ifBlank { "(Không tiêu đề)" },
-                                    color = tv.link,
-                                    fontSize = (15 * uiScale).sp,
-                                    fontWeight = if (conv.isUnread) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${conv.otherNames} · ${Fmt.timeAgo(conv.lastMessageDate)} · ${Fmt.num(conv.replyCount)} trả lời",
-                                    color = tv.dimmed,
-                                    fontSize = (12 * uiScale).sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (index != conversations.lastIndex) DividerLine()
-                    }
+                if (conversations.isEmpty() && !loading) EmptyBox("Chưa có cuộc trò chuyện nào.")
+            }
+        }
+        items(conversations, key = { it.conversationId }, contentType = { "conversation" }) { conv ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (conv.isUnread) tv.unreadBg else tv.contentBg)
+                    .clickable { onOpenConversation(conv.conversationId) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Avatar(
+                    user = conv.starter,
+                    size = 40.dp,
+                    onClick = if (conv.userId > 0) ({ onOpenUser(conv.userId) }) else null
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        conv.title.ifBlank { "(Không tiêu đề)" },
+                        color = tv.link,
+                        fontSize = (15 * uiScale).sp,
+                        fontWeight = if (conv.isUnread) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "${conv.otherNames} · ${Fmt.timeAgo(conv.lastMessageDate)} · ${Fmt.num(conv.replyCount)} trả lời",
+                        color = tv.dimmed,
+                        fontSize = (12 * uiScale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -308,7 +305,7 @@ fun ConversationScreen(
                     }
                 }
             }
-            items(messages) { msg ->
+            items(messages, key = { it.messageId }, contentType = { "message" }) { msg ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

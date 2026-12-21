@@ -38,7 +38,7 @@ class ContentCache(context: Context) {
         }
     }
 
-    fun configure(enabled: Boolean, retentionDays: Int, maxMb: Int) {
+    fun configure(enabled: Boolean, retentionDays: Int, maxMb: Int, performMaintenance: Boolean = true) {
         val days = retentionDays.coerceIn(1, 365)
         val mb = maxMb.coerceIn(10, 10000)
         lock.withLock {
@@ -54,7 +54,7 @@ class ContentCache(context: Context) {
             } else {
                 // Drop memory-only fallback entries from disabled mode; disk cache is authoritative now.
                 memoryEntry.evictAll()
-                pruneLocked()
+                if (performMaintenance) pruneLocked()
             }
         }
     }

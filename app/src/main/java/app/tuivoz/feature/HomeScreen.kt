@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,17 +47,17 @@ import app.tuivoz.ui.components.rememberRestorableListState
 import app.tuivoz.ui.components.tvColors
 import kotlinx.coroutines.CancellationException
 
-private data class HomeBlock(val title: String?, val nodes: List<Node>)
+private data class HomeBlock(val id: String, val title: String?, val nodes: List<Node>)
 
 private fun buildHomeBlocks(catalog: NodeCatalog): List<HomeBlock> {
     val out = ArrayList<HomeBlock>()
     fun addCategory(node: Node) {
         val kids = catalog.children(node.nodeId)
-        out.add(HomeBlock(node.title, kids.filterNot { it.isCategory }))
+        out.add(HomeBlock("category-${node.nodeId}", node.title, kids.filterNot { it.isCategory }))
         kids.filter { it.isCategory }.forEach { addCategory(it) }
     }
     catalog.children(0L).forEach { node ->
-        if (node.isCategory) addCategory(node) else out.add(HomeBlock(null, listOf(node)))
+        if (node.isCategory) addCategory(node) else out.add(HomeBlock("node-${node.nodeId}", null, listOf(node)))
     }
     return out
 }
@@ -95,7 +96,7 @@ fun HomeScreen(
         loading && catalog == null -> LoadingBox(Modifier.fillMaxSize())
         error != null && catalog == null -> ErrorBox(error.orEmpty(), Modifier.fillMaxSize()) { reload++ }
         catalog != null -> {
-            val blocks = buildHomeBlocks(catalog!!)
+            val blocks = remember(catalog) { buildHomeBlocks(catalog!!) }
             val listState = rememberRestorableListState(ready = true, resetKey = "home")
 
             LazyColumn(
@@ -104,8 +105,11 @@ fun HomeScreen(
                 contentPadding = screenContentPadding(40.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(blocks.size) { index ->
-                    val block = blocks[index]
+                items(
+                    items = blocks,
+                    key = { block -> block.id },
+                    contentType = { "home-block" }
+                ) { block ->
                     Block(title = block.title) {
                         Column {
                             block.nodes.forEachIndexed { rowIndex, node ->

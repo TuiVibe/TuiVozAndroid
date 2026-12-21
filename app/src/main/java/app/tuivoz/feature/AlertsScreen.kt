@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -141,7 +142,7 @@ fun AlertsScreen(
     ) {
         if (loading && alerts.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
-        item {
+        item(key = "alerts-header", contentType = "header") {
             Block(
                 title = "Thông báo",
                 extra = Fmt.num(pagination.total),
@@ -160,40 +161,37 @@ fun AlertsScreen(
                     }
                 }
             ) {
-                Column {
-                    if (alerts.isEmpty() && !loading) EmptyBox("Không có thông báo.")
-                    alerts.forEachIndexed { index, alert ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(if (alert.isUnread) tv.unreadBg else tv.contentBg)
-                                .clickable { openAlert(alert) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Avatar(user = alert.user, size = 36.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = alert.alertText.ifBlank {
-                                        buildString {
-                                            if (alert.username.isNotBlank()) append(alert.username)
-                                            if (alert.contentAction.isNotBlank()) {
-                                                if (isNotEmpty()) append(" ")
-                                                append(alert.contentAction.replace('_', ' '))
-                                            }
-                                            if (alert.contentTitle.isNotBlank()) append(" — ${alert.contentTitle}")
-                                        }
-                                    }.ifBlank { "Thông báo #${alert.alertId}" },
-                                    color = tv.text,
-                                    fontSize = (14 * uiScale).sp,
-                                    fontWeight = if (alert.isUnread) FontWeight.Medium else FontWeight.Normal
-                                )
-                                Text(Fmt.timeAgo(alert.eventDate), color = tv.dimmed, fontSize = (12 * uiScale).sp)
+                if (alerts.isEmpty() && !loading) EmptyBox("Không có thông báo.")
+            }
+        }
+        items(alerts, key = { it.alertId }, contentType = { "alert" }) { alert ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (alert.isUnread) tv.unreadBg else tv.contentBg)
+                    .clickable { openAlert(alert) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Avatar(user = alert.user, size = 36.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = alert.alertText.ifBlank {
+                            buildString {
+                                if (alert.username.isNotBlank()) append(alert.username)
+                                if (alert.contentAction.isNotBlank()) {
+                                    if (isNotEmpty()) append(" ")
+                                    append(alert.contentAction.replace('_', ' '))
+                                }
+                                if (alert.contentTitle.isNotBlank()) append(" — ${alert.contentTitle}")
                             }
-                        }
-                        if (index != alerts.lastIndex) DividerLine()
-                    }
+                        }.ifBlank { "Thông báo #${alert.alertId}" },
+                        color = tv.text,
+                        fontSize = (14 * uiScale).sp,
+                        fontWeight = if (alert.isUnread) FontWeight.Medium else FontWeight.Normal
+                    )
+                    Text(Fmt.timeAgo(alert.eventDate), color = tv.dimmed, fontSize = (12 * uiScale).sp)
                 }
             }
         }

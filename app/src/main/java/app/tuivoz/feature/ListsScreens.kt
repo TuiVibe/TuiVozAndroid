@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -106,53 +107,54 @@ fun BookmarksScreen(
     ) {
         if (loading && rows.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
-        item {
+        item(key = "bookmarks-header", contentType = "header") {
             Block(title = "Bài viết đã đánh dấu", extra = "${Fmt.num(pagination.total)} bài") {
-                Column {
-                    if (rows.isEmpty() && !loading) EmptyBox("Chưa đánh dấu bài nào.")
-                    rows.forEachIndexed { index, row ->
-                        val post = row.post
-                        val thread = row.thread
-                        val filter = FilterEngine.matchingFilter(filters, "posts", thread, post, "/bookmarks")
-                        FilteredContent(filter = filter, noun = "bài viết") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val threadId = thread?.threadId ?: post.threadId
-                                        if (threadId > 0L) onOpenThread(threadId, post.postId)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Avatar(user = post.user, size = 36.dp, onClick = if (post.userId > 0) ({ onOpenUser(post.userId) }) else null)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        thread?.title?.ifBlank { "Bài #${post.postId}" } ?: "Bài #${post.postId}",
-                                        color = tv.link,
-                                        fontSize = (15 * uiScale).sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "${post.username} · ${Fmt.timeAgo(post.postDate)}",
-                                        color = tv.dimmed,
-                                        fontSize = (12 * uiScale).sp
-                                    )
-                                    Text(
-                                        BbCode.toPlain(post.message).replace(whitespaceRe, " ").take(220),
-                                        color = tv.dimmed2,
-                                        fontSize = (13 * uiScale).sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 3.dp)
-                                    )
-                                }
-                            }
+                if (rows.isEmpty() && !loading) EmptyBox("Chưa đánh dấu bài nào.")
+            }
+        }
+        items(rows, key = { it.post.postId }, contentType = { "post" }) { row ->
+            val post = row.post
+            val thread = row.thread
+            val filter = FilterEngine.matchingFilter(filters, "posts", thread, post, "/bookmarks")
+            FilteredContent(filter = filter, noun = "bài viết") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tv.contentBg)
+                        .clickable {
+                            val threadId = thread?.threadId ?: post.threadId
+                            if (threadId > 0L) onOpenThread(threadId, post.postId)
                         }
-                        if (index != rows.lastIndex) DividerLine()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Avatar(user = post.user, size = 36.dp, onClick = if (post.userId > 0) ({ onOpenUser(post.userId) }) else null)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            thread?.title?.ifBlank { "Bài #${post.postId}" } ?: "Bài #${post.postId}",
+                            color = tv.link,
+                            fontSize = (15 * uiScale).sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${post.username} · ${Fmt.timeAgo(post.postDate)}",
+                            color = tv.dimmed,
+                            fontSize = (12 * uiScale).sp
+                        )
+                        val snippet = remember(post.postId, post.message) {
+                            BbCode.toPlain(post.message).replace(whitespaceRe, " ").take(220)
+                        }
+                        Text(
+                            snippet,
+                            color = tv.dimmed2,
+                            fontSize = (13 * uiScale).sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
                     }
                 }
             }
@@ -208,26 +210,25 @@ fun WatchedScreen(
     ) {
         if (loading && threads.isEmpty()) item { LoadingBox() }
         if (error != null) item { ErrorBox(error.orEmpty()) { reload++ } }
-        item {
+        item(key = "watched-header", contentType = "header") {
             Block(title = "Chủ đề đang theo dõi", extra = "${Fmt.num(pagination.total)} chủ đề") {
-                Column {
-                    if (threads.isEmpty() && !loading) EmptyBox("Chưa theo dõi chủ đề nào.")
-                    threads.forEachIndexed { index, thread ->
-                        val filter = FilterEngine.matchingFilter(filters, "threads", thread, null, "/watched")
-                        FilteredContent(filter = filter, noun = "chủ đề") {
-                            ThreadRow(
-                                thread = thread,
-                                showForum = true,
-                                onClick = { onOpenThread(thread.threadId, 1) },
-                                onOpenPage = onOpenThread,
-                                onOpenUnread = onOpenUnread,
-                                onUserClick = onOpenUser,
-                                onOpenConversation = onOpenConversation
-                            )
-                        }
-                        if (index != threads.lastIndex) DividerLine()
-                    }
-                }
+                if (threads.isEmpty() && !loading) EmptyBox("Chưa theo dõi chủ đề nào.")
+            }
+        }
+        items(threads, key = { it.threadId }, contentType = { "thread" }) { thread ->
+            FilteredContent(
+                filter = FilterEngine.matchingFilter(filters, "threads", thread, null, "/watched"),
+                noun = "chủ đề"
+            ) {
+                ThreadRow(
+                    thread = thread,
+                    showForum = true,
+                    onClick = { onOpenThread(thread.threadId, 1) },
+                    onOpenPage = onOpenThread,
+                    onOpenUnread = onOpenUnread,
+                    onUserClick = onOpenUser,
+                    onOpenConversation = onOpenConversation
+                )
             }
         }
         item { PaginationBar(pagination, onPage = { page = it }) }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -205,7 +206,7 @@ fun UserProfileScreen(
                     }
                 }
             }
-            item {
+            item(key = "wall-header", contentType = "header") {
                 Block(
                     title = "Bài trên tường",
                     extra = "${Fmt.num(pagination.total)} bài",
@@ -215,29 +216,25 @@ fun UserProfileScreen(
                         }
                     }
                 ) {
-                    Column {
-                        if (!wallError.isNullOrBlank()) {
-                            Text(wallError.orEmpty(), color = tv.dangerText, fontSize = (13 * uiScale).sp, modifier = Modifier.padding(12.dp))
-                        } else if (posts.isEmpty()) {
-                            EmptyBox("Chưa có bài nào trên tường.")
-                        }
-                        posts.forEachIndexed { index, post ->
-                            ProfilePostRow(
-                                post = post,
-                                onOpenUser = onOpenUser,
-                                onComment = {
-                                    if (!session.loggedIn) toast(context, "Đăng nhập để bình luận.")
-                                    else {
-                                        commentTarget = post
-                                        commentText = ""
-                                    }
-                                },
-                                onOpenPost = { onOpenProfilePost(post.profilePostId) }
-                            )
-                            if (index != posts.lastIndex) DividerLine()
-                        }
+                    when {
+                        !wallError.isNullOrBlank() -> Text(wallError.orEmpty(), color = tv.dangerText, fontSize = (13 * uiScale).sp, modifier = Modifier.padding(12.dp))
+                        posts.isEmpty() -> EmptyBox("Chưa có bài nào trên tường.")
                     }
                 }
+            }
+            items(posts, key = { it.profilePostId }, contentType = { "profile-post" }) { post ->
+                ProfilePostRow(
+                    post = post,
+                    onOpenUser = onOpenUser,
+                    onComment = {
+                        if (!session.loggedIn) toast(context, "Đăng nhập để bình luận.")
+                        else {
+                            commentTarget = post
+                            commentText = ""
+                        }
+                    },
+                    onOpenPost = { onOpenProfilePost(post.profilePostId) }
+                )
             }
             item { PaginationBar(pagination, onPage = { page = it }) }
         }
