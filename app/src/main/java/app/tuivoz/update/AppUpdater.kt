@@ -96,12 +96,14 @@ class AppUpdater(
     }
 
     /** Deletes any downloaded APK left in the cache folder. */
-    fun cleanupDownloaded() {
+    suspend fun cleanupDownloaded() {
         pendingInstall = null
         permissionRequested = false
         if (!downloading) {
-            val _ = runCatching { File(appContext.cacheDir, "updates").deleteRecursively() }
-            prefs.putString(KEY_PENDING_TAG, "")
+            withContext(Dispatchers.IO) {
+                val _ = runCatching { File(appContext.cacheDir, "updates").deleteRecursively() }
+                prefs.putString(KEY_PENDING_TAG, "")
+            }
             _state.value = UpdateDownloadState.Idle
         }
     }

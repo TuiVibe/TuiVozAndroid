@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -134,6 +135,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
 
     LaunchedEffect(Unit) {
         try {
+            withFrameNanos { }
             graph.updater.checkOnLaunch()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

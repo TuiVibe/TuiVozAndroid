@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -30,6 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.tuivoz.settings.LocalUiScale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 object ImageActions {
@@ -58,19 +63,24 @@ object ImageActions {
     private fun contentUri(context: Context, file: File) =
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
-    fun copyImage(context: Context, bytes: ByteArray, name: String): Boolean {
+    suspend fun copyImage(context: Context, bytes: ByteArray, name: String): Boolean {
         return try {
-            val file = cacheFile(context, bytes, name)
-            val uri = contentUri(context, file)
-            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            manager.setPrimaryClip(ClipData.newUri(context.contentResolver, "tuivoz-image", uri))
+            val uri = withContext(Dispatchers.IO) {
+                contentUri(context, cacheFile(context, bytes, name))
+            }
+            withContext(Dispatchers.Main) {
+                val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                manager.setPrimaryClip(ClipData.newUri(context.contentResolver, "tuivoz-image", uri))
+            }
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
     }
 
-    fun shareImage(
+    suspend fun shareImage(
         context: Context,
         bytes: ByteArray,
         name: String,
@@ -78,25 +88,32 @@ object ImageActions {
         title: String = ""
     ): Boolean {
         return try {
-            val file = cacheFile(context, bytes, name)
-            val uri = contentUri(context, file)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = mime.ifBlank { "image/*" }
-                putExtra(Intent.EXTRA_STREAM, uri)
-                if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val uri = withContext(Dispatchers.IO) {
+                contentUri(context, cacheFile(context, bytes, name))
             }
-            val chooser = Intent.createChooser(send, "Chia sẻ ảnh")
-            if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(chooser)
+            withContext(Dispatchers.Main) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = mime.ifBlank { "image/*" }
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(send, "Chia sẻ ảnh")
+                if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
+            }
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
     }
 
-    fun saveImage(context: Context, bytes: ByteArray, mime: String, name: String): Boolean =
-        ImageDownloader.save(context, bytes, mime.ifBlank { "image/png" }, safeFileName(name))
+    suspend fun saveImage(context: Context, bytes: ByteArray, mime: String, name: String): Boolean =
+        withContext(Dispatchers.IO) {
+            ImageDownloader.save(context, bytes, mime.ifBlank { "image/png" }, safeFileName(name))
+        }
 }
 
 @Composable
@@ -111,6 +128,7 @@ fun ImageActionsMenu(
     onSaved: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val tv = tvColors()
     val scale = LocalUiScale.current
     var loaded by remember(sourceUrl) { mutableStateOf<ImageDownloader.Prepared?>(null) }
@@ -152,27 +170,33 @@ fun ImageActionsMenu(
             ImageMenuOption("Sao chép vào bộ nhớ tạm", hasImage) {
                 val data = currentBytes
                 if (data != null) {
-                    val ok = ImageActions.copyImage(context, data, currentName)
-                    toast(context, if (ok) "Đã sao chép ảnh." else "Không sao chép được ảnh.")
-                    if (ok) onDismiss()
+                    scope.launch {
+                        val ok = ImageActions.copyImage(context, data, currentName)
+                        toast(context, if (ok) "Đã sao chép ảnh." else "Không sao chép được ảnh.")
+                        if (ok) onDismiss()
+                    }
                 }
             }
             ImageMenuOption("Chia sẻ", hasImage) {
                 val data = currentBytes
                 if (data != null) {
-                    val ok = ImageActions.shareImage(context, data, currentName, currentMime, shareTitle)
-                    if (!ok) toast(context, "Không chia sẻ được ảnh.")
-                    if (ok) onDismiss()
+                    scope.launch {
+                        val ok = ImageActions.shareImage(context, data, currentName, currentMime, shareTitle)
+                        if (!ok) toast(context, "Không chia sẻ được ảnh.")
+                        if (ok) onDismiss()
+                    }
                 }
             }
             ImageMenuOption("Tải xuống", hasImage) {
                 val data = currentBytes
                 if (data != null) {
-                    val ok = ImageActions.saveImage(context, data, currentMime, currentName)
-                    toast(context, if (ok) "Đã lưu ảnh." else "Không lưu được ảnh.")
-                    if (ok) {
-                        onSaved()
-                        onDismiss()
+                    scope.launch {
+                        val ok = ImageActions.saveImage(context, data, currentMime, currentName)
+                        toast(context, if (ok) "Đã lưu ảnh." else "Không lưu được ảnh.")
+                        if (ok) {
+                            onSaved()
+                            onDismiss()
+                        }
                     }
                 }
             }

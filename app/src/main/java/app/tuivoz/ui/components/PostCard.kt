@@ -128,8 +128,11 @@ fun PostCard(
     }
     val extraImages = remember(extras) { extras.filter { it.isImage } }
     val extraFiles = remember(extras) { extras.filterNot { it.isImage } }
-    val bodyGallery = remember(post.messageParsed, post.message, apiBase, attachmentThumbs) {
-        collectPostGalleryItems(post.messageParsed, post.message, apiBase, attachmentThumbs)
+    val preparedBodyHtml = remember(post.messageParsed, post.message, apiBase) {
+        preparePostHtml(post.messageParsed, post.message, apiBase)
+    }
+    val bodyGallery = remember(preparedBodyHtml, attachmentThumbs) {
+        galleryItemsFromHtml(preparedBodyHtml, attachmentThumbs)
     }
     val postGallery = remember(bodyGallery, extraImages) {
         val extraItems = extraImages.map { att ->
@@ -346,6 +349,7 @@ fun PostCard(
                 dataSaving = dataSaving,
                 attachmentThumbs = attachmentThumbs,
                 enableGallery = false,
+                preparedHtml = preparedBodyHtml,
                 onImageClick = { url ->
                     val start = bodyGallery.indexOfFirst { it.url == url }.coerceAtLeast(0)
                     galleryStart = start

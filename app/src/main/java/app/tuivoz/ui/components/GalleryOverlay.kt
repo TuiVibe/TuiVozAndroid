@@ -52,9 +52,11 @@ import app.tuivoz.TuiVozApp
 import app.tuivoz.core.Fmt
 import app.tuivoz.stickers.ImageCodec
 import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Dimension
+import coil3.size.Size as CoilSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -152,10 +154,19 @@ fun GalleryOverlay(
                         scaleState.value = (scaleState.value * factor).coerceIn(minScale, maxScale)
                         if (scaleState.value <= minScale) offsetState.value = Offset.Zero
                     }
-                    SubcomposeAsyncImage(
-                        model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
-                        contentDescription = item.filename,
-                        contentScale = ContentScale.Fit,
+                    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.roundToPx().coerceAtLeast(1) }
+                    val request = remember(context, ready, displayUrl, screenWidthPx) {
+                        ImageRequest.Builder(context)
+                            .data(ready)
+                            .crossfade(false)
+                            .apply {
+                                if (!Fmt.isDataImage(displayUrl)) size(CoilSize(screenWidthPx, Dimension.Undefined))
+                            }
+                            .build()
+                    }
+                    val painter = rememberAsyncImagePainter(model = request, contentScale = ContentScale.Fit)
+                    val state by painter.state.collectAsState()
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(index, swipeThreshold, touchSlop) {
@@ -222,9 +233,9 @@ fun GalleryOverlay(
                                         if (totalDx < 0f) move(1) else if (totalDx > 0f) move(-1)
                                     }
                                 }
-                            }
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        val state by painter.state.collectAsState()
                         when (val current = state) {
                             is AsyncImagePainter.State.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)

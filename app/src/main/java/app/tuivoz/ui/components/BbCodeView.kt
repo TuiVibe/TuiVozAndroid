@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -91,7 +92,7 @@ import app.tuivoz.stickers.ImageCodec
 import app.tuivoz.webview.EmbedWebView
 import coil3.asDrawable
 import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.rememberAsyncImagePainter
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -245,21 +246,21 @@ private fun cacheHtmlImage(
     cache[key] = drawable
 }
 
-private fun collectImageBlocks(rawHtml: String, out: MutableList<HtmlBlock>) {
-    for (block in parseBlocks(rawHtml)) {
+private fun collectImageBlocks(blocks: List<HtmlBlock>, out: MutableList<HtmlBlock>) {
+    for (block in blocks) {
         if (block.imageUrl.isNotBlank()) out.add(block)
-        if (block.isQuote && block.quoteHtml.isNotBlank()) collectImageBlocks(block.quoteHtml, out)
-        if (block.isSpoiler && block.spoilerHtml.isNotBlank()) collectImageBlocks(block.spoilerHtml, out)
+        if (block.isQuote && block.quoteHtml.isNotBlank()) collectImageBlocks(parseBlocks(block.quoteHtml), out)
+        if (block.isSpoiler && block.spoilerHtml.isNotBlank()) collectImageBlocks(parseBlocks(block.spoilerHtml), out)
     }
 }
 
-internal fun galleryItemsFromHtml(
-    html: String,
-    attachmentThumbs: Map<Long, Attachment> = emptyMap()
+private fun galleryItemsFromBlocks(
+    blocks: List<HtmlBlock>,
+    attachmentThumbs: Map<Long, Attachment>
 ): List<GalleryItem> {
-    val blocks = ArrayList<HtmlBlock>()
-    collectImageBlocks(html, blocks)
-    return blocks.map { block ->
+    val images = ArrayList<HtmlBlock>()
+    collectImageBlocks(blocks, images)
+    return images.map { block ->
         val id = Fmt.attachmentIdFromUrl(block.imageUrl) ?: 0L
         val att = attachmentThumbs[id]
         GalleryItem(
@@ -272,18 +273,17 @@ internal fun galleryItemsFromHtml(
     }
 }
 
-/** Inline images in a post body, matching the order rendered on screen. */
-internal fun collectPostGalleryItems(
-    html: String?,
-    bbcode: String?,
-    apiBase: String,
+internal fun galleryItemsFromHtml(
+    html: String,
     attachmentThumbs: Map<Long, Attachment> = emptyMap()
-): List<GalleryItem> {
+): List<GalleryItem> = galleryItemsFromBlocks(parseBlocks(html), attachmentThumbs)
+
+/** Prepares post HTML once so callers can share it with [BbCodeView]. */
+internal fun preparePostHtml(html: String?, bbcode: String?, apiBase: String): String {
     val raw = html?.takeIf { it.isNotBlank() } ?: BbCode.fallbackHtml(bbcode.orEmpty())
     val normalized = normalizeHtml(raw, apiBase)
     val restored = restoreSpoilersHtml(normalized, bbcode.orEmpty())
-    val sized = applyBbcodeImageSizes(restored, bbcode.orEmpty())
-    return galleryItemsFromHtml(stripSmilieSizeMarker(SmilieHtml.inject(sized, emptyList())), attachmentThumbs)
+    return applyBbcodeImageSizes(restored, bbcode.orEmpty())
 }
 
 private class HtmlImageGetter(
@@ -1461,72 +1461,77 @@ private fun PostImageBlock(
         else -> baseModifier
     }
     val sourceUrl = if (isData) rawUrl else Fmt.normalizeImageUrl(apiBase, rawUrl)
-    Box(contentAlignment = Alignment.Center) {
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(context).data(ready).crossfade(false).build(),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = clickModifier
-        ) {
-            val state by painter.state.collectAsState()
-            val current = state
-            if (current is AsyncImagePainter.State.Success) {
-                val intrinsic = current.painter.intrinsicSize
-                val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
-                    intrinsic.width.isFinite() && intrinsic.height.isFinite()
-                ) intrinsic.width / intrinsic.height else 1.5f
-                val imageModifier = when {
-                    widthDp != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
-                    heightDp != null -> Modifier.fillMaxHeight().aspectRatio(ratio)
-                    else -> {
-                        // Web CSS: natural image pixels as CSS px (dp), capped by available width.
-                        val naturalWidth = intrinsic.width.coerceAtLeast(1f)
-                        val targetWidth = minOf(naturalWidth, maxWidthDp.value).dp
-                        Modifier.width(targetWidth).aspectRatio(ratio)
-                    }
+    val density = LocalDensity.current
+    val maxWidthPx = with(density) { maxWidthDp.roundToPx().coerceAtLeast(1) }
+    val request = remember(context, ready, maxWidthPx, isData) {
+        ImageRequest.Builder(context)
+            .data(ready)
+            .crossfade(false)
+            .apply {
+                if (!isData) size(CoilSize(maxWidthPx, Dimension.Undefined))
+            }
+            .build()
+    }
+    val imagePainter = rememberAsyncImagePainter(model = request, contentScale = ContentScale.Fit)
+    val imageState by imagePainter.state.collectAsState()
+    val current = imageState
+    if (current is AsyncImagePainter.State.Success) {
+        Box(modifier = clickModifier, contentAlignment = Alignment.Center) {
+            val intrinsic = current.painter.intrinsicSize
+            val ratio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                intrinsic.width.isFinite() && intrinsic.height.isFinite()
+            ) intrinsic.width / intrinsic.height else 1.5f
+            val imageModifier = when {
+                widthDp != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
+                heightDp != null -> Modifier.fillMaxHeight().aspectRatio(ratio)
+                else -> {
+                    // Web CSS: natural image pixels as CSS px (dp), capped by available width.
+                    val naturalWidth = intrinsic.width.coerceAtLeast(1f)
+                    val targetWidth = minOf(naturalWidth, maxWidthDp.value).dp
+                    Modifier.width(targetWidth).aspectRatio(ratio)
                 }
-                Box {
-                    Image(
-                        painter = current.painter,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = imageModifier.clip(RoundedCornerShape(3.dp))
-                    )
-                    val action = showDownload && allowDownload && settings.imageDownload
-                    val large = intrinsic.width > 0f && intrinsic.height > 0f &&
-                        (minOf(intrinsic.width, intrinsic.height) >= 96f || intrinsic.width * intrinsic.height >= 20_000f)
-                    if (action && large) {
-                        Box(Modifier.align(Alignment.TopEnd)) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(5.dp)
-                                    .size(26.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        if (saved) Color(0xE6168043) else Color(0x80102138),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(4.dp))
-                                    .clickable { downloadMenu = true },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_download),
-                                    contentDescription = if (saved) "Đã tải ảnh" else "Tải ảnh",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
+            }
+            Box {
+                Image(
+                    painter = current.painter,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = imageModifier.clip(RoundedCornerShape(3.dp))
+                )
+                val action = showDownload && allowDownload && settings.imageDownload
+                val large = intrinsic.width > 0f && intrinsic.height > 0f &&
+                    (minOf(intrinsic.width, intrinsic.height) >= 96f || intrinsic.width * intrinsic.height >= 20_000f)
+                if (action && large) {
+                    Box(Modifier.align(Alignment.TopEnd)) {
+                        Box(
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (saved) Color(0xE6168043) else Color(0x80102138),
+                                    RoundedCornerShape(4.dp)
                                 )
-                            }
-                            ImageActionsMenu(
-                                expanded = downloadMenu,
-                                onDismiss = { downloadMenu = false },
-                                sourceUrl = sourceUrl
-                            ) {
-                                saved = true
-                                scope.launch {
-                                    delay(1600)
-                                    saved = false
-                                }
+                                .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(4.dp))
+                                .clickable { downloadMenu = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(if (saved) R.drawable.ic_check else R.drawable.ic_download),
+                                contentDescription = if (saved) "Đã tải ảnh" else "Tải ảnh",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        ImageActionsMenu(
+                            expanded = downloadMenu,
+                            onDismiss = { downloadMenu = false },
+                            sourceUrl = sourceUrl
+                        ) {
+                            saved = true
+                            scope.launch {
+                                delay(1600)
+                                saved = false
                             }
                         }
                     }
@@ -2259,6 +2264,7 @@ private fun QuoteBlock(
 ) {
     val tv = tvColors()
     val openLink = rememberLinkHandler()
+    val quoteBlocks = remember(block.quoteHtml) { parseBlocks(block.quoteHtml) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -2294,7 +2300,7 @@ private fun QuoteBlock(
             )
         }
         HtmlBlocksContent(
-            html = block.quoteHtml,
+            blocks = quoteBlocks,
             fontSizeSp = 15f * postScale,
             imageCache = imageCache,
             textColorOverride = textColorOverride,
@@ -2351,8 +2357,9 @@ private fun SpoilerBlock(
         }
         if (open) {
             Spacer(Modifier.height(10.dp))
+            val spoilerBlocks = remember(block.spoilerHtml) { parseBlocks(block.spoilerHtml) }
             HtmlBlocksContent(
-                html = block.spoilerHtml,
+                blocks = spoilerBlocks,
                 fontSizeSp = fontSizeSp,
                 imageCache = imageCache,
                 textColorOverride = textColorOverride,
@@ -2367,7 +2374,7 @@ private fun SpoilerBlock(
 
 @Composable
 private fun HtmlBlocksContent(
-    html: String,
+    blocks: List<HtmlBlock>,
     fontSizeSp: Float,
     imageCache: ConcurrentHashMap<String, Drawable>,
     modifier: Modifier = Modifier,
@@ -2377,7 +2384,6 @@ private fun HtmlBlocksContent(
     showDownload: Boolean = true,
     active: Boolean = true
 ) {
-    val blocks = remember(html) { parseBlocks(html) }
     Column(modifier = modifier.fillMaxWidth()) {
         blocks.forEach { block ->
             val unfurl = block.unfurl
@@ -2434,7 +2440,8 @@ fun BbCodeView(
     attachmentThumbs: Map<Long, Attachment> = emptyMap(),
     allowImageDownload: Boolean = true,
     enableGallery: Boolean = true,
-    active: Boolean = true
+    active: Boolean = true,
+    preparedHtml: String? = null
 ) {
     val postScale = LocalPostScale.current
     val apiBase = TuiVozApp.graph.api.baseUrl
@@ -2451,15 +2458,15 @@ fun BbCodeView(
             smilies = loaded
         } catch (_: Exception) { }
     }
-    val sourceHtml = remember(html, bbcode, apiBase, smilies) {
-        val raw = html?.takeIf { it.isNotBlank() } ?: BbCode.fallbackHtml(bbcode.orEmpty())
-        val normalized = normalizeHtml(raw, apiBase)
-        val restored = restoreSpoilersHtml(normalized, bbcode.orEmpty())
-        val sized = applyBbcodeImageSizes(restored, bbcode.orEmpty())
-        stripSmilieSizeMarker(SmilieHtml.inject(sized, smilies))
+    val baseHtml = remember(preparedHtml, html, bbcode, apiBase) {
+        preparedHtml ?: preparePostHtml(html, bbcode, apiBase)
     }
-    val galleryItems = remember(sourceHtml, attachmentThumbs, enableGallery) {
-        if (enableGallery) galleryItemsFromHtml(sourceHtml, attachmentThumbs) else emptyList()
+    val sourceHtml = remember(baseHtml, smilies) {
+        stripSmilieSizeMarker(SmilieHtml.inject(baseHtml, smilies))
+    }
+    val blocks = remember(sourceHtml) { parseBlocks(sourceHtml) }
+    val galleryItems = remember(blocks, attachmentThumbs, enableGallery) {
+        if (enableGallery) galleryItemsFromBlocks(blocks, attachmentThumbs) else emptyList()
     }
     var localGalleryOpen by remember { mutableStateOf(false) }
     var localGalleryStart by remember { mutableStateOf(0) }
@@ -2479,7 +2486,7 @@ fun BbCodeView(
         LocalAllowImageDownload provides allowImageDownload
     ) {
         HtmlBlocksContent(
-            html = sourceHtml,
+            blocks = blocks,
             fontSizeSp = baseFontSizeSp * postScale,
             imageCache = imageCache,
             modifier = modifier,

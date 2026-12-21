@@ -16,6 +16,7 @@ import app.tuivoz.update.AppUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class AppGraph(context: Context) {
@@ -31,19 +32,22 @@ class AppGraph(context: Context) {
     val catalogs = CatalogRepository(api)
     val appState = AppState(api, prefs, webProfiles, catalogs)
     val auth = AuthRepository(api, prefs, appState, webProfiles)
-    val banned = BannedUsers(context, api, settings)
-    val filters = FilterStore(context)
-    val stickers = StickerStore(context)
-    val updater = AppUpdater(context, prefs, settings)
+    val banned by lazy { BannedUsers(appContext, api, settings) }
+    val filters by lazy { FilterStore(appContext) }
+    val stickers by lazy { StickerStore(appContext) }
+    val updater = AppUpdater(appContext, prefs, settings)
 
     private val requestScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {
         api.onSessionExpired = { appState.markExpired() }
-        cleanupLegacyStorage()
-        syncCache()
-        requestScope.launch {
-            settings.settings.collect { syncCache() }
+        requestScope.launch(Dispatchers.IO) {
+            cleanupLegacyStorage()
+            contentCache.cleanupLegacy()
+            settings.settings.collectLatest { s ->
+                pageCache.configure(s.ramPages)
+                contentCache.configure(s.tempCacheEnabled, s.tempCacheDays, s.tempCacheMaxMb)
+            }
         }
     }
 
@@ -60,11 +64,5 @@ class AppGraph(context: Context) {
             java.io.File(appContext.filesDir, "smilie_cache").deleteRecursively()
             java.io.File(appContext.cacheDir, "smilie_cache").deleteRecursively()
         }
-    }
-
-    private fun syncCache() {
-        val s = settings.settings.value
-        contentCache.configure(s.tempCacheEnabled, s.tempCacheDays, s.tempCacheMaxMb)
-        pageCache.configure(s.ramPages)
     }
 }

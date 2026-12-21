@@ -24,8 +24,10 @@ class SettingsStore(context: Context) {
     }
 
     fun save(next: AppSettings) {
-        val normalized = SettingsDefaults.fromJson(SettingsDefaults.toJson(next))
-        prefs.putString(key, SettingsDefaults.toJson(normalized).toString())
+        val json = SettingsDefaults.toJson(next)
+        val normalized = SettingsDefaults.fromJson(json)
+        val stored = if (normalized == next) json else SettingsDefaults.toJson(normalized)
+        prefs.putString(key, stored.toString())
         _settings.value = normalized
     }
 

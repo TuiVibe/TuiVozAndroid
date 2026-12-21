@@ -20,6 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -119,6 +123,7 @@ fun CacheNumberRow(
     onChange: (Int) -> Unit
 ) {
     val tv = tvColors()
+    var dragValue by remember(value) { mutableStateOf<Int?>(null) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -129,13 +134,14 @@ fun CacheNumberRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("$value $unit", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("${dragValue ?: value} $unit", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         val sliderState = rememberSliderState(
             value = value.toFloat(),
             trackRange = min.toFloat()..max.toFloat()
         )
         LaunchedEffect(value) {
+            dragValue = null
             if (sliderState.value != value.toFloat()) sliderState.value = value.toFloat()
         }
         Slider(
@@ -144,7 +150,11 @@ fun CacheNumberRow(
                 val snapped = (((raw.toInt() - min) / step).toDouble().let { kotlin.math.round(it) } * step + min).toInt()
                 val next = snapped.coerceIn(min, max)
                 sliderState.value = next.toFloat()
-                if (next != value) onChange(next)
+                dragValue = next
+            },
+            onValueChangeFinished = {
+                val next = dragValue
+                if (next != null && next != value) onChange(next)
             },
             colors = SliderDefaults.colors(
                 thumbColor = tv.link,
@@ -196,6 +206,7 @@ fun SettingSwitch(label: String, checked: Boolean, desc: String? = null, onChang
 @Composable
 fun SizeSlider(label: String, value: Int, hint: String, onChange: (Int) -> Unit) {
     val tv = tvColors()
+    var dragValue by remember(value) { mutableStateOf<Int?>(null) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -206,7 +217,7 @@ fun SizeSlider(label: String, value: Int, hint: String, onChange: (Int) -> Unit)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = tv.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("$value%", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("${dragValue ?: value}%", color = tv.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         val sliderState = rememberSliderState(
             value = value.toFloat(),
@@ -214,6 +225,7 @@ fun SizeSlider(label: String, value: Int, hint: String, onChange: (Int) -> Unit)
             trackRange = SettingsDefaults.FONT_SCALE_MIN.toFloat()..SettingsDefaults.FONT_SCALE_MAX.toFloat()
         )
         LaunchedEffect(value) {
+            dragValue = null
             if (sliderState.value != value.toFloat()) sliderState.value = value.toFloat()
         }
         Slider(
@@ -221,7 +233,11 @@ fun SizeSlider(label: String, value: Int, hint: String, onChange: (Int) -> Unit)
             onValueChange = { raw ->
                 val next = SettingsDefaults.normalizeFontScale(raw.toInt())
                 sliderState.value = next.toFloat()
-                if (next != value) onChange(next)
+                dragValue = next
+            },
+            onValueChangeFinished = {
+                val next = dragValue
+                if (next != null && next != value) onChange(next)
             },
             colors = SliderDefaults.colors(
                 thumbColor = tv.link,

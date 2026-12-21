@@ -274,7 +274,10 @@ private fun UpdateIntervalSlider(value: Int, onChange: (Int) -> Unit) {
     val tv = tvColors()
     val selectedIndex = UPDATE_SLIDER_TICKS.indexOf(value).takeIf { it >= 0 } ?: 2
     val lastIndex = UPDATE_SLIDER_TICKS.lastIndex
-    val label = SettingsDefaults.UPDATE_CHECK_INTERVAL_LABELS[value] ?: "${value} giờ"
+    var dragIndex by remember(value) { mutableStateOf<Int?>(null) }
+    val shownIndex = dragIndex ?: selectedIndex
+    val shownHours = UPDATE_SLIDER_TICKS.getOrElse(shownIndex) { value }
+    val label = SettingsDefaults.UPDATE_CHECK_INTERVAL_LABELS[shownHours] ?: "${shownHours} giờ"
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -299,6 +302,7 @@ private fun UpdateIntervalSlider(value: Int, onChange: (Int) -> Unit) {
             trackRange = 0f..lastIndex.toFloat()
         )
         LaunchedEffect(selectedIndex) {
+            dragIndex = null
             if (sliderState.value != selectedIndex.toFloat()) sliderState.value = selectedIndex.toFloat()
         }
         Slider(
@@ -306,7 +310,11 @@ private fun UpdateIntervalSlider(value: Int, onChange: (Int) -> Unit) {
             onValueChange = { raw ->
                 val idx = raw.roundToInt().coerceIn(0, lastIndex)
                 sliderState.value = idx.toFloat()
-                if (idx != selectedIndex) onChange(UPDATE_SLIDER_TICKS[idx])
+                dragIndex = idx
+            },
+            onValueChangeFinished = {
+                val idx = dragIndex
+                if (idx != null && idx != selectedIndex) onChange(UPDATE_SLIDER_TICKS[idx])
             },
             colors = SliderDefaults.colors(
                 thumbColor = tv.link,
@@ -318,7 +326,7 @@ private fun UpdateIntervalSlider(value: Int, onChange: (Int) -> Unit) {
             UPDATE_SLIDER_TICKS.forEach { hours ->
                 Text(
                     SettingsDefaults.UPDATE_CHECK_INTERVAL_LABELS[hours] ?: "${hours}h",
-                    color = if (hours == value) tv.link else tv.dimmed,
+                    color = if (hours == shownHours) tv.link else tv.dimmed,
                     fontSize = 10.sp
                 )
             }

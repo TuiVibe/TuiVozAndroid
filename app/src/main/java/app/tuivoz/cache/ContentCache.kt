@@ -27,8 +27,8 @@ class ContentCache(context: Context) {
     private var lastDays = -1
     private var lastMaxMb = -1
 
-    init {
-        // Remove legacy thread JSON cache from older builds so API responses never stay on disk.
+    /** Removes legacy thread JSON cache from older builds; call off the main thread. */
+    fun cleanupLegacy() {
         val _ = runCatching {
             dir.listFiles()?.forEach { file ->
                 if (file.name.startsWith("thread_")) {
