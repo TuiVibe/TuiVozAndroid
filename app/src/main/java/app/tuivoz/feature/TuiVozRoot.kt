@@ -344,7 +344,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
             if (session.loggedIn) loginOverlay = true else guestMode = false
         }
         Box {
-            HeaderIcon(R.drawable.ic_mail, session.unreadConversations) {
+            HeaderIcon(R.drawable.ic_mail, session.unreadConversations, "Tin nhắn") {
                 accountMenuOpen = false
                 dmMenuOpen = true
                 alertsMenuOpen = false
@@ -365,7 +365,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
             )
         }
         Box {
-            HeaderIcon(R.drawable.ic_bell, session.unreadAlerts) {
+            HeaderIcon(R.drawable.ic_bell, session.unreadAlerts, "Thông báo") {
                 accountMenuOpen = false
                 alertsMenuOpen = true
                 dmMenuOpen = false
@@ -388,7 +388,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
             )
         }
         Box {
-            HeaderIcon(R.drawable.ic_search, 0) {
+            HeaderIcon(R.drawable.ic_search, 0, "Tìm kiếm") {
                 accountMenuOpen = false
                 searchMenuOpen = true
                 dmMenuOpen = false
@@ -1098,7 +1098,7 @@ private fun HeaderShortcuts(
 }
 
 @Composable
-private fun HeaderIcon(iconRes: Int, badge: Int, onClick: () -> Unit) {
+private fun HeaderIcon(iconRes: Int, badge: Int, description: String, onClick: () -> Unit) {
     val tv = tvColors()
     Box(
         modifier = Modifier.size(30.dp).clip(RoundedCornerShape(4.dp)).clickable { onClick() },
@@ -1106,7 +1106,7 @@ private fun HeaderIcon(iconRes: Int, badge: Int, onClick: () -> Unit) {
     ) {
         Icon(
             painter = painterResource(iconRes),
-            contentDescription = null,
+            contentDescription = description,
             tint = tv.headerFg,
             modifier = Modifier.size(17.dp)
         )

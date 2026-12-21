@@ -49,7 +49,11 @@ See [docs.md](./docs.md) for full architecture, data flow, file tree, and build 
 Runs on push to `main` and `workflow_dispatch`.
 Decodes the release keystore secrets, builds the release APK (`assembleRelease`), uploads `tuivoz-release-apk` artifact, then sends the APK to Telegram via `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`.
 
-### 2. Release APK (`android-release.yml`)
+### 2. Generate Baseline and Startup Profiles (`baseline-profile.yml`)
+
+Run this workflow manually after major startup, navigation, forum, thread, or search UI changes. It boots an API 35 emulator, runs the guest startup/browse journey, and commits changed generated profiles under `app/src/release/generated/baselineProfiles/` with `[skip ci]`. No release keystore secrets are required. The profiles are included in the regular release APK; the generator module is not shipped.
+
+### 3. Release APK (`android-release.yml`)
 
 Manual `workflow_dispatch` with inputs:
 

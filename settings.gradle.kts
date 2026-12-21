@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "TuiVozAndroid"
-include(":app")
+include(":app", ":baselineprofile")

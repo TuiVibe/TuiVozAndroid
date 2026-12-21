@@ -539,3 +539,53 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
 - Bundled fonts converted from TuiVoz web WOFF2 files; selection applies to Compose UI, inputs, editor, and post body.
 - API base URL is configurable; token/session state is tied to the current server.
 - Sticker albums/recent persist per-web limits (`MAX_BASE64` 20M chars, `MAX_IMAGES` 500, `MAX_RECENT` 30) inside `SharedPreferences`; a user importing many large base64 stickers can still create large preference values. Per-item guards exist, but moving sticker payloads to files/DB would be required to strictly bound total storage.
+
+---
+
+## 11. Performance rules — do not regress Phases 0–3
+
+The app must stay compliant with the completed parts of `PERFORMANCE_PLAN.md` (Phases 0–3). Any new code must follow these rules.
+
+### 11.1 Regexes — never compile inside a hot path
+
+- Never write `Regex("...")` inside a `@Composable`, a `Modifier`, a draw/layout callback, a list item, or a per-call function that runs on the main thread.
+- Static patterns go in a top-level `private val NAME_RE = Regex("...")` in the same file (or the shared owner file). Examples: `BbCode.kt`, `BbCodeView.kt`, `EditorVisual.kt`, `Editor.kt`, `Common.kt`, `Formatters.kt`, `ImageDownloader.kt`, `FilterModels.kt`, `NavLink.kt`, `Lookup.kt`, `Url.kt`, `TuiVozApi.kt`, `StickerModels.kt`, `StickerStore.kt`, `AppSettings.kt`, `ListsScreens.kt`, `SearchScreen.kt`, `FilterEditorDialog.kt`, `StickerManagerScreen.kt`, `AttachmentFiles.kt`, `ContentCache.kt`, `AppUpdater.kt`.
+- Dynamic patterns (tag names, user filter rules, smilie lists) must use a cache:
+  - `ConcurrentHashMap<String, Regex>` + `getOrPut` — e.g. `attrRegex(name)`, `tagCloseRegex(tag)` in `BbCodeView.kt`, `editorCloseTagRe` in `EditorVisual.kt`, `sigAtomicCloseRe` in `BbCode.kt`.
+  - `FilterEngine.regexCache` for filter regexes; `SmilieMatcher` is cached per smilie list via `smilieMatcherFor(smilies)` — do not rebuild the alternation regex on each editor pass.
+- Only genuinely per-invocation pattern builders (`FilterEngine.urlRegex` / `wildcardRegex`, `SmilieMatcher` / `SmilieHtml.matcher`) may call `Regex(...)` at runtime.
+
+### 11.2 Image loads must not re-run `Html.fromHtml`
+
+- `HtmlTextView.render()` has no `force` parameter and must not be re-invoked when a remote image finishes loading.
+- `HtmlImageGetter` updates the existing `RemoteDrawable` in place (`setLoaded`, `fit`), re-sets the current text as `SpannableStringBuilder(current)` (preserving spans), and calls `requestLayout()`. Do not add an `onImageLoaded` callback that triggers a full re-parse.
+- Keep image decode widths bounded (see Phase 1: `HtmlImageGetter`, `PostImageBlock`, `GalleryOverlay` pass a width to Coil; `ImageRequest` is remembered and `rememberAsyncImagePainter` is used instead of `SubcomposeAsyncImage`).
+
+### 11.3 Compose stability
+
+- Models in `core/Models.kt` must be Compose-stable: **never add `raw: JSONObject?`** (or any mutable/`JSONObject`/`JSONArray` field) back to `User`, `Thread`, `Post`, `Node`, `Alert`, `Conversation`, `ConversationMessage`, `ProfilePost`, `ProfilePostComment`. Parse needed fields explicitly in `from(...)` and add a typed field instead.
+- Do not call `collectAsState()` on the whole `graph.settings.settings` flow inside composables. Use the per-value selectors in `settings/SettingsSelectors.kt` (`rememberFullNumbers()`, `rememberProxyImages()`, `rememberImageOptimize()`, `rememberPostScreenshot()`, `rememberImageDownload()`, `rememberStaticAvatars()`, `rememberReactorNames()`, `rememberEmbedPlayback()`, `rememberInfiniteScroll()`, `rememberAnonHideReply()`, `rememberDataSavingMode()`, `rememberBannedUsersMode()`, `rememberTempCacheKey()`), or add a new selector there using `selectSetting { … }` (`map { … }.distinctUntilChanged()`).
+- Whole-settings `collectAsState()` is allowed only in `MainActivity.kt`, `TuiVozRoot.kt` (theme), `SettingsDataTabs` / `SettingsDisplayTabs` / `SettingsToolsTabs`, and `UpdateUi.kt` (settings UI).
+- Derived values (e.g. `postAttachments` from `posts` in `ThreadScreen.kt`) must be `remember`ed, not recomputed every recomposition.
+
+### 11.4 Thread state — patch locally, don't reload everything
+
+- After reply, edit, thread update/move, react, bookmark: patch the local list/state from the API response (`Post.from(created.obj("post"))`, `Pagination.from(created.obj("pagination"))`, `Thread.from(res.obj("thread"))`) with local `copy` fallbacks. Do not call `reloadCurrent()` for mutations that already return the updated object.
+- `Post.from` / `Thread.from` return `null` when `post_id == 0` / `thread_id == 0`, so always keep the `copy` fallback.
+
+### 11.5 Startup & main-thread I/O (Phase 1)
+
+- No disk or network I/O on the main thread during launch or navigation: legacy cleanup, cache configure, update cleanup, image action file/MediaStore writes run on `Dispatchers.IO` (UI-only work on `Dispatchers.Main`).
+- `FilterStore`, `StickerStore`, `BannedUsers` stay lazy in `AppGraph`; `checkOnLaunch()` waits for the first frame in `TuiVozRoot`.
+- Sliders keep the drag value locally and persist on `onValueChangeFinished`; `SettingsStore.save()` normalizes/serializes once.
+- Do not add back removed dependencies (`material-icons-extended`, `androidx.browser`, `lifecycle-viewmodel-compose`, `ui-tooling-preview`); use `ic_error_outline.xml` or the existing shared components.
+
+### 11.6 Build and profile generation (Phase 0 and Phase 3)
+
+- CI builds the release variant; local Gradle is not run in this project workflow. Keep the existing release-only build setup, with no debug build type, `StrictMode` debug configuration, Compose compiler reports, or `ui-tooling`.
+- `:baselineprofile` is an instrumentation-only module using AndroidX Baseline Profile and Macrobenchmark libraries to collect profiles. It is not packaged as an app and does not create a second APK.
+- `app` owns the Baseline Profile plugin configuration, `androidx.profileinstaller`, and the `baselineProfile(project(":baselineprofile"))` dependency. Keep `saveInSrc = true`, `dexLayoutOptimization = true`, and automatic generation disabled for normal builds.
+- Generated release profile source files belong under `app/src/release/generated/baselineProfiles/` and ship in the same release APK.
+- Regenerate profiles using the manual `.github/workflows/baseline-profile.yml` workflow after major startup/navigation/UI changes. It runs the API 35 emulator journey (Home → scroll → open “Đăng nhập” → “Đăng nhập với voz.vn” → WebView → “Đóng” → return to guest Home → “Điểm báo” → “Hướng dẫn điểm báo” thread → scroll to the end and next page when available → Search → open the supplied app link for thread 1248275 → scroll to and tap “Bấm để tải embed” to exercise its WebView → open thread 682181 by app link → scroll to “Sau ›” and open page 2) and commits changed generated files with `[skip ci]`; GitHub Actions must permit the workflow token to push.- The workflow needs no release signing secrets. Do not add Macrobenchmark result/verification jobs unless the performance plan is explicitly expanded.
+- The generator uses visible labels and descriptions to locate controls; keep those user-facing strings stable where practical.
+- Verify source/config changes statically (delimiter balance, imports, call sites) as described in §9. Actual profile generation is validated when the manual CI workflow runs on an emulator.
