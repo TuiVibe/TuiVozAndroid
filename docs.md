@@ -13,7 +13,7 @@ The app only talks to the TuiVoz host. It never calls `voz.vn` directly; all for
 - Android SDK compile/target 37.1, min SDK 26
 - AGP 9.4.1, Kotlin Compose plugin 2.5.0, Compose BOM 2026.12.00
 - Gradle wrapper is not committed; GitHub Actions uses Gradle 9.6.1.
-- R8 optimization is enabled for release (`optimization { enable = true }` in `app/build.gradle.kts`); R8 full mode is the default.
+- R8 optimization is enabled for release (`optimization { enable = true }` in `app/build.gradle.kts`); R8 full mode is the default. Project keep rules live in `app/src/main/keepRules/*.keep`.
 - No local Gradle build was run in this workspace; validate in Android Studio or CI.
 
 Common commands (local):
@@ -95,6 +95,7 @@ Thin OkHttp client for all `/api/v1/*` endpoints exposed by TuiVoz. Responsibili
 - OAuth helpers: `/auth/pkce`, `/auth/authorize`, `/auth/exchange`, `/auth/status`, `/auth/switch`, `/auth/logout`.
 - Endpoint groups: forums/threads/posts, attachments, conversations/messages, alerts, users/profile wall, search, analytics/media, forum proxy helpers (`keep-alive`, `session`, `support/beacon`, `support/sam-telemetry`).
 - Thread page payloads (`thread(id, page)` and `threadPosts(id, page)`) are checked against the in-memory `PageRamCache` (LRU of the configured number of pages, default 5) before making a network request. The cache is keyed by API host + active account + thread + page; it is never persisted to disk. Mutations invalidate affected thread/post entries, and auth changes clear the cache. When the configured page count is exceeded, the least-recently-used page is dropped and reloads from the network (images may still use the disk cache).
+- Requests use asynchronous OkHttp calls bound to coroutine cancellation (`Call.cancel()` when the coroutine is cancelled), and API responses are read with a 16 Mi-character cap before JSON parsing. `AppGraph` owns the shared `NetworkClients` connection pool used by API, image, preview, smilie, and updater clients.
 
 All methods return a `JSONObject` (already unwrapped `data`).
 
@@ -103,7 +104,7 @@ All methods return a `JSONObject` (already unwrapped `data`).
 - `SessionState`: `loaded`, `loggedIn`, `me`, `accounts`, unread alerts/DM counts, error.
 - `AppState`:
   - `refresh()` — auth status + account list + unread counts.
-  - `refreshUnread()` — calls alerts/conversations with `unread = true`.
+  - `refreshUnread()` — calls alerts/conversations with `unread = true`; overlapping refreshes are dropped via a `Mutex.tryLock()` guard instead of issuing duplicate requests.
   - `switchAccount(userId)`, `logout(userId?)`.
   - `setFromAuthData()` after OAuth exchange.
 - `AuthRepository`:
@@ -118,7 +119,7 @@ Caches public catalogs in memory for the current session only (API JSON is never
 - `/api/v1/smilies`
 - `/api/v1/reactions`
 
-Cache keys separated per API base URL? No disk cache; memory cache is cleared when server changes via `invalidate()`.
+Cache keys separated per API base URL? No disk cache; memory cache is cleared when server changes via `invalidate()`. Concurrent loads for the same catalog are coalesced with per-catalog mutexes, and generation checks prevent a load started before `invalidate()` from repopulating the cache.
 
 ### `data/Lookup.kt`
 
@@ -246,13 +247,14 @@ Manual service locator shared by app and worker:
 
 ### Memory and leak hardening
 
+- `core/NetworkClients.kt` — shared OkHttp base client (`standard`, `image`, `preview`, `updater`), reusing one connection pool; updater derives longer read/call timeouts from the shared base.
 - `cache/PageRamCache.kt` — bounded in-memory LRU; uses request sequencing, mutation versions, stale-response rejection, and sibling invalidation after post/thread mutations. `ramPages` default 5, clamped 1–50.
-- `cache/ContentCache.kt` — disk cache in `applicationContext.cacheDir/tuivoz_content_cache` (system-clearable); TTL/size pruning, atomic writes, bounded 64 MB reads/writes, 16 MB memory fallback LRU. API JSON is never stored on disk.
+- `cache/ContentCache.kt` — disk cache in `applicationContext.cacheDir/tuivoz_content_cache` (system-clearable); TTL/size pruning, atomic writes, bounded 64 MB reads/writes, weighted 16 MB in-memory LRU for enabled-cache hits and memory-only fallback; size scans/prunes are deferred and throttled off the fetch path. API JSON is never stored on disk.
 - `cache/ContentCacheImageFetcher.kt` — Coil disk cache disabled globally; images fetched through `ContentCache` or memory-only fallback; streaming response cap 64 MB.
 - `ui/components/BbCodeView.kt` — image cache is per-composition, capped at 96 drawables and cleared when screen is inactive; HTML image loading uses application context, rejects data images > 8 MB, and data-image decodes use scaled `ImageCodec` (max 1280 px); detached views are ignored.
 - `ui/components/GalleryOverlay.kt` — data-image decode guarded at 8 MB and scaled to 1920 px.
 - `ui/components/ImageDownloader.kt` — downloads run on IO and return false on network failure; WebP conversion checks dimensions/pixels (max 16M px) before decode; data images capped at 16 MB.
-- `ui/components/EditorVisual.kt` — shared daemon image pool, editor state disposal guards, bitmap cache eviction on last editor close, release clears backing bitmaps, data images scaled through `ImageCodec`.
+- `ui/components/EditorVisual.kt` — shared daemon image pool, editor state disposal guards, bitmap cache eviction on last editor close, release clears backing bitmaps, data images scaled through `ImageCodec`; inline editor image downloads/data URLs are capped at 16 MiB, longest decoded side at 1280 px, and decoded bitmaps over 48 MiB are rejected; visual `Spanned` content rebuilds only when BBCode/catalog/attachments/proxy/palette inputs change and editor emit callbacks are deduplicated.
 - `ui/components/PostScreenshot.kt` — cache keeps at most 20 recent screenshots; export encodes defensively and recycles intermediate bitmaps.
 - `webview/WebView.kt` — disposal stops loading, clears clients/history/form data/cache, removes the view and destroys the WebView.
 - `webview/IsolatedWebView.kt` — embed WebView teardown clears clients/history/form data/cache and clears WebView form/auth database when the last embed closes.
@@ -261,7 +263,7 @@ Manual service locator shared by app and worker:
 - `ui/components/AvatarStatic.kt` — animated avatar first-frame decode is capped to 512 px and oversized bitmaps are rejected.
 - `ui/components/EditorVisual.kt` — removes its text watcher/callbacks on release, cancels active image downloads, clears drawable callbacks, evicts cached bitmaps when the last editor closes.
 - `ui/components/Editor.kt` — undo/redo history is capped at 100 entries and a 2M-character budget.
-- `ui/components/BbCodeView.kt` — per-composition image cache is cleared when screen deactivates or composition disposes; detached views are ignored.
+- `ui/components/BbCodeView.kt` — per-composition image cache is cleared when screen deactivates or composition disposes; detached views are ignored; parsed HTML blocks use a bounded 4 MiB LRU (HTML over 1,000,000 chars bypasses it), repeated remote image loads are deduplicated per URL, render keys avoid duplicate full-HTML strings, and TextView width repair is scheduled at most once per actual width change.
 - `ui/components/PostCard.kt` — screenshot bytes are cleared when the post composition is disposed.
 - `feature/*.kt` — coroutine actions rethrow `CancellationException` so disposed screens do not mutate state or show stale toasts; long-running UI callbacks use application context.
 - `cache/ContentCache.kt` — entry reads preallocate the payload from file length instead of growing an intermediate stream buffer.
@@ -351,9 +353,10 @@ TuiVozAndroid/
 │       └── android-release.yml
 ├── app/
 │   ├── build.gradle.kts
-│   ├── proguard-rules.pro
 │   └── src/main/
 │       ├── AndroidManifest.xml
+│       ├── keepRules/
+│       │   └── project-rules.keep
 │       ├── java/app/tuivoz/
 │       │   ├── MainActivity.kt
 │       │   ├── TuiVozApp.kt
@@ -370,6 +373,7 @@ TuiVozAndroid/
 │       │   │   ├── Formatters.kt
 │       │   │   ├── Json.kt
 │       │   │   ├── Models.kt
+│       │   │   ├── NetworkClients.kt
 │       │   │   ├── Prefs.kt
 │       │   │   ├── SecureSessionStore.kt
 │       │   │   ├── Url.kt
@@ -508,6 +512,65 @@ Rule: **do not re-implement what a shared module already does.** Before adding a
 
 Quick lookup for existing helpers is in §4 → *Shared helpers*.
 
+### Performance guardrails (do not regress)
+
+Derived from the completed performance work (startup, lists, rendering, images, API, WebView/editor). Apply these rules whenever adding or rewriting a screen, component, cache, or request.
+
+**Startup and navigation**
+- Do not run legacy cleanup, filesystem scans, or migrations on the first-content path. Defer them to IO after the initial screen reports ready and session loading completes.
+- Apply cache settings synchronously from the loaded settings snapshot before collectors start; collectors should react only when cache-related settings change.
+- Gate non-critical launch work (update checks, support beacons, background catalogs) on saved base URL + session state + active screen ready; defer at least one frame after first content.
+- Keep root observation minimal; do not move broad settings/session reads without a composable boundary that preserves login, menus, and navigation. Gate side effects (beacon, unread refresh) instead of widening root reads.
+- Keep OAuth WebView creation lazy; base URL setup must not start catalog loads before the host is saved.
+
+**Compose lists and composition**
+- Growing collections must use `LazyColumn`/`LazyVerticalGrid` with stable item keys and compact `contentType`; never render an unbounded `Column`/`Row` inside one item. Capped/reorderable lists still use keyed lazy layouts.
+- Preserve item identity, row surfaces, separators, headers, and empty/loading/error states when converting to lazy.
+- Use `rememberRestorableListState` for top-level scroll restoration; reset on screen/page reset keys and enter a ready state only after the list has data/error so restoration happens on the right frame. Reset chrome auto-hide state when a page becomes ready.
+- Keep screen readiness (`ScreenReadyWhen`) and `LocalScreenActive` tied to real content/lifecycle state: hidden nav entries and pending page swaps must not compose active embeds, WebViews, or heavy side effects.
+- Remember derived lists/strings against their source data; avoid recomputing filters, formatting, or block models per recomposition. Do not add speculative per-row caches without profiling.
+- Settings consumers should observe only the setting values they use (distinct selectors); only settings editors that display multiple values should observe the full settings object.
+
+**Rich content and media**
+- Reuse `BbCodeView`'s bounded parse cache and per-composition image cache; do not reparse the same HTML in posts, quotes, signatures, or gallery extraction. Large HTML bypasses caching by design.
+- Use structured render keys instead of concatenating/retaining duplicate full-HTML strings for change detection.
+- Keep `FilterEngine` plain-text stripping cached in its bounded LRU keyed by post id + source text; invalidate/replace on edits and never strip BBCode on every filter evaluation.
+- Attach `onGloballyPositioned` only while geometry is needed (e.g. screenshot enabled); clear stale bounds when disabled or disposed.
+- Deduplicate in-flight remote image loads per URL; keep drawable/image caches bounded and evicted when screens deactivate or editors close.
+- Collapsed content (e.g. signatures) should use a cached plain preview rather than a full nested renderer; expand only on demand.
+- Create embed/WebView instances only while the screen/embed is active and lifecycle-resumed; stop and destroy on hidden, STOP, DESTROY, or disposal. Never cache WebView/embed runtime objects in `PageRamCache`.
+- Avoid layout-repair loops: schedule a TextView width repair at most once per actual width change, and do not substitute content before initial measurement completes.
+
+**Images and caches**
+- Reuse the shared OkHttp connection pool/client factory in `AppGraph` for API, Coil, smilies, editor previews, and updater. Do not create independent pools; derive timeout-configured clients from the shared base.
+- Size image requests to display constraints (Coil measured composable bounds, explicit avatar sizes, post/gallery width) so decoders do not allocate source-resolution bitmaps. Keep existing byte/dimension guards (data images, `ImageCodec`, 64 MB streams, 16M-char JSON).
+- Resolve data-saving thumbnails before building an image request; never fetch an original when data saving requires a thumbnail.
+- `ContentCache`: serve disk hits through the bounded weighted memory LRU, update known sizes incrementally, and keep full scans/pruning deferred and throttled off the fetch path. Clearing/disabling cache must evict memory and disk; API JSON is never written to disk.
+- Keep smilie metadata registration identity-guarded and prefetch queue/visible-prefix bounded.
+
+**Network and API**
+- Coalesce concurrent catalog loads with per-catalog mutexes and generation guards; never let an invalidated in-flight load repopulate the cache. Forced refresh must still fetch.
+- Drop overlapping unread refreshes (e.g. `Mutex.tryLock`) instead of issuing duplicate alert/conversation pairs.
+- Check `PageRamCache` for thread/posts before network unless forced; include host + account + thread + page in keys. Mutate cached thread fields directly, invalidate affected/sibling entries on mutations, and clear on auth/account change. Never write API JSON to disk.
+- Keep the 16 Mi-character API response cap and the JSON/error contract; `org.json` requires a full string, so do not add a second streaming parser just for performance.
+- Use asynchronous OkHttp calls bound to coroutine cancellation (`invokeOnCancellation { call.cancel() }`) for screen-owned requests; do not block an IO thread waiting on the response. Background queued work (smilie prefetch, updater) is intentionally not cancelled when a picker/screen closes.
+- Always rethrow `CancellationException`; bound all downloads/streams and parse inputs.
+
+**WebView and editor**
+- `BaseWebViewScreen` pauses/stops loading when hidden or backgrounded and resumes only when active + resumed; destroy on disposal. Keep profile preparation/capture tied to open/page-finished because cookie/localStorage persistence depends on it.
+- Do not add hidden-screen or background WebView/embed work; create a WebView at most once per active screen/embed and release it as soon as it is inactive.
+- Embed WebViews keep storage isolation and teardown rules; do not reintroduce global `WebViewDatabase` HTTP-auth cleanup on every last-embed teardown.
+- Keep editor callbacks deduplicated: compare serialized BBCode with last emitted value before `onValueChange`; guard explicit operations, undo/redo, and visual/draft synchronization against duplicate callbacks.
+- Bound editor image input (16 MiB download/data URL, 1280 px longest side, reject > 48 MiB decoded) and evict shared bitmap cache when the last editor closes.
+- Rebuild visual `Spanned` content only when substantive inputs change (BBCode, smilie catalog, attachments, image-proxy setting, palette); selection/cursor changes must reuse spans.
+- Smilie/sticker pickers prefetch only visible items, stay lazy, and respect `StickerRules` limits.
+
+**Build, R8, and measurement**
+- Keep release `optimization { enable = true }` in `app/build.gradle.kts`; do not disable R8 full mode (`android.enableR8.fullMode=false` is forbidden). Project keep rules live in `app/src/main/keepRules/*.keep`.
+- Keep keep rules narrow: no package-wide `-keep` rules or reflection-based assumptions. The app parses JSON manually with `org.json` and uses no JNI/reflective serializers; add a rule only for a real reflection/resource-lookup need.
+- Do not reintroduce Baseline Profile modules, plugins, `profileinstaller`, `profileable`, or profile-generation workflows; optimize in normal release builds.
+- Before/after a performance-sensitive change, compare release builds on a device/emulator: cold/warm start via `adb shell am force-stop app.tuivoz` + `adb shell am start -W -n app.tuivoz/.MainActivity`, plus `dumpsys gfxinfo` frame timing and `dumpsys meminfo` after scroll/thread/image journeys. Do not add test-only semantics/tags to the UI for measurement.
+
 ---
 
 ## 9. Verification performed
@@ -529,6 +592,7 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
   - First-run host setup strips pasted long TuiVoz links to their origin; host is editable later in Settings → Hệ thống.
   - Shared form colors/controls, editor pickers, settings tabs, thread dialogs, and lookup helpers extracted into focused files.
   - Cache and memory pass: page RAM cache race/invalidation fixes, bounded disk/RAM caches, Coil disk cache disabled, isolated embed WebView teardown, editor/thread/screenshot cleanup, data-image size guards and scaled decodes, bitmap recycle and streaming size caps across API, downloads, smilies, images, and sticker services. Build/test execution was unavailable in this environment (no Gradle wrapper/SDK), so changes were verified statically (delimiter balance, imports, call-site review).
+  - Performance pass: shared OkHttp `NetworkClients` connection pool; catalog loads coalesced with per-catalog mutexes and generation guards; overlapping unread refresh suppression; async cancellable API calls; `PageRamCache` merged-POST reuse and field patching; `ContentCache` weighted memory LRU and throttled maintenance; bounded `BbCodeView` parse cache and in-flight image deduplication; editor callback deduplication, 16 MiB/1280 px/48 MiB image limits, and visual `Spanned` rebuild gating; visible-only smilie prefetch; WebView/embed lifecycle pausing and teardown; R8 release optimization with keep rules in `src/main/keepRules/`.
 
 ---
 
