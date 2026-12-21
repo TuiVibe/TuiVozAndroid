@@ -18,7 +18,6 @@ The app only talks to the TuiVoz host. It never calls `voz.vn` directly; all for
 Common commands (local):
 
 ```bash
-gradle assembleDebug
 gradle assembleRelease -PversionName=1.0.0 -PversionCode=1 \
   -PreleaseStoreFile=/path/release.jks \
   -PreleaseStorePassword=... -PreleaseKeyAlias=... -PreleaseKeyPassword=...
@@ -465,11 +464,11 @@ TuiVozAndroid/
 
 ## 7. GitHub Actions
 
-### Debug (`android-debug.yml`)
+### Push build (`android-debug.yml`)
 
 - Triggers: push to `main`, manual `workflow_dispatch`.
 - Decodes `ANDROID_KEYSTORE_BASE64` into `release.jks` (same release key as release workflow).
-- Runs `gradle assembleDebug` with `-PreleaseStoreFile`/password/alias properties; `build.gradle.kts` signs debug with the release signing config when no separate debug keystore is given.
+- Runs `gradle assembleRelease` with `-PreleaseStoreFile`/password/alias properties.
 - Uploads a single universal APK as artifact `tuivoz-release-apk` (`Tuivoz.apk`).
 - Sends APK to Telegram (`sendDocument`) using `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets.
 

@@ -29,27 +29,9 @@ android {
                 keyPassword = project.findProperty("releaseKeyPassword") as String?
             }
         }
-        create("debugRandom") {
-            val store = project.findProperty("debugStoreFile") as String?
-            if (!store.isNullOrBlank()) {
-                storeFile = file(store)
-                storePassword = project.findProperty("debugStorePassword") as String?
-                keyAlias = project.findProperty("debugKeyAlias") as String?
-                keyPassword = project.findProperty("debugKeyPassword") as String?
-            }
-        }
     }
 
     buildTypes {
-        debug {
-            val debugStore = project.findProperty("debugStoreFile") as String?
-            val releaseStore = project.findProperty("releaseStoreFile") as String?
-            signingConfig = when {
-                !debugStore.isNullOrBlank() -> signingConfigs.getByName("debugRandom")
-                !releaseStore.isNullOrBlank() -> signingConfigs.getByName("release")
-                else -> signingConfigs.getByName("debug")
-            }
-        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -97,5 +79,4 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    debugImplementation("androidx.compose.ui:ui-tooling")
 }

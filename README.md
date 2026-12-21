@@ -44,10 +44,10 @@ See [docs.md](./docs.md) for full architecture, data flow, file tree, and build 
 
 ## GitHub Actions
 
-### 1. Debug APK (`android-debug.yml`)
+### 1. Release APK on push (`android-debug.yml`)
 
 Runs on push to `main` and `workflow_dispatch`.
-Decodes the release keystore secrets, builds `assembleDebug` signed with the same release key, uploads `tuivoz-debug-apk` artifact, then sends the APK to Telegram via `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`.
+Decodes the release keystore secrets, builds the release APK (`assembleRelease`), uploads `tuivoz-release-apk` artifact, then sends the APK to Telegram via `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`.
 
 ### 2. Release APK (`android-release.yml`)
 
@@ -70,8 +70,6 @@ Workflow decodes the keystore, builds the universal `assembleRelease` APK with `
 Open the project in Android Studio or run with Gradle 8.9 + JDK 17:
 
 ```bash
-gradle assembleDebug
-# release with properties:
 gradle assembleRelease \
   -PversionName=1.0.0 -PversionCode=1 \
   -PreleaseStoreFile=/path/release.jks \
