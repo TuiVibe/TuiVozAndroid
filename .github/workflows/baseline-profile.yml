@@ -42,6 +42,16 @@ jobs:
           profile: pixel_2
           script: gradle :app:generateReleaseBaselineProfile --no-daemon
 
+      - name: Upload baseline test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-profile-test-report
+          path: |
+            baselineprofile/build/reports/androidTests/connected/nonMinifiedRelease
+            baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease
+          if-no-files-found: warn
+
       - name: Commit generated profiles
         run: |
           git config user.name "github-actions[bot]"
