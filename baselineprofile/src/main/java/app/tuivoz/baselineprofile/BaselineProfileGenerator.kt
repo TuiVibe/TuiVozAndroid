@@ -24,37 +24,39 @@ class BaselineProfileGenerator {
         device.pressHome()
         startActivityAndWait()
         if (device.wait(Until.hasObject(By.text("Thiết lập TuiVoz")), 5_000)) {
-            val hostField = device.findObject(By.text("Link TuiVoz"))
+            val hostField = device.findObject(By.clazz("android.widget.EditText"))
+                ?: device.findObject(By.text("Link TuiVoz"))
                 ?: error("First-run host field was not found")
             hostField.click()
             hostField.text = "https://tuivoz.vercel.app"
             device.pressBack()
-            device.findObject(By.text("Lưu và tiếp tục"))?.click()
+            val save = device.findObject(By.text("Lưu và tiếp tục"))
+                ?: error("First-run save button was not found")
+            save.click()
+            device.wait(Until.hasObject(By.text("Diễn đàn")), 20_000)
         }
 
-        device.wait(Until.hasObject(By.text("Diễn đàn")), 20_000)
+        requireTrue("Home failed to load", device.wait(Until.hasObject(By.text("Diễn đàn")), 20_000))
         device.waitForIdle(5_000)
         device.swipe(540, 1600, 540, 620, 12)
         device.waitForIdle(2_000)
         device.swipe(540, 620, 540, 1600, 12)
         device.waitForIdle(2_000)
 
-        device.findObject(By.text("Đăng nhập"))?.click()
+        requireNotNull(device.findObject(By.text("Đăng nhập"))) { "Login entry was not found on Home" }.click()
         val loginAction = device.wait(
             Until.findObject(By.text("Đăng nhập với voz.vn")),
             10_000
         ) ?: error("Login screen action was not found")
         loginAction.click()
-        device.wait(Until.hasObject(By.text("Đóng")), 20_000)
+        requireTrue("OAuth WebView did not open", device.wait(Until.hasObject(By.text("Đóng")), 20_000))
         device.waitForIdle(5_000)
-        device.findObject(By.text("Đóng"))?.click()
-        device.wait(Until.hasObject(By.text("Đăng nhập với voz.vn")), 10_000)
+        requireNotNull(device.findObject(By.text("Đóng"))) { "OAuth WebView close action was not found" }.click()
+        requireTrue("Login screen did not remain after closing WebView", device.wait(Until.hasObject(By.text("Đăng nhập với voz.vn")), 10_000))
         device.pressBack()
-        device.wait(Until.hasObject(By.text("Diễn đàn")), 10_000)
+        requireTrue("Home did not return after closing login", device.wait(Until.hasObject(By.text("Diễn đàn")), 10_000))
 
-        val newsForum = device.findObject(By.text("Điểm báo"))
-            ?: error("Điểm báo forum was not found on Home")
-        newsForum.click()
+        requireNotNull(device.findObject(By.text("Điểm báo"))) { "Điểm báo forum was not found on Home" }.click()
         val guideThread = device.wait(
             Until.findObject(By.textContains("Hướng dẫn điểm báo")),
             20_000
@@ -74,10 +76,10 @@ class BaselineProfileGenerator {
         device.pressBack()
         device.waitForIdle(2_000)
 
-        device.findObject(By.desc("Tìm kiếm"))?.click()
+        requireNotNull(device.findObject(By.desc("Tìm kiếm"))) { "Search header icon was not found" }.click()
         device.waitForIdle(2_000)
-        device.findObject(By.text("Trang tìm kiếm"))?.click()
-        device.wait(Until.hasObject(By.text("Từ khoá")), 10_000)
+        requireNotNull(device.findObject(By.text("Trang tìm kiếm"))) { "Search menu page action was not found" }.click()
+        requireTrue("Search screen did not open", device.wait(Until.hasObject(By.text("Từ khoá")), 10_000))
         device.waitForIdle(3_000)
         device.pressBack()
         device.waitForIdle(2_000)
@@ -87,7 +89,7 @@ class BaselineProfileGenerator {
                 "-d 'https://voz.vn/t/build-xong-tien-ich-tu-dich-va-long-tieng-cho-youtube.1248275/' " +
                 "-p app.tuivoz"
         )
-        device.wait(Until.hasObject(By.textContains("Build xong tiện ích")), 20_000)
+        requireTrue("Deep-link thread did not open", device.wait(Until.hasObject(By.textContains("Build xong tiện ích")), 20_000))
         device.waitForIdle(5_000)
         var embedPrompt = device.findObject(By.text("Bấm để tải embed"))
         var embedScrolls = 0
@@ -107,7 +109,7 @@ class BaselineProfileGenerator {
                 "-d 'https://voz.vn/t/tong-hop-nhung-addon-chat-cho-firefox-chromium.682181/' " +
                 "-p app.tuivoz"
         )
-        device.wait(Until.hasObject(By.textContains("Tổng hợp những addon chat")), 20_000)
+        requireTrue("Second deep-link thread did not open", device.wait(Until.hasObject(By.textContains("Tổng hợp những addon chat")), 20_000))
         device.waitForIdle(5_000)
         var nextPage = device.findObject(By.text("Sau ›"))
         var pageScrolls = 0
@@ -118,9 +120,13 @@ class BaselineProfileGenerator {
             pageScrolls++
         }
         requireNotNull(nextPage) { "Next page control was not found in the addon chat thread" }.click()
-        device.wait(Until.hasObject(By.text("Trang 2 /")), 20_000)
+        requireTrue("Thread page 2 did not load", device.wait(Until.hasObject(By.textContains("Trang 2 /")), 20_000))
         device.waitForIdle(5_000)
         device.pressBack()
         device.waitForIdle(2_000)
+    }
+
+    private fun requireTrue(message: String, condition: Boolean) {
+        check(condition) { message }
     }
 }
