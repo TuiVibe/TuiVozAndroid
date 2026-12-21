@@ -1,6 +1,7 @@
 /** HTML/BBCode post body renderer using TextView + Coil image getter. */
 package app.tuivoz.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
@@ -157,6 +158,7 @@ private class RemoteDrawable(
 
 private class SmilieDrawable(
     private var bitmap: Bitmap?,
+    private val cacheKeys: List<String>,
     logicalWidthDp: Int,
     logicalHeightDp: Int,
     density: Float
@@ -177,8 +179,21 @@ private class SmilieDrawable(
         invalidateSelf()
     }
 
+    private fun resolveBitmap(): Bitmap? {
+        val current = bitmap
+        if (current != null && !current.isRecycled) return current
+        for (key in cacheKeys) {
+            val cached = SmilieCache.cached(key)
+            if (cached != null) {
+                bitmap = cached
+                return cached
+            }
+        }
+        return null
+    }
+
     override fun draw(canvas: Canvas) {
-        val b = bitmap ?: return
+        val b = resolveBitmap() ?: return
         dst.set(bounds)
         paint.alpha = alphaValue
         paint.colorFilter = colorFilterValue
@@ -368,7 +383,13 @@ private class HtmlImageGetter(
         val cleanUrl = raw.substringBefore("#tv=").trim()
         val targetUrl = SmilieCache.sharpUrl(cleanUrl)
         val cachedBitmap = SmilieCache.cached(targetUrl) ?: SmilieCache.cached(cleanUrl)
-        val holder = SmilieDrawable(cachedBitmap, logicalWidth, logicalHeight, density)
+        val holder = SmilieDrawable(
+            cachedBitmap,
+            listOf(targetUrl, cleanUrl),
+            logicalWidth,
+            logicalHeight,
+            density
+        )
         cacheHtmlImage(cache, raw, holder)
         if (cachedBitmap != null) return holder
         val fallbackUrl = if (targetUrl != cleanUrl) cleanUrl else SmilieCache.fallbackFor(targetUrl)
@@ -377,9 +398,8 @@ private class HtmlImageGetter(
             val bitmap = SmilieCache.load(context, apiBase, targetUrl, fallbackUrl, proxy)
             if (bitmap != null) {
                 withContext(Dispatchers.Main) {
-                    if (!textView.isAttachedToWindow) return@withContext
                     holder.setBitmap(bitmap)
-                    onImageLoaded()
+                    textView.invalidate()
                 }
             }
         }
@@ -2110,7 +2130,6 @@ private fun HtmlTextView(
     }
     val textColor = (textColorOverride ?: tv.text).toArgb()
     val linkColor = tv.link.toArgb()
-    val screenActive = LocalScreenActive.current
     val androidHtml = remember(html, fontSizeSp, tv.surfaceRaised, tv.chipBg, tv.chipFg) {
         androidifyHtml(
             html = html,
@@ -2124,7 +2143,7 @@ private fun HtmlTextView(
     AndroidView(
         modifier = modifier.fillMaxWidth(),
         factory = { ctx ->
-            TextView(ctx).apply {
+            PostTextView(ctx).apply {
                 setTextColor(textColor)
                 textSize = fontSizeSp
                 movementMethod = LinkMovementMethod.getInstance()
@@ -2142,21 +2161,79 @@ private fun HtmlTextView(
             view.textSize = fontSizeSp
             view.setLinkTextColor(linkColor)
             view.applyExactLineHeight(1.5f)
-            fun render() {
-                if (!screenActive) return
+            val renderKey = androidHtml + '\u0000' + linkColor + '\u0000' + apiBase + '\u0000' + dataSaving + '\u0000' + attachmentThumbs.hashCode()
+            fun render(force: Boolean = false) {
+                if (!force && view.renderedKey == renderKey) return
                 val getter = HtmlImageGetter(context, apiBase, scope, view, imageCache, dataSaving, attachmentThumbs) {
-                    if (view.isAttachedToWindow) view.post { if (view.isAttachedToWindow) render() }
+                    if (view.isAttachedToWindow) view.post { if (view.isAttachedToWindow) render(force = true) }
                 }
                 val parsed = try {
                     Html.fromHtml(androidHtml, Html.FROM_HTML_MODE_LEGACY, getter, tagHandler)
                 } catch (_: Exception) {
                     Html.fromHtml(androidHtml, Html.FROM_HTML_MODE_LEGACY)
                 }
-                view.text = styleLinks(parsed, linkColor, openLink)
+                view.renderedKey = renderKey
+                view.setText(styleLinks(parsed, linkColor, openLink))
+                view.requestLayout()
             }
             render()
         }
     )
+}
+
+/**
+ * TextView that never keeps a layout built for a different width.
+ * TextView can derive its measured width from a previously built layout and
+ * setText() reuses the previous layout's width, so a layout created while the
+ * view had a wrong width can survive and be drawn as a one-character column
+ * clipped to the old height. Always measure with the explicit width, and when
+ * the layout width disagrees, re-set the text (which drops the stale layout)
+ * and measure again.
+ */
+private class PostTextView(context: Context) : TextView(context) {
+    var renderedKey: String? = null
+    private var repairing = false
+    private var layoutRepairPending = false
+    private var layoutRepairCount = 0
+
+    private fun layoutMismatch(viewWidth: Int): Boolean {
+        val want = viewWidth - compoundPaddingLeft - compoundPaddingRight
+        val current = layout ?: return false
+        return want > 0 && current.width != want
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val size = MeasureSpec.getSize(widthMeasureSpec)
+        val mode = MeasureSpec.getMode(widthMeasureSpec)
+        if (mode == MeasureSpec.UNSPECIFIED || size <= 0) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+        super.onMeasure(exact, heightMeasureSpec)
+        if (!repairing && layoutMismatch(measuredWidth)) {
+            repairing = true
+            setText(text)
+            super.onMeasure(exact, heightMeasureSpec)
+            repairing = false
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (!layoutMismatch(right - left)) {
+            layoutRepairCount = 0
+            return
+        }
+        if (layoutRepairCount >= 2) return
+        layoutRepairCount++
+        if (layoutRepairPending) return
+        layoutRepairPending = true
+        post {
+            layoutRepairPending = false
+            if (parent != null) requestLayout()
+        }
+    }
 }
 
 @Composable
@@ -2353,8 +2430,7 @@ fun BbCodeView(
     val apiBase = TuiVozApp.graph.api.baseUrl
     val screenActive = LocalScreenActive.current
     val imageCache = remember { ConcurrentHashMap<String, Drawable>() }
-    DisposableEffect(screenActive) {
-        if (!screenActive) imageCache.clear()
+    DisposableEffect(Unit) {
         onDispose { imageCache.clear() }
     }
     var smilies by remember { mutableStateOf<List<Smilie>>(emptyList()) }
