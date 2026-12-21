@@ -123,8 +123,8 @@ class TuiVozApi(
         }
 
         val call = client.newCall(builder.build())
-        val response = try {
-            suspendCancellableCoroutine { continuation ->
+        val response: Response = try {
+            suspendCancellableCoroutine<Response> { continuation ->
                 continuation.invokeOnCancellation { call.cancel() }
                 call.enqueue(object : Callback {
                     override fun onFailure(call: Call, e: java.io.IOException) {

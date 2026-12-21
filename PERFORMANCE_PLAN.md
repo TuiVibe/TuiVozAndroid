@@ -19,16 +19,18 @@ The release build must stay optimized with R8:
 
 - AGP 9.3+ `optimization { enable = true }` enables code and resource
   optimization for release. Keep `proguard-rules.pro` for project-specific
-  keep rules only.
+  keep rules only. Both existing workflows (`android-debug.yml` and
+  `android-release.yml`) run `assembleRelease`, so they exercise R8.
 - R8 full mode is the default in AGP 8.0+ and must remain enabled. Do not add
   `android.enableR8.fullMode=false` to `gradle.properties`.
 - The app parses JSON manually with org.json and has no reflective serializer,
   so avoid broad `-keep` rules. Add only narrow rules for actual reflection/JNI
   needs.
-- Inspect the release build's R8 analyzer/configuration output when changing
-  dependencies or keep rules, and test the release APK's critical journeys:
-  login/OAuth, Home/Forum/Thread, Search, deep links, image loading, embedded
-  WebView, editor, settings/backup, and updates.
+- Before changing a release build, inspect the merged R8 rules at
+  `app/build/outputs/mapping/release/configuration.txt`, `mapping.txt`, and the
+  R8 configuration analyzer output when AGP generates it; then test the release
+  APK's critical journeys: login/OAuth, Home/Forum/Thread, Search, deep links,
+  image loading, embedded WebView, editor, settings/backup, and updates.
 
 ## Measurement first
 
@@ -49,210 +51,252 @@ CI can keep a release build and pull an APK artifact from the existing workflows
 Add timing instrumentation only where it helps compare before/after runs; do not
 reintroduce profile generation or app semantics/test-tag requirements.
 
-## Phase 1 — Startup and navigation shell
+## Phase 1 — Startup and navigation shell (implemented)
 
-1. **Remove startup cleanup from the critical path: `core/AppGraph.kt`.**
-   - `AppGraph` launches legacy storage/file cleanup on every process start.
-   - Make cleanup idempotent and run it after initial UI/session load, or only when
-     a legacy marker key exists. Avoid directory scans and recursive deletes on the
-     normal launch path.
-   - Configure page/content caches directly from the current settings value before
-     launching the collection coroutine.
+1. **Move legacy cleanup off the first-content path: `core/AppGraph.kt`.**
+   - Cache configuration applies synchronously from the already-loaded settings
+     snapshot before the settings collector starts. Disk pruning is deferred until
+     after the initial screen is ready; the collector only reacts when cache-related
+     settings change.
+   - Legacy preference and file cleanup is now started once, in the IO dispatcher,
+     after the initial screen reports ready and session loading is complete. It no
+     longer runs on every process start before the first screen settles.
 
-2. **Avoid unnecessary root recomposition: `feature/TuiVozRoot.kt`.**
-   - The root collects the entire `AppSettings` and `SessionState`, so unrelated
-     setting updates invalidate the whole navigation shell.
-   - Keep only values needed by the shell at the root; move screen-specific settings
-     consumption into screen or component selectors using `SettingsSelectors.kt`.
-   - Do not animate chrome visibility while the initial screen is still loading if
-     it causes extra root layouts; verify with layout/frame traces.
+2. **Measure and narrow root observation: `feature/TuiVozRoot.kt`.**
+   - Root selectors/recomposition were reviewed. The root currently needs broad
+     settings and session values for login, account menus, navigation shortcuts,
+     and display identity; unread-count updates therefore remain visible to the
+     shell. Avoid moving these reads without a composable boundary that preserves
+     navigation and menu behavior. Phase 1 instead gates side effects on relevant
+     state: support beacon runs only after the current screen is ready and remains
+     cancelled/restarted as visible screen changes.
 
 3. **Defer non-critical launch work: `feature/TuiVozRoot.kt` and `update/AppUpdater.kt`.**
-   - Update checks already wait one frame; keep them off the startup frame and do not
-     run network work while first screen content is loading.
-   - Avoid launching support beacon work until a screen that needs it is actually
-     visible and settled.
+   - Update checks now wait until the configured host, initial session, and first
+     screen are ready, then wait one additional frame before checking. They no
+     longer race the initial content load.
+   - Support beacon likewise waits for the active screen's ready signal and runs
+     only for an enabled, logged-in session with a forum cookie.
 
-4. **Reduce first-run and login work.**
-   - Keep `BaseUrlSetupScreen` limited to text input and normalization; do not trigger
-     catalog/network loads until the host is saved.
-   - Keep OAuth WebView creation lazy in `OAuthWebViewScreen`/`BaseWebViewScreen`.
+4. **Preserve first-run and login behavior.**
+   - Base URL setup still does not start catalog loads before saving the host.
+   - OAuth WebView creation remains lazy in the existing login flow.
 
-## Phase 2 — Compose list and composition cost
+**Validation:** compile and run the focused Android unit tests/build for the app;
+exercise fresh setup, guest launch, signed-in launch, account switching, deep links,
+and update/beacon triggers on a device or emulator. Keep before/after startup
+measurements from the Measurement section.
 
-1. **Stop building full lists inside a single Compose item.**
-   - `feature/HomeScreen.kt`: `HomeScreen` puts all blocks in a `Column` inside
-     `LazyColumn` items. Emit each block and each node row as separate lazy items,
-     with stable keys and appropriate `contentType`.
-   - `feature/ForumScreen.kt`: subforums, sticky threads, regular threads, and
-     filter rows are rendered via `forEachIndexed` inside one `Column`. Convert
-     rows to `item`/`items` entries with keys (`threadId`, `nodeId`) so only
-     visible rows compose.
-   - `feature/ForumScreen.kt` new threads: move each `ThreadRow` to a lazy item.
-   - `feature/ListsScreens.kt`: bookmarks and watched lists render `rows`/`threads`
-     with `forEachIndexed` inside one `Column`; split into lazy items and add keys.
-   - `feature/SearchScreen.kt`: search results use one `Column` with
-     `rows.forEachIndexed`; split rows into lazy items keyed by post/thread id.
-   - `feature/DmScreen.kt`, `feature/AlertsScreen.kt`, `feature/UserScreen.kt`:
-     apply the same pattern to message, alert, and wall-post rows where lists can
-     grow beyond a screen.
+## Phase 2 — Compose list and composition cost (implemented)
 
-2. **Stabilize item keys and avoid lambda churn.**
-   - Use stable keys and a small set of `contentType` values for each list.
-   - Move repeated per-row calculations (filter matching, date formatting, plain
-     text extraction) outside `@Composable` bodies where possible or cache them in
-     `remember(itemId, ...)`.
-   - Avoid creating new closures/objects for every row when the same callback shape
-     can be reused.
+1. **Virtualize growing collections.**
+   - `HomeScreen` remembers its catalog-derived block model and emits keyed lazy
+     blocks; each block's node collection is bounded by the catalog category shape.
+   - `ForumScreen` emits subforum, sticky/regular thread, and new-thread rows lazily.
+     Thread rows use stable ids and content types; merged sticky/thread data is
+     remembered. Adjacent thread rows have no artificial lazy spacing and retain
+     their in-row divider; section spacing remains explicit.
+   - Bookmarks/watched threads, search results, DM conversations/messages, alerts,
+     user wall posts/profile comments, and Sticker Manager albums/recent stickers/
+     album-editor images use lazy items or lazy grids with stable item keys and
+     compact content types. Bounded popup previews remain capped and do not compose
+     unbounded data.
+   - Bookmark/search text preparation and Home block construction are remembered
+     against their source data. Filter plain-text caching is covered in Phase 3.
 
-3. **Reduce settings-driven recomposition.**
-   - Use the selectors in `settings/SettingsSelectors.kt` instead of collecting the
-     whole settings object in list screens and row components.
-   - Check components that call `TuiVozApp.graph.settings.settings.value` directly
-     inside composition; pass values from selectors instead so a theme/font setting
-     does not invalidate unrelated cards.
+2. **Preserve identity, layout, and scroll restoration.**
+   - Lazy rows keep entity ids, explicit row surfaces, separators, headers, and
+     existing empty/loading/error states. Reorderable sticker album/editor lists
+     remain capped by domain limits and use keyed lazy layouts when large.
+   - `rememberRestorableListState` retains first-visible item and offset across
+     back navigation and resets on the existing screen/page reset keys. Forum page
+     readiness also resets the chrome auto-hide state, so pagination cannot leave
+     the top bar hidden.
+   - Existing per-row date/filter calculations and callback captures were not
+     given speculative caches; retain them unless profiling identifies a hot path.
 
-4. **Keep screen readiness and list restoration cheap.**
-   - `rememberRestorableListState` runs a `snapshotFlow` for every list. Keep the
-     flow active only while the list is actually composed/visible and prevent
-     redundant restore calls on unrelated recompositions.
+3. **Keep settings updates and editors scoped.**
+   - App screens that consume a single setting use the existing distinct-value
+     selectors, preventing unrelated settings updates from invalidating those
+     consumers. Settings editors that intentionally display/edit multiple settings
+     continue observing their complete settings value while that settings tab is
+     active; root observations remain broad where login, navigation, and account
+     UI share the values.
+   - List scroll-state restoration remains lifecycle-safe through the existing
+     saveable state helper. Editor synchronization is handled in Phase 6 rather
+     than duplicated here; rich-content rendering is handled in Phase 3.
 
-## Phase 3 — Thread and rich content rendering
+**Validation:** no build or tests were run (per request). Editor diagnostics were
+checked for the Sticker Manager changes. Device/emulator validation remains needed
+for scrolling nested sticker collections, reorder/remove actions, separators,
+filtering, empty/loading/error states, pagination, and back-navigation restoration.
 
-1. **Cache parsed HTML blocks.**
-   - `ui/components/BbCodeView.kt` calls `parseBlocks` repeatedly (top-level
-     blocks, quote blocks, and spoiler blocks). Add a bounded/weak cache keyed by
-     HTML + color/size-affecting inputs, or cache parsed blocks alongside the post
-     model so scrolling back to a post does not re-run the parser.
-   - `PostCard` already computes `preparePostHtml`; ensure `BbCodeView` does not
-     recompute `preparePostHtml` or `parseBlocks` when the same post re-enters the
-     viewport.
+## Phase 3 — Thread and rich content rendering (implemented)
 
-2. **Avoid duplicate gallery work.**
-   - `PostCard` calls `galleryItemsFromHtml(preparedBodyHtml, ...)`, which reparses
-     the same HTML that `BbCodeView` parses. Expose parsed blocks or gallery items
-     from a shared cached result and disable duplicate parsing when
-     `enableGallery = false`.
+1. **Reuse parsed HTML blocks.**
+   - `BbCodeView.kt` now has a bounded 4 MiB LRU cache for parsed HTML blocks,
+     shared by post bodies, nested quotes/spoilers, and gallery extraction. Entries
+     are keyed by the full normalized HTML, so edits naturally use a new entry;
+     exceptionally large HTML bypasses the cache.
+   - `PostCard` continues to pass its prepared HTML to `BbCodeView`; both body
+     rendering and gallery extraction now reuse the same parse-cache result.
 
-3. **Tame Android `TextView` layout churn.**
-   - `BbCodeView.kt`'s `PostTextView` re-sets text and calls `requestLayout()` when
-     a measured layout width disagrees with the current width. Keep the repair path
-     for correctness, but make it a one-time repair and suppress redundant
-     `onLayout`/`requestLayout` loops when the width is unchanged.
-   - `HtmlTextView.update` constructs a new `renderKey` containing the full HTML on
-     every composition. Compare stable hashes/versions or recompute only when the
-     input/attachment hash actually changes.
+2. **Reduce duplicate render-key storage.**
+   - `HtmlTextView` uses a structured render key (HTML plus render inputs) instead
+     of constructing and retaining a second concatenated full-HTML string on every
+     update. Equality still compares the exact HTML and all render-affecting values.
 
-4. **Reduce post/signature/image composition overhead.**
-   - `PostCard` uses many `remember(...)` blocks and `TvImage` wrappers per post.
-     Keep image URL resolution and size calculation memoized; avoid re-running
-     format/date/plain-text work for unchanged post fields.
-   - Signature content currently composes a nested `BbCodeView`; only compose the
-     full signature when visible/expanded, or cache its prepared HTML/blocks.
+3. **Avoid screenshot geometry work when disabled.**
+   - `PostCard` attaches `onGloballyPositioned` only while screenshot capture is
+     enabled and clears stale bounds when disabled or disposed.
 
-5. **Make media embeds truly lazy.**
-   - Verify `BbCodeView` creates `EmbedWebView` only after the user clicks
-     "Bấm để tải embed" when `embedPlayback == "click"`; keep `active` false for
-     offscreen/unfocused pages so WebViews are not created or resumed during scroll.
-   - Ensure OEmbed/Douyin requests are canceled when the post leaves the screen
-     (`LaunchedEffect` keys already include active; keep `active` wired).
+4. **Reduce repeated render work and gate media lifecycle.**
+   - Remote HTML image loads now share an in-flight placeholder per URL within a
+     `BbCodeView`, avoiding duplicate Coil requests when repeated HTML image tags
+     resolve together. The existing drawable LRU cap remains unchanged.
+   - `FilterEngine` caches plain text by post id and source message in a bounded
+     256-entry LRU, so unchanged `post_text` conditions do not repeatedly strip
+     BBCode; edits replace the cached value.
+   - `EmbedHost` now forwards lifecycle pause/resume to its WebView while active;
+     stop/destroy behavior on inactive screens remains in place.
+   - TextView width repair now avoids repeated layout requests for an unchanged
+     width; it schedules at most one repair per width while the mismatch persists.
+   - Collapsed signatures render a cached plain-text preview instead of composing a
+     full nested `BbCodeView`; expanding restores the rich renderer. Height
+     measurement guards prevent the preview from being substituted before the
+     initial rich-content measurement completes.
 
-## Phase 4 — Image loading and caches
+**Validation:** no build was run (per request). Check editor diagnostics, then
+verify scrolling/re-entry, image gallery contents, edited posts, screenshot capture
+on/off, nested quote/spoiler rendering, and WebView embed activation on device.
 
-1. **Use a single shared HTTP connection pool.**
-   - `TuiVozApi`, `ContentCacheImageFetcher.Factory`, `EditorVisual`, `SmilieCache`,
-     and `AppUpdater` each create their own `OkHttpClient`.
-   - Expose a shared client factory in `core/` or `cache/` so API, images, smilies,
-     and editor previews reuse connections/dispatcher/connection pool. Keep upload
-     and long-download timeouts as client overrides only where needed.
+## Phase 4 — Image loading and caches (implemented)
 
-2. **Add image request sizing and decode limits.**
-   - `CachedAsyncImage` currently builds `ImageRequest(data).crossfade(true)` with no
-     size. Use `AsyncImage` sizing/`size()` based on the composable's measured size
-     (or explicit avatar/thumbnail dimensions) to avoid decoding full-resolution
-     post images into small rows.
-   - Check `TvImage` and avatar usage for explicit size hints; avatars should decode
-     at `size` and post images at their display width.
-   - Keep the existing 64 MB streaming cap and 16 MB API response cap.
+1. **Reuse HTTP connections across image and API work.**
+   - `AppGraph` owns one shared OkHttp connection pool/client factory. API calls,
+     Coil image fetches, smilies, editor previews, and update checks reuse that pool;
+     clients needing longer upload/download timeouts derive configured clients from
+     the shared base rather than creating independent pools.
 
-3. **Avoid repeated disk reads and cache scans.**
-   - `ContentCache.get` reads the whole file into memory on every hit; add an
-     in-memory LRU for decoded/encoded entries and use `File.length()`/metadata
-     before reading. Consider streaming reads for large images.
-   - `ContentCache.pruneLocked` scans all files; throttle pruning or schedule it
-     after writes/settings changes instead of on every entry when over budget.
-   - `SmilieCache` and `AvatarStatic` already have LruCaches; ensure repeated
-     `SmilieCache.register` on each `BbCodeView` composition is cheap (it uses weak
-     references, but avoid repeated registration checks when the same list is
-     already registered).
+2. **Bound decode work to display requirements.**
+   - `CachedAsyncImage` uses Coil's measured composable constraints, so avatars and
+     small thumbnails do not decode at source resolution. Explicit avatar sizing is
+     retained for the 22–80 dp call sites; data-URL sticker/image decoding keeps its
+     bounded dimension/byte limits, and post/gallery images preserve their existing
+     width-aware requests. Image HTTP streams remain capped at 64 MiB and API JSON
+     reads at 16 MiB.
+   - Data-saving attachment selection resolves the available thumbnail before the
+     image request in `PostCard`, BBCode parsing, and `PostImageBlock`.
 
-4. **Prefer data-saving thumbnails consistently.**
-   - Confirm `dataSavingSafeImageSrc` is used in `PostCard`, `BbCodeView`, and
-     `PostImageBlock` so data-saving mode does not fetch full attachment images
-     before discovering the thumbnail.
+3. **Bound memory and maintenance cost.**
+   - Enabled disk-cache reads are fronted by a bounded byte-weighted LRU; cache hits
+     can avoid repeated file reads while entries remain resident. Writes update
+     known size incrementally, and filesystem size scans/pruning are deferred and
+     throttled off the fetch hot path. Disabling/clearing the cache evicts both disk
+     and memory entries.
+   - Smilie metadata registration is identity-guarded, and rich-content image
+     requests remain deduplicated with bounded drawable/cache state.
 
-## Phase 5 — Network and API efficiency
+**Validation:** no build or tests were run (per request). Editor diagnostics were
+checked for touched files. Verify image dimensions, cache toggling/expiry/eviction,
+repeated disk hits, data-saving attachment thumbnails, and concurrent requests on a
+device before treating performance measurements as confirmed.
 
-1. **Coalesce duplicate requests.**
-   - `CatalogRepository` protects loads with a mutex and memory cache; verify it
-     also coalesces concurrent calls for the same catalog and does not force refresh
-     when cached data is valid.
-   - `AppState.refreshUnread` makes two requests on every session refresh. Combine
-     unread counts in one API/config request if the TuiVoz API supports it; otherwise
-     schedule/cancel duplicate refresh calls and avoid refreshing while another
-     refresh is in flight.
+## Phase 5 — Network and API efficiency (implementation complete; device validation pending)
+
+1. **Avoid duplicate catalog and unread work.**
+   - `CatalogRepository` uses independent mutexes for nodes, smilies, and reactions.
+     Concurrent requests for the same catalog share one load through the in-memory
+     cache; unrelated catalog requests no longer block each other. Forced refreshes
+     still fetch fresh data, and generation checks prevent pre-invalidation loads
+     from repopulating an invalidated cache.
+   - `AppState.refreshUnread` drops overlapping refresh attempts while either unread
+     request is active. This keeps the existing separate endpoints and current count
+     behavior while avoiding a second duplicate pair of network calls.
 
 2. **Reuse thread page data already in RAM.**
-   - `PageRamCache` already stores thread/posts payloads. Verify thread navigation
-     and page swaps pop from memory before network, including after returning from
-     WebView/deep links.
-   - Avoid invalidating all pages on unrelated post reactions/bookmarks; keep
-     targeted invalidation.
+   - `TuiVozApi.thread` and `threadPosts` return `PageRamCache` entries before making
+     network calls unless explicitly forced. Cache keys include host, account, thread,
+     and page; mutation paths retain targeted thread/post invalidation.
+   - `PageRamCache.patchThread` mutates only the cached thread object fields rather
+     than serializing and reparsing the entire JSON tree. Cached merged thread/post
+     payloads are reused until either payload changes.
 
-3. **Avoid unnecessary JSON parsing.**
-   - `PageRamCache.getThread` rebuilds a new `JSONObject` when merging late posts.
-     Cache the merged result until one side changes to avoid repeated copies during
-     scroll/recomposition.
-   - `TuiVozApi.request` parses every response as `JSONObject`; keep response caps
-     and avoid reading the full body into a second string when already parsing.
+3. **Bound and streamline API responses.**
+   - API response reading retains the existing 16 Mi-character cap and the current
+     JSON/error response contract. JSON parsing still requires a response string
+     because Android `org.json` has no streaming parser; the cap remains the safety
+     boundary rather than introducing a second parser/dependency.
 
-4. **Cancel stale requests.**
-   - Screen loads already use `LaunchedEffect` keys. Check coroutine cancellation
-     paths around image downloads, `SmilieCache.prefetch`, and update checks so
-     closing a screen/WebView stops pending work rather than completing and
-     discarding it.
+4. **Cancel stale API requests.**
+   - `TuiVozApi.request` now uses OkHttp's asynchronous call API and binds coroutine
+     cancellation to `Call.cancel()`. This cancels in-flight screen/API traffic when
+     its calling coroutine is cancelled instead of blocking an IO thread until the
+     response completes.
+   - Smilie prefetch is already queue-bounded and runs on a dedicated executor;
+     update checks/downloads preserve coroutine cancellation at their suspending
+     boundary. These background operations are not screen-owned once queued, so they
+     are intentionally not cancelled merely because a picker/screen closes.
 
-## Phase 6 — WebView and editor
+**Validation:** no build or tests were run (per request). Editor diagnostics were
+checked for changed Phase 5 files. Verify simultaneous catalog loads, unread refresh
+bursts, thread cache invalidation/merge behavior, and cancellation of slow API calls
+on device before treating performance measurements as confirmed.
 
-1. **WebView lifecycle.**
-   - `BaseWebViewScreen` destroys on dispose; keep this. Add `onPause`/`onResume`
-     handling for offscreen/backgrounded WebViews so they stop loading when hidden.
-   - `IsolatedWebView` is intentionally storage-free for post media. Ensure the last
-     embed's teardown does not perform expensive WebView database cleanup on every
-     post scroll; keep it only when the last embed closes.
+## Phase 6 — WebView and editor (implementation complete; device validation pending)
 
-2. **Visual editor input path.**
-   - `EditorVisual` loads images through its own client and rebuilds `Spanned`
-     content when `bbcode`, smilies, attachments, proxy, or palette change.
-     Cache built visual spans by a content key and avoid rebuilding when only
-     selection/cursor changes.
-   - Keep `visualBitmapCache` eviction when the last editor closes; add a decoded
-     size cap for large inline attachments to prevent scroll jank while typing.
-   - `Editor.kt` runs two text-sync effects (`fieldState` snapshot and `value`
-     effect). Ensure one source of truth prevents duplicate `onValueChange` and
-     history updates while typing.
+1. **WebView lifecycle and cleanup.**
+   - `BaseWebViewScreen` still destroys its WebView on disposal and now pauses it
+     while its navigation entry is hidden or the host lifecycle is not resumed.
+     Hidden WebViews stop in-flight loading and resume only when their screen is
+     active again.
+   - `IsolatedWebView` preserves its storage isolation and last-instance settings
+     restoration. Removed global `WebViewDatabase` HTTP-auth cleanup from every
+     last-embed teardown; per-embed destruction still stops loading, clears its
+     view state/cache, and releases the storage lock.
+   - Session profile preparation/capture remains tied to opening and page-finished
+     events because cookie and localStorage persistence must remain correct across
+     account and guest transitions.
+
+2. **Visual editor input and bitmap bounds.**
+   - `VisualEditor.emitVisual` compares serialized BBCode with its last emitted value
+     before calling `onValueChange`, so duplicate text-watcher/content callbacks do
+     not emit identical edits. `Editor.kt` also guards explicit editor operations,
+     undo/redo, and visual-editor synchronization against duplicate callbacks while
+     retaining the existing field-state snapshot and external-value synchronization.
+   - Inline editor image downloads are capped at 16 MiB (including data URLs),
+     decoded images remain limited to 1280 px on the longest side, and decoded
+     images larger than 48 MiB are rejected by `ImageCodec`. The shared visual bitmap
+     LRU still evicts when the last visual editor closes.
+   - Visual `Spanned` content is rebuilt only when the BBCode, smilie catalog,
+     attachments, image-proxy setting, or palette changes; selection-only and cursor
+     updates retain the existing spans.
 
 3. **Dialogs and pickers.**
-   - `SmiliePickerDialog` and `StickerPickerDialog` use lazy grids. Keep prefetch
-     bounded and do not start prefetch until the grid is actually visible; avoid
-     loading every smilie when the dialog opens.
-   - `StickerManagerScreen` lists albums/images in scrollable columns; switch
-     large grids to lazy grids with keys.
+   - Smilie prefetch now starts only after the lazy grid has visible items and is
+     limited to the currently visible prefix; `SmilieCache` keeps its existing
+     bounded queue. Sticker picker remains lazy, and sticker album-editor images
+     remain in a keyed lazy grid. Album and image counts are already capped by
+     `StickerRules` (`MAX_ALBUMS`/`MAX_IMAGES`), so replacing the remaining small
+     action-button `FlowRow` is unnecessary.
+
+**Validation:** no build or tests were run (per request). Editor diagnostics were
+checked on touched files. Device validation remains needed for background/foreground
+and nested-screen WebView behavior, embed teardown with multiple simultaneous
+embeds, edit/undo/redo emission and history, large inline images, visible-only
+smilie prefetch, and large sticker-album editing.
 
 ## Phase 7 — CI and regression workflow
 
 - Keep the normal release workflows producing signed APKs; do not add a Baseline
   Profile workflow, profile producer module, or `profileinstaller`.
+- The existing `android-debug.yml` push trigger currently runs only for changes
+  under `TuiVozAndroid/app/**`; its `workflow_dispatch` remains available for
+  manual runs. To make R8 coverage meaningful, include
+  `TuiVozAndroid/app/proguard-rules.pro`, `TuiVozAndroid/app/build.gradle.kts`,
+  and the shared Gradle files in the trigger paths (or rely on the manual
+  dispatch for build-file/keep-rule changes), otherwise those changes do not
+  produce a checked APK automatically.
 - Add a lightweight performance/smoke check only if it runs reliably headless:
   build release, launch on emulator, exercise Home → Forum → Thread → Search →
   Settings, capture `am start -W` timing and `dumpsys meminfo`/`gfxinfo`, and fail
@@ -265,18 +309,23 @@ reintroduce profile generation or app semantics/test-tag requirements.
 ## Priority order
 
 1. Startup cleanup deferral + root/selectors recomposition.
-2. Lazy list rows in Home, Forum, Lists, Search, DM, Alerts, User.
-3. Shared HTTP client and sized image requests.
-4. BbCodeView parse cache and duplicate gallery parse removal.
-5. PostTextView layout-repair guard.
-6. WebView/editor lifecycle polish.
-7. CI measurement/smoke check.
+2. Keyed lazy list/grid rows in Home, Forum, Lists, Search, DM, Alerts, User,
+   Sticker Manager, plus capped HeaderMenus previews.
+3. Shared HTTP client and sized image requests (including `CachedAsyncImage`,
+   `Avatar`, `TvImage`, and `ContentCache` memory/scan throttling).
+4. Global BbCodeView parse/gallery cache and duplicate gallery parse removal.
+5. PostTextView layout-repair guard and `onGloballyPositioned` screenshot-bound
+   overhead.
+6. WebView/editor lifecycle polish and singleton editor input emits.
+7. CI measurement/smoke check, including build/keep-rule trigger paths.
 
 ## Definition of done
 
 - Release app starts without legacy cleanup/filesystem scans on the normal path.
-- No screen renders unbounded lists inside a single compose item.
-- Image requests declare display size and reuse shared HTTP connections.
+- No screen renders unbounded lists inside a single compose item, including
+  header menus and sticker manager collections.
+- Image requests declare display size and reuse shared HTTP connections; enabled
+  disk-cache hits do not require a full-file memory allocation on every load.
 - Repeated post scrolling does not reparse the same HTML or trigger layout repair
   loops.
 - Data/cache/WebView memory stays bounded during stress journeys.
