@@ -5,7 +5,9 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'TuiVozAndroid/app/**'
+      - '**'
+      - '!**.md'
+      - '!.github/**'
 
 jobs:
   release:
