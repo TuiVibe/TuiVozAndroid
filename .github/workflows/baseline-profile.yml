@@ -50,6 +50,8 @@ jobs:
           path: |
             baselineprofile/build/reports/androidTests/connected/nonMinifiedRelease
             baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease
+            baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease/**/baseline-ui-dump.xml
+            baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease/**/baseline-ui.png
           if-no-files-found: warn
 
       - name: Commit generated profiles

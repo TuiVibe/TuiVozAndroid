@@ -9,6 +9,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.app.Instrumentation
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -20,12 +22,12 @@ class BaselineProfileGenerator {
         packageName = "app.tuivoz",
         includeInStartupProfile = true
     ) {
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrument)
         device.pressHome()
         startActivityAndWait()
         if (device.wait(Until.hasObject(By.text("Thiết lập TuiVoz")), 5_000)) {
             val hostField = device.findObject(By.clazz("android.widget.EditText"))
-                ?: device.findObject(By.text("Link TuiVoz"))
                 ?: error("First-run host field was not found")
             hostField.click()
             hostField.text = "https://tuivoz.vercel.app"
@@ -33,10 +35,19 @@ class BaselineProfileGenerator {
             val save = device.findObject(By.text("Lưu và tiếp tục"))
                 ?: error("First-run save button was not found")
             save.click()
-            device.wait(Until.hasObject(By.text("Diễn đàn")), 20_000)
+        } else if (!device.wait(Until.hasObject(By.text("Diễn đàn")), 10_000)) {
+            dumpUi(instrument)
+            val hostField = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10_000)
+                ?: error("Neither first-run setup nor Home loaded")
+            hostField.click()
+            hostField.text = "https://tuivoz.vercel.app"
+            device.pressBack()
+            requireNotNull(device.findObject(By.text("Lưu và tiếp tục"))) {
+                "First-run save button was not found"
+            }.click()
         }
 
-        requireTrue("Home failed to load", device.wait(Until.hasObject(By.text("Diễn đàn")), 20_000))
+        requireTrue("Home failed to load", device.wait(Until.hasObject(By.text("Diễn đàn")), 30_000))
         device.waitForIdle(5_000)
         device.swipe(540, 1600, 540, 620, 12)
         device.waitForIdle(2_000)
@@ -128,5 +139,21 @@ class BaselineProfileGenerator {
 
     private fun requireTrue(message: String, condition: Boolean) {
         check(condition) { message }
+    }
+
+    private fun dumpUi(instrumentation: Instrumentation) {
+        try {
+            val dir = instrumentation.targetContext.getExternalFilesDir(null)
+                ?: instrumentation.context.getExternalFilesDir(null)
+                ?: instrumentation.targetContext.filesDir
+            dir.mkdirs()
+            instrumentation.uiAutomation.executeShellCommand("uiautomator dump /sdcard/baseline-ui-dump.xml").close()
+            File(dir, "baseline-ui-dump.xml").writeText(
+                instrumentation.uiAutomation.executeShellCommand("cat /sdcard/baseline-ui-dump.xml").use { it.readText() }
+            )
+            instrumentation.uiAutomation.executeShellCommand("screencap -p /sdcard/baseline-ui.png").close()
+            instrumentation.uiAutomation.executeShellCommand("cp /sdcard/baseline-ui.png ${dir.absolutePath}/baseline-ui.png").close()
+        } catch (_: Exception) {
+        }
     }
 }
