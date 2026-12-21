@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -155,19 +156,22 @@ fun ForumScreen(
                     if (orderedThreads.isEmpty() && !loading) EmptyBox("Chưa có chủ đề nào.")
                 }
             }
-            items(orderedThreads, key = { it.threadId }, contentType = { "thread" }) { thread ->
+            itemsIndexed(orderedThreads, key = { _, thread -> thread.threadId }, contentType = { _, _ -> "thread" }) { index, thread ->
                 val filter = FilterEngine.matchingFilter(filters, "threads", thread, null, "/f/$nodeId")
-                FilteredContent(filter = filter, noun = "chủ đề") {
-                    ThreadRow(
-                        thread = thread,
-                        sticky = thread.sticky,
-                        showForum = isSearchForum,
-                        onClick = { onOpenThread(thread.threadId, 1) },
-                        onOpenPage = onOpenThread,
-                        onOpenUnread = onOpenUnread,
-                        onUserClick = onOpenUser,
-                        onOpenConversation = onOpenConversation
-                    )
+                Column {
+                    FilteredContent(filter = filter, noun = "chủ đề") {
+                        ThreadRow(
+                            thread = thread,
+                            sticky = thread.sticky,
+                            showForum = isSearchForum,
+                            onClick = { onOpenThread(thread.threadId, 1) },
+                            onOpenPage = onOpenThread,
+                            onOpenUnread = onOpenUnread,
+                            onUserClick = onOpenUser,
+                            onOpenConversation = onOpenConversation
+                        )
+                    }
+                    if (index != orderedThreads.lastIndex) DividerLine()
                 }
             }
             item {
