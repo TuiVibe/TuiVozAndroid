@@ -288,7 +288,66 @@ internal fun preparePostHtml(html: String?, bbcode: String?, apiBase: String): S
     val raw = html?.takeIf { it.isNotBlank() } ?: BbCode.fallbackHtml(bbcode.orEmpty())
     val normalized = normalizeHtml(raw, apiBase)
     val restored = restoreSpoilersHtml(normalized, bbcode.orEmpty())
-    return applyBbcodeImageSizes(restored, bbcode.orEmpty())
+    val withQuoteLinks = restoreQuoteLinksHtml(restored, bbcode.orEmpty())
+    return applyBbcodeImageSizes(withQuoteLinks, bbcode.orEmpty())
+}
+
+private data class QuoteLinkMeta(val name: String, val postId: Long)
+
+/**
+ * Mirrors TuiVoz web `restoreQuoteLinks`: XenForo's `message_parsed` drops the
+ * `post:` target from `[QUOTE="name, post: id"]`, so rebuild the source link
+ * from the raw BBCode and prepend it to the matching blockquote.
+ */
+private fun restoreQuoteLinksHtml(html: String, bbcode: String): String {
+    if (bbcode.isBlank() || html.isBlank()) return html
+    if (!bbcode.contains("[quote", ignoreCase = true)) return html
+    if (!html.contains("xfBb-quote", ignoreCase = true)) return html
+
+    val source = quoteCodeBlockRe.replace(bbcode, "")
+    val metas = quoteBbcodeRe.findAll(source).map { match ->
+        val raw = match.groupValues[1].trim().trim('"', '\'')
+        val postId = quotePostIdRe.find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+        val name = raw.split(quoteAuthorSplitRe).firstOrNull().orEmpty().trim()
+        QuoteLinkMeta(name, postId)
+    }.toList()
+    if (metas.none { it.postId > 0L }) return html
+
+    val out = StringBuilder(html.length + 128)
+    var last = 0
+    var quoteIndex = 0
+    var changed = false
+    for (match in blockquoteOpenRe.findAll(html)) {
+        val openTag = match.value
+        if (!attrValue(openTag, "class").contains("xfBb-quote", ignoreCase = true)) continue
+        if (quoteIndex >= metas.size) break
+        val meta = metas[quoteIndex++]
+        val dataName = attrValue(openTag, "data-name")
+        if (meta.postId <= 0L || meta.name != dataName) continue
+        val insertAt = match.range.last + 1
+        if (hasQuoteSourceLink(html, insertAt)) continue
+        out.append(html, last, insertAt)
+        out.append("<a class=\"quote-source\" href=\"/p/")
+            .append(meta.postId)
+            .append("/\">")
+            .append(htmlEscape(meta.name))
+            .append(" đã viết: ↑</a>")
+        last = insertAt
+        changed = true
+    }
+    if (!changed) return html
+    out.append(html, last, html.length)
+    return out.toString()
+}
+
+private fun hasQuoteSourceLink(html: String, start: Int): Boolean {
+    var i = start
+    while (i < html.length && html[i].isWhitespace()) i++
+    if (!html.startsWith("<a", i, ignoreCase = true)) return false
+    val end = html.indexOf('>', i)
+    if (end < 0) return false
+    val attrs = html.substring(i + 2, end)
+    return attrs.contains("quote-source", ignoreCase = true)
 }
 
 private class HtmlImageGetter(
@@ -551,6 +610,10 @@ private val anchorOpenSpaceRe = Regex("(<a\\b[^>]*>)\\s+")
 private val anchorCloseSpaceRe = Regex("\\s+(</a>)")
 private val blockOpenSpaceRe = Regex(">\\s+<(?=/?(?:div|p|br|blockquote|table|tbody|tr|td|ul|ol|li|h[1-6])\\b)", RegexOption.IGNORE_CASE)
 private val blockTagSpaceRe = Regex("(<(?:div|p|blockquote|table|tbody|tr|td|ul|ol|li|h[1-6])\\b[^>]*>)\\s+", RegexOption.IGNORE_CASE)
+private val quoteCodeBlockRe = Regex("\\[(code|php|html)(?:=[^\\]]*)?\\][\\s\\S]*?\\[/\\1\\]", RegexOption.IGNORE_CASE)
+private val quoteBbcodeRe = Regex("\\[quote(?:=([^\\]]*))?\\]", RegexOption.IGNORE_CASE)
+private val quotePostIdRe = Regex(",\\s*post:\\s*(\\d+)", RegexOption.IGNORE_CASE)
+private val blockquoteOpenRe = Regex("<blockquote\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val quoteSourceRe = Regex("^\\s*<a\\b([^>]*)>([\\s\\S]*?)</a>\\s*", RegexOption.IGNORE_CASE)
 private val flickrHostRe = Regex("^(?:live\\.staticflickr\\.com|staticflickr\\.com|farm(?:[1-6]|[89])\\.staticflickr\\.com)$")
 private val attrReCache = ConcurrentHashMap<String, Regex>()
@@ -2252,6 +2315,8 @@ private fun HtmlTextView(
         modifier = modifier.fillMaxWidth(),
         factory = { ctx ->
             PostTextView(ctx).apply {
+                setTextIsSelectable(true)
+                setCursorVisible(false)
                 setTextColor(textColor)
                 textSize = fontSizeSp
                 movementMethod = LinkMovementMethod.getInstance()
@@ -2279,7 +2344,7 @@ private fun HtmlTextView(
                     Html.fromHtml(androidHtml, Html.FROM_HTML_MODE_LEGACY)
                 }
                 view.renderedKey = renderKey
-                view.setText(styleLinks(parsed, linkColor, openLink))
+                view.setText(styleLinks(parsed, linkColor, openLink), TextView.BufferType.SPANNABLE)
                 view.requestLayout()
             }
             render()
@@ -2327,7 +2392,7 @@ private class PostTextView(context: Context) : TextView(context) {
         super.onMeasure(exact, heightMeasureSpec)
         if (!repairing && layoutMismatch(measuredWidth)) {
             repairing = true
-            setText(text)
+            setText(text, TextView.BufferType.SPANNABLE)
             super.onMeasure(exact, heightMeasureSpec)
             repairing = false
         }
