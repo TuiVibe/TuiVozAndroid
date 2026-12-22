@@ -28,6 +28,7 @@ class AppGraph(context: Context) {
     val secure = SecureSessionStore(context)
     val webProfiles = WebProfileStore(context)
     val settings = SettingsStore(context)
+    val readingPosition = ReadingPositionStore(prefs)
     val contentCache = app.tuivoz.cache.ContentCache(context)
     val networkClients = NetworkClients()
     val pageCache = PageRamCache(settings.settings.value.ramPages)

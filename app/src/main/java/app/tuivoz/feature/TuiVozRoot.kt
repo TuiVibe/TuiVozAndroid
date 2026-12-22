@@ -1,4 +1,4 @@
-/** Compose root: OAuth handling, chrome, navigation stack, screen routing. */
+onOpenPage: NOT FOUND openThreadUnread: NOT FOUND openThreadPage: NOT FOUND openThread: applied /** Compose root: OAuth handling, chrome, navigation stack, screen routing. */
 package app.tuivoz.feature
 
 import android.net.Uri
@@ -84,6 +84,7 @@ import app.tuivoz.ui.components.openUrl
 import app.tuivoz.ui.components.rememberDataSavingState
 import app.tuivoz.ui.components.toast
 import app.tuivoz.ui.components.tvColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
@@ -104,24 +105,63 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     var searchMenuOpen by remember { mutableStateOf(false) }
     var threadForums by remember { mutableStateOf<Map<Long, ForumCrumb>>(emptyMap()) }
     var baseUrlConfigured by remember { mutableStateOf(graph.prefs.hasBaseUrl) }
-    val entryIds = remember { AtomicLong(2L) }
-    var stack by remember { mutableStateOf(listOf(NavEntry(1L, Screen.Home))) }
-    var shownEntry by remember { mutableStateOf(NavEntry(1L, Screen.Home)) }
+    val initialResume = remember {
+        if (!graph.prefs.hasBaseUrl) null else {
+            val s = graph.settings.settings.value
+            graph.readingPosition.launchResume(
+                auto = s.resumeThreadMode == "on",
+                hint = s.resumeThreadMode == "off" && s.resumeThreadHint,
+                baseUrl = graph.prefs.baseUrl
+            )
+        }
+    }
+    val entryIds = remember { AtomicLong(if (initialResume?.auto == true) 3L else 2L) }
+    var stack by remember {
+        val autoResume = initialResume?.takeIf { it.auto }
+        mutableStateOf(
+            if (autoResume != null) {
+                listOf(
+                    NavEntry(1L, Screen.Home),
+                    NavEntry(2L, Screen.ThreadDetail(
+                        autoResume.position.threadId,
+                        autoResume.position.page,
+                        autoResume.position.postId,
+                        resumeScrollOffset = autoResume.position.scrollOffset
+                    ))
+                )
+            } else {
+                listOf(NavEntry(1L, Screen.Home))
+            }
+        )
+    }
+    var shownEntry by remember { mutableStateOf(stack.last()) }
+    var resumeHint by remember { mutableStateOf(initialResume?.takeIf { !it.auto }?.position) }
     var readyEntryId by remember { mutableStateOf(0L) }
     var readyGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
-    val push: (Screen) -> Unit = { stack = stack + NavEntry(entryIds.getAndIncrement(), it) }
+    val push: (Screen) -> Unit = { screen ->
+        resumeHint = null
+        if (screen !is Screen.ThreadDetail) graph.readingPosition.clearAll()
+        stack = stack + NavEntry(entryIds.getAndIncrement(), screen)
+    }
     val pop: () -> Unit = {
         if (stack.size > 1) {
+            if (stack.last().screen is Screen.ThreadDetail) graph.readingPosition.clearAll()
             val next = stack.dropLast(1)
             stack = next
             shownEntry = next.last()
         }
     }
-    val replace: (Screen) -> Unit = { stack = stack.dropLast(1) + NavEntry(entryIds.getAndIncrement(), it) }
-    val reset: (Screen) -> Unit = {
-        stack = listOf(NavEntry(entryIds.getAndIncrement(), it))
+    val replace: (Screen) -> Unit = { screen ->
+        resumeHint = null
+        graph.readingPosition.clearAll()
+        stack = stack.dropLast(1) + NavEntry(entryIds.getAndIncrement(), screen)
+    }
+    val reset: (Screen) -> Unit = { screen ->
+        graph.readingPosition.clearAll()
+        resumeHint = null
+        stack = listOf(NavEntry(entryIds.getAndIncrement(), screen))
     }
     var previousEntryIds by remember { mutableStateOf(emptySet<Long>()) }
     LaunchedEffect(stack, shownEntry.id) {
@@ -130,9 +170,39 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
         (previousEntryIds - active).forEach { stateHolder.removeState(it) }
         previousEntryIds = active
     }
-
     LaunchedEffect(Unit) {
         graph.appState.refresh(silent = true)
+    }
+
+    LaunchedEffect(resumeHint) {
+        val hint = resumeHint ?: return@LaunchedEffect
+        delay(2000)
+        if (resumeHint == hint) resumeHint = null
+    }
+
+    LaunchedEffect(settings.resumeThreadMode, settings.resumeThreadHint) {
+        if (settings.resumeThreadMode == "on" || !settings.resumeThreadHint) resumeHint = null
+    }
+
+    LaunchedEffect(deepLink.value, session.loaded, baseUrlConfigured) {
+        val uri = deepLink.value ?: return@LaunchedEffect
+        if (!baseUrlConfigured || !session.loaded) return@LaunchedEffect
+        deepLink.value = null
+        resumeHint = null
+        try {
+            when (val target = resolveNavTarget(graph.api, uri.toString())) {
+                is NavTarget.InApp -> push(target.screen)
+                is NavTarget.External -> openUrl(context, target.url)
+                is NavTarget.Login -> {
+                    loginError = null
+                    if (session.loggedIn) loginOverlay = true else guestMode = false
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            toast(context, e.message ?: "Không mở được liên kết.")
+        }
     }
 
     LaunchedEffect(baseUrlConfigured && session.loaded && readyEntryId != 0L) {
@@ -175,6 +245,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 guestMode = false
                 loginOverlay = false
                 val home = NavEntry(1L, Screen.Home)
+                graph.readingPosition.clearAll()
                 stack = listOf(home)
                 shownEntry = home
                 toast(context, "Đăng nhập thành công.")
@@ -252,6 +323,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     }
 
     val linkHandler: (String) -> Unit = { url ->
+        resumeHint = null
         scope.launch {
             try {
                 when (val target = resolveNavTarget(graph.api, url)) {
@@ -288,25 +360,6 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     LaunchedEffect(topEntry.id, readyEntryId) {
         if (readyEntryId == topEntry.id && shownEntry.id != topEntry.id) {
             shownEntry = topEntry
-        }
-    }
-    LaunchedEffect(deepLink.value, session.loaded, baseUrlConfigured) {
-        val uri = deepLink.value ?: return@LaunchedEffect
-        if (!baseUrlConfigured || !session.loaded) return@LaunchedEffect
-        deepLink.value = null
-        try {
-            when (val target = resolveNavTarget(graph.api, uri.toString())) {
-                is NavTarget.InApp -> push(target.screen)
-                is NavTarget.External -> openUrl(context, target.url)
-                is NavTarget.Login -> {
-                    loginError = null
-                    if (session.loggedIn) loginOverlay = true else guestMode = false
-                }
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            toast(context, e.message ?: "Không mở được liên kết.")
         }
     }
     LaunchedEffect(dataSaving, settings.dataSaving) {
@@ -482,6 +535,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                 try {
                                     graph.appState.switchAccount(acc.userId)
                                     val home = NavEntry(1L, Screen.Home)
+                                    graph.readingPosition.clearAll()
                                     stack = listOf(home)
                                     shownEntry = home
                                     toast(context, "Đã chuyển sang ${acc.username}")
@@ -499,6 +553,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                     guestMode = true
                                     loginOverlay = false
                                     val home = NavEntry(1L, Screen.Home)
+                                    graph.readingPosition.clearAll()
                                     stack = listOf(home)
                                     shownEntry = home
                                 }
@@ -518,6 +573,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                     guestMode = true
                                     loginOverlay = false
                                     val home = NavEntry(1L, Screen.Home)
+                                    graph.readingPosition.clearAll()
                                     stack = listOf(home)
                                     shownEntry = home
                                     toast(context, "Đã đăng xuất")
@@ -657,7 +713,11 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                             initialPage = screen.page,
                                             focusPostId = screen.focusPostId,
                                             initialUnread = screen.unread,
+                                            resumeScrollOffset = screen.resumeScrollOffset,
                                             onBack = pop,
+                                            onReadingPosition = { page, postId, scrollOffset ->
+                                                graph.readingPosition.update(screen.threadId, page, postId, scrollOffset)
+                                            },
                                             onOpenPage = { page -> push(Screen.ThreadDetail(screen.threadId, page)) },
                                             onOpenUser = openUser,
                                             onOpenConversation = openConversation,
@@ -844,6 +904,49 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
             }
         }
         UpdateBadgeOverlay(graph = graph, topPadding = 8.dp)
+        resumeHint?.let { hint ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .fillMaxWidth()
+                    .background(tv.contentBg, RoundedCornerShape(6.dp))
+                    .border(1.dp, tv.border, RoundedCornerShape(6.dp))
+                    .clickable {
+                        resumeHint = null
+                        push(Screen.ThreadDetail(
+                            hint.threadId,
+                            hint.page,
+                            hint.postId,
+                            resumeScrollOffset = hint.scrollOffset
+                        ))
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        "Xem tiếp thread đã xem",
+                        color = tv.text,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "✕",
+                        color = tv.dimmed,
+                        fontSize = 16.sp,
+                        modifier = Modifier
+                            .clickable {
+                                resumeHint = null
+                            }
+                            .padding(start = 12.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

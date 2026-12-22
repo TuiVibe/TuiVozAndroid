@@ -230,13 +230,13 @@ fun uiSp(value: Int) = (value * LocalUiScale.current).sp
 
 /** Keeps a list's scroll position across back navigation and resets it when [resetKey] changes. */
 @Composable
-fun rememberRestorableListState(ready: Boolean, resetKey: String = ""): LazyListState {
+fun rememberRestorableListState(ready: Boolean, resetKey: String = "", restore: Boolean = true): LazyListState {
     val state = rememberLazyListState()
     var savedIndex by rememberSaveable { mutableStateOf(0) }
     var savedOffset by rememberSaveable { mutableStateOf(0) }
     var savedResetKey by rememberSaveable { mutableStateOf(resetKey) }
     var restored by remember { mutableStateOf(false) }
-    LaunchedEffect(state, ready, resetKey) {
+    LaunchedEffect(state, ready, resetKey, restore) {
         if (!ready) return@LaunchedEffect
         if (savedResetKey != resetKey) {
             savedResetKey = resetKey
@@ -246,7 +246,7 @@ fun rememberRestorableListState(ready: Boolean, resetKey: String = ""): LazyList
             try { state.scrollToItem(0) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         } else if (!restored) {
             restored = true
-            if (savedIndex > 0 || savedOffset > 0) {
+            if (restore && (savedIndex > 0 || savedOffset > 0)) {
                 try {
                     state.scrollToItem(savedIndex.coerceAtLeast(0), savedOffset.coerceAtLeast(0))
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { }

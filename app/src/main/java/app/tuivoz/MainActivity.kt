@@ -48,6 +48,11 @@ class MainActivity : ComponentActivity() {
         TuiVozApp.graph.updater.onResume(this)
     }
 
+    override fun onStop() {
+        if (!isChangingConfigurations) TuiVozApp.graph.readingPosition.persist()
+        super.onStop()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideNavigationBar()

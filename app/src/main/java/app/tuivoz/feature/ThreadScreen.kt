@@ -72,6 +72,7 @@ import app.tuivoz.ui.components.EmptyBox
 import app.tuivoz.ui.components.ErrorBox
 import app.tuivoz.ui.components.FilteredContent
 import app.tuivoz.ui.components.LoadingBox
+import app.tuivoz.ui.components.LocalScreenActive
 import app.tuivoz.ui.components.PaginationBar
 import app.tuivoz.ui.components.PostCard
 import app.tuivoz.ui.components.RichEditor
@@ -91,13 +92,15 @@ fun ThreadScreen(
     initialPage: Int = 1,
     focusPostId: Long? = null,
     initialUnread: Boolean = false,
+    resumeScrollOffset: Int = 0,
     onBack: () -> Unit,
     onOpenPage: (Int) -> Unit,
     onOpenUser: (Long) -> Unit,
     onOpenConversation: (Long) -> Unit = {},
     onOpenForum: (Long, String) -> Unit,
     onOpenHome: () -> Unit = {},
-    onForumInfo: (Long, String) -> Unit = { _, _ -> }
+    onForumInfo: (Long, String) -> Unit = { _, _ -> },
+    onReadingPosition: (Int, Long, Int) -> Unit = { _, _, _ -> }
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -111,6 +114,7 @@ fun ThreadScreen(
     val infiniteScroll = rememberInfiniteScroll()
     val reactorNames = rememberReactorNames()
     val anonHideReply = rememberAnonHideReply()
+    val screenActive = LocalScreenActive.current
 
     var thread by remember { mutableStateOf<Thread?>(null) }
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
@@ -158,7 +162,8 @@ fun ThreadScreen(
     var showDeleteThread by remember { mutableStateOf(false) }
     val listState = rememberRestorableListState(
         ready = thread != null && posts.isNotEmpty(),
-        resetKey = "thread-$threadId"
+        resetKey = "thread-$threadId",
+        restore = focusPostId == null && !initialUnread
     )
     val sentinelVisible by remember(listState) {
         derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == "infinite-sentinel" } }
@@ -245,6 +250,14 @@ fun ThreadScreen(
         }
     }
 
+    LaunchedEffect(threadId) {
+        appliedFocusId = 0L
+        page = initialPage
+        pageRequest = initialPage
+        localFocusId = 0L
+        unreadResolved = !initialUnread
+    }
+
     LaunchedEffect(threadId, pageRequest, reload) {
         loading = true
         error = null
@@ -299,14 +312,14 @@ fun ThreadScreen(
                     warnings = w.objList("warnings")
                 } catch (_: Exception) { }
             }
-            if (effectiveFocus != null && pageRequest == 1 && page == 1 && list.none { it.postId == effectiveFocus } && pg.lastPage > 1) {
+            if (effectiveFocus != null && list.none { it.postId == effectiveFocus } && pg.lastPage > 1) {
                 try {
                     val postRes = graph.api.post(effectiveFocus)
                     val postObj = postRes.obj("post") ?: postRes
                     val position = postObj.int("position")
                     val perPage = pg.perPage.takeIf { it > 0 } ?: 20
                     val targetPage = (position / perPage) + 1
-                    if (targetPage in 2..pg.lastPage) {
+                    if (targetPage in 1..pg.lastPage && targetPage != pageRequest) {
                         page = targetPage
                         pageRequest = targetPage
                         reload++
@@ -337,15 +350,41 @@ fun ThreadScreen(
         }
     }
 
-    LaunchedEffect(posts, effectiveFocus) {
+    LaunchedEffect(posts, effectiveFocus, listState) {
         val focus = effectiveFocus ?: return@LaunchedEffect
         if (posts.isEmpty()) return@LaunchedEffect
         if (appliedFocusId == focus) return@LaunchedEffect
         val index = posts.indexOfFirst { it.postId == focus }
         if (index >= 0) {
-            try { listState.animateScrollToItem(index + 1) } catch (_: Exception) { }
-            appliedFocusId = focus
+            withFrameNanos { }
+            try {
+                listState.scrollToItem(index + 1, resumeScrollOffset)
+                appliedFocusId = focus
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(context, e.message ?: "Không khôi phục được vị trí bài viết.")
+            }
         }
+    }
+
+    LaunchedEffect(posts, pagination.perPage, threadId, screenActive, effectiveFocus, appliedFocusId) {
+        if (!screenActive || posts.isEmpty()) return@LaunchedEffect
+        if (effectiveFocus != null && appliedFocusId != effectiveFocus) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            val first = visible.firstOrNull { it.key is Long }
+            val postId = first?.key as? Long ?: return@snapshotFlow null
+            val post = posts.firstOrNull { it.postId == postId } ?: return@snapshotFlow null
+            val perPage = pagination.perPage.takeIf { it > 0 } ?: 20
+            val postPage = if (post.position >= 0) (post.position / perPage) + 1 else page
+            Triple(postPage, postId, -first.offset)
+        }
+            .distinctUntilChanged()
+            .collect { value ->
+                if (value != null) onReadingPosition(value.first, value.second, value.third)
+            }
     }
 
     LaunchedEffect(reactorNames) {

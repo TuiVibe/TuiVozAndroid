@@ -60,6 +60,8 @@ class SettingsStore(context: Context) {
     fun setAnonMode(mode: String) = update { it.copy(anonMode = mode) }
     fun setAnonMimic(m: AnonMimic?) = update { it.copy(anonMimic = m) }
     fun setAnonHideReply(v: Boolean) = update { it.copy(anonHideReply = v) }
+    fun setResumeThreadMode(mode: String) = update { it.copy(resumeThreadMode = mode.takeIf { m -> m in SettingsDefaults.RESUME_THREAD_MODES } ?: "off") }
+    fun setResumeThreadHint(v: Boolean) = update { it.copy(resumeThreadHint = v) }
     fun setUpdateCheckEnabled(v: Boolean) = update { it.copy(updateCheckEnabled = v) }
     fun setUpdateCheckIntervalHours(hours: Int) = update {
         it.copy(

@@ -53,6 +53,8 @@ data class AppSettings(
     val anonMode: String = "off",
     val anonMimic: AnonMimic? = null,
     val anonHideReply: Boolean = false,
+    val resumeThreadMode: String = "off",
+    val resumeThreadHint: Boolean = true,
     val updateCheckEnabled: Boolean = true,
     val updateCheckIntervalHours: Int = 24
 )
@@ -108,6 +110,8 @@ object SettingsDefaults {
     val SCROLL_LABELS = linkedMapOf("on" to "Bật", "manual" to "Kích hoạt theo người dùng yêu cầu", "off" to "Tắt")
     val ANON_MODES = listOf("off", "hide", "mimic")
     val ANON_LABELS = linkedMapOf("off" to "Tắt", "hide" to "Bật", "mimic" to "Tự chọn")
+    val RESUME_THREAD_MODES = listOf("off", "on")
+    val RESUME_THREAD_LABELS = linkedMapOf("off" to "Tắt", "on" to "Bật")
     const val UPDATE_CHECK_INTERVAL_DEFAULT = 24
     val UPDATE_CHECK_INTERVALS = listOf(6, 12, 24, 72, 168)
     val UPDATE_CHECK_INTERVAL_LABELS = linkedMapOf(
@@ -196,6 +200,8 @@ object SettingsDefaults {
             anonMode = raw.str("anonMode").takeIf { it in ANON_MODES } ?: base.anonMode,
             anonMimic = normalizeMimic(raw.obj("anonMimic")),
             anonHideReply = raw.bool("anonHideReply"),
+            resumeThreadMode = raw.str("resumeThreadMode").takeIf { it in RESUME_THREAD_MODES } ?: base.resumeThreadMode,
+            resumeThreadHint = if (raw.has("resumeThreadHint")) raw.bool("resumeThreadHint") else base.resumeThreadHint,
             updateCheckEnabled = if (raw.has("updateCheckEnabled")) raw.bool("updateCheckEnabled") else base.updateCheckEnabled,
             updateCheckIntervalHours = raw.int("updateCheckIntervalHours", UPDATE_CHECK_INTERVAL_DEFAULT)
                 .takeIf { it in UPDATE_CHECK_INTERVALS } ?: UPDATE_CHECK_INTERVAL_DEFAULT
@@ -232,6 +238,8 @@ object SettingsDefaults {
             "mergeShortcuts" to s.mergeShortcuts,
             "anonMode" to s.anonMode,
             "anonHideReply" to s.anonHideReply,
+            "resumeThreadMode" to s.resumeThreadMode,
+            "resumeThreadHint" to s.resumeThreadHint,
             "updateCheckEnabled" to s.updateCheckEnabled,
             "updateCheckIntervalHours" to s.updateCheckIntervalHours
         )

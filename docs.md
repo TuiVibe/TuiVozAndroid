@@ -58,7 +58,8 @@ TuiVozApp (Application)
    - No token → session `loaded = true`, `loggedIn = false` → guest home (unless user opens login).
    - Token exists → `GET /api/v1/auth/status` fills `me`, `accounts`, then `refreshUnread()`.
 5. Guest mode bypasses login; login-only screens prompt for login. `LoginScreen` matches TuiVoz web: block header, numbered OAuth steps, primary button, error box; when opened from the account menu it renders the web `Thêm tài khoản voz.vn` variant.
-6. Settings are applied by `TuiVozTheme` via `CompositionLocal`s:
+6. If a saved reading position exists (same TuiVoz host), `TuiVozRoot` applies *Xem tiếp Thread đang xem*: `Bật` starts on the saved `ThreadDetail` (with Home underneath for back), `Tắt` starts on Home and shows the dismissible 2-second bottom resume hint when *Hiển thị gợi ý xem tiếp* is on. The saved position is read once at startup (thread, post, exact scroll offset) and written only from `MainActivity.onStop()`, on a background writer so the main thread never blocks.
+7. Settings are applied by `TuiVozTheme` via `CompositionLocal`s:
    - `LocalTuiVozColors`
    - `LocalUiScale` (`uiSize / 100f`)
    - `LocalPostScale` (`postSize / 100f`)
@@ -202,7 +203,7 @@ Manual service locator shared by app and worker:
 
 - `SettingsDisplayTabs.kt`
   - `AppearanceSettingsTab` — theme, font, post/UI font scale sliders.
-  - `SystemSettingsTab` — TuiVoz API host (`Link TuiVoz`, normalized and saved), infinite scroll, data saving, embed playback, cache manager (`Quản lí bộ nhớ tạm` with *Bật lưu bộ nhớ tạm* default, retention days default 7, max MB default 1000; *Tắt lưu bộ nhớ tạm* clears disk cache and uses memory only; API JSON is never written to disk), RAM manager (`Quản lí bộ nhớ ram`, *Số lượng trang lưu trong bộ nhớ ram* default 5; thread page API payloads kept in an in-memory LRU and trimmed when limit changes), banned users, full numbers, feature switches, anonymous mode/mimic.
+  - `SystemSettingsTab` — TuiVoz API host (`Link TuiVoz`, normalized and saved), infinite scroll, data saving, embed playback, cache manager (`Quản lí bộ nhớ tạm` with *Bật lưu bộ nhớ tạm* default, retention days default 7, max MB default 1000; *Tắt lưu bộ nhớ tạm* clears disk cache and uses memory only; API JSON is never written to disk), RAM manager (`Quản lí bộ nhớ ram`, *Số lượng trang lưu trong bộ nhớ ram* default 5; thread page API payloads kept in an in-memory LRU and trimmed when limit changes), banned users, full numbers, feature switches, anonymous mode/mimic, and *Xem tiếp Thread đang xem* (`resumeThreadMode` default `off`; when `off`, sub-setting *Hiển thị gợi ý xem tiếp* default on shows a 2-second bottom toast “Xem tiếp thread đã xem” with a close `✕`; when `on`, the app reopens the last thread/page/post automatically).
 - `SettingsToolsTabs.kt`
   - `ShortcutsSettingsTab` — add/reorder/delete nav shortcuts.
   - `FiltersSettingsTab` — filter list, enable/reorder/edit/delete + `FilterEditorDialog`.
@@ -333,6 +334,8 @@ Ported from web filter logic:
 
 Defaults mirror TuiVoz web: theme modes, fonts, 80–200% scales in 5% steps, infinite scroll, data saving, banned user mode, full numbers, feature toggles, anonymous mode/mimic, shortcuts, filters, stickers. Settings persist locally only. RAM page cache size (`ramPages`, default 5) is persisted with settings; its cached data lives only in memory and is lost when the app closes.
 
+Reading position (`core/ReadingPosition.kt`, `ReadingPositionStore`) is kept in memory while reading a thread (`ThreadScreen` reports the first visible post id, the post's real page number and the pixel offset) and written to `Prefs` only from `MainActivity.onStop()` through a single-thread executor, never on every scroll and never during a configuration change. On launch `TuiVozRoot` reads it once: `resumeThreadMode = on` starts directly on `Screen.ThreadDetail(threadId, page, postId, resumeScrollOffset)`; `resumeThreadMode = off` with `resumeThreadHint = true` starts on Home and shows the dismissible 2-second bottom toast. Leaving the thread (back/reset/account switch/logout) clears the in-memory position so the next launch does not reopen a thread the user already left.
+
 Data saving (`core/DataSaving.kt`, `DataSavingMonitor`) has three modes: `on` (always), `off`, and `auto`. Auto follows Android network state: active when the active network transport is cellular (4G/5G) or when Android's system Data Saver (`restrictBackgroundStatus`) is enabled; WiFi stays inactive. A `ConnectivityManager.NetworkCallback` updates `StateFlow` on network changes; a one-time toast fires on auto activation. While active: `TuiVozRoot` skips support beacons, avatars use the small (`s`) variant, and post/signature/quote images and attachment previews swap to `thumbnail_url` via `dataSavingSafeImageSrc` (plain 1x thumbnail, original opens on tap).
 
 Mobile chrome follows TuiVoz web: edge-to-edge with status/navigation bar insets; navigation bar is transparent (contrast scrim disabled, transparent color) and hidden using `BEHAVIOR_DEFAULT` on Android 12+ (back gesture works on first swipe; re-hides when bars appear), transient swipe behavior on older versions. Top chrome always shows account/utility icons (account menu, mail, bell, search; login button when guest). Merged-shortcuts mode puts shortcuts on the same row as those icons; turning merged shortcuts off puts the VOZ logo on the account row and shortcuts on a separate row below it. With `autoHideChrome` the header rows and the breadcrumb row (`Diễn đàn › Chủ đề…`) are rendered as an overlay above the content and slide/fade out when scrolling down and back in when pulling up, without changing the content layout (screens reserve a constant top inset for the chrome so nothing jumps); an open account menu closes when the bar hides. Breadcrumb row above full-bleed blocks (14dp block gap, no mobile radius), outline node/header icons (`ic_comments`, `ic_search`, `ic_bell`, `ic_mail`, `ic_settings`), node rows without stats/description on phones, and stacked mobile post cards (avatar/name header above content).
@@ -375,6 +378,7 @@ TuiVozAndroid/
 │       │   │   ├── Models.kt
 │       │   │   ├── NetworkClients.kt
 │       │   │   ├── Prefs.kt
+│       │   │   ├── ReadingPosition.kt
 │       │   │   ├── SecureSessionStore.kt
 │       │   │   ├── Url.kt
 │       │   │   └── WebProfileStore.kt
@@ -518,6 +522,7 @@ Derived from the completed performance work (startup, lists, rendering, images, 
 
 **Startup and navigation**
 - Do not run legacy cleanup, filesystem scans, or migrations on the first-content path. Defer them to IO after the initial screen reports ready and session loading completes.
+- Reading-position persistence is exit-only: keep the current thread/page/post/scroll offset in memory and write `Prefs` only from `MainActivity.onStop()` on a background executor (skip the write when unchanged, skip during configuration changes). Never write on scroll or recomposition; read the saved position once during root initialization so startup stays a single small prefs read.
 - Apply cache settings synchronously from the loaded settings snapshot before collectors start; collectors should react only when cache-related settings change.
 - Gate non-critical launch work (update checks, support beacons, background catalogs) on saved base URL + session state + active screen ready; defer at least one frame after first content.
 - Keep root observation minimal; do not move broad settings/session reads without a composable boundary that preserves login, menus, and navigation. Gate side effects (beacon, unread refresh) instead of widening root reads.

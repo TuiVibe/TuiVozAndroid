@@ -260,6 +260,26 @@ fun SystemSettingsTab(graph: AppGraph) {
         ) { graph.settings.setInfiniteScroll(mode) }
     }
 
+    SectionTitle("Xem tiếp Thread đang xem")
+    HintText("Lưu vị trí bài viết đang đọc khi thoát ứng dụng và mở lại đúng chỗ đó ở lần sau. Vị trí chỉ được ghi xuống đĩa khi ứng dụng rời màn hình, không ghi liên tục khi cuộn.")
+    SettingsDefaults.RESUME_THREAD_MODES.forEach { mode ->
+        OptionRow(
+            label = SettingsDefaults.RESUME_THREAD_LABELS[mode] ?: mode,
+            selected = settings.resumeThreadMode == mode,
+            desc = when (mode) {
+                "off" -> "Không tự động chuyển tới thread đã xem. Có thể hiện gợi ý nhỏ ở dưới màn hình."
+                else -> "Tự động mở lại đúng thread, trang và bài viết đang đọc khi mở ứng dụng."
+            }
+        ) { graph.settings.setResumeThreadMode(mode) }
+    }
+    if (settings.resumeThreadMode == "off") {
+        SettingSwitch(
+            label = "Hiển thị gợi ý xem tiếp",
+            checked = settings.resumeThreadHint,
+            desc = "Hiện toast nhỏ ở dưới màn hình hỏi “Xem tiếp thread đã xem”. Toast tự ẩn sau 2 giây hoặc bấm ✕ để đóng."
+        ) { graph.settings.setResumeThreadHint(it) }
+    }
+
     SectionTitle("Hỗ trợ voz.vn")
     SettingSwitch(
         label = "Hỗ trợ tăng điểm voz",

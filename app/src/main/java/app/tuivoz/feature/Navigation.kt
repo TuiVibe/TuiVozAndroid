@@ -26,7 +26,8 @@ sealed class Screen {
         val threadId: Long,
         val page: Int = 1,
         val focusPostId: Long? = null,
-        val unread: Boolean = false
+        val unread: Boolean = false,
+        val resumeScrollOffset: Int = 0
     ) : Screen()
     data class ComposeThread(val nodeId: Long, val nodeTitle: String = "") : Screen()
     data object Search : Screen()
