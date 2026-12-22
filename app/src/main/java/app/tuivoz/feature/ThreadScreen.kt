@@ -100,7 +100,8 @@ fun ThreadScreen(
     onOpenForum: (Long, String) -> Unit,
     onOpenHome: () -> Unit = {},
     onForumInfo: (Long, String) -> Unit = { _, _ -> },
-    onReadingPosition: (Int, Long, Int) -> Unit = { _, _, _ -> }
+    onReadingPosition: (Int, Long, Int) -> Unit = { _, _, _ -> },
+    resumePostId: Long = 0L
 ) {
     val tv = tvColors()
     val uiScale = LocalUiScale.current
@@ -137,7 +138,12 @@ fun ThreadScreen(
     var unreadResolved by rememberSaveable { mutableStateOf(!initialUnread) }
     var localFocusId by rememberSaveable { mutableStateOf(0L) }
     val effectiveFocus = localFocusId.takeIf { it > 0L } ?: focusPostId
-    var appliedFocusId by rememberSaveable { mutableStateOf(0L) }
+
+    // Restore target of this viewer: focus post (explicit) or last read post (resume). Set once when
+    // the list is ready, then only moved by user scrolling; never saved across launches.
+    var restorePostId by remember(threadId, initialPage, focusPostId) { mutableStateOf(0L) }
+    var restoreOffset by remember(threadId, initialPage, focusPostId) { mutableStateOf(0) }
+    var restored by remember(threadId, initialPage, focusPostId) { mutableStateOf(false) }
 
     var replyText by remember { mutableStateOf("") }
     var replyAttachmentKey by remember { mutableStateOf<String?>(null) }
@@ -251,7 +257,6 @@ fun ThreadScreen(
     }
 
     LaunchedEffect(threadId) {
-        appliedFocusId = 0L
         page = initialPage
         pageRequest = initialPage
         localFocusId = 0L
@@ -350,40 +355,52 @@ fun ThreadScreen(
         }
     }
 
-    LaunchedEffect(posts, effectiveFocus, listState) {
-        val focus = effectiveFocus ?: return@LaunchedEffect
-        if (posts.isEmpty()) return@LaunchedEffect
-        if (appliedFocusId == focus) return@LaunchedEffect
-        val index = posts.indexOfFirst { it.postId == focus }
+    LaunchedEffect(posts, listState) {
+        if (restored || posts.isEmpty()) return@LaunchedEffect
+        if (restorePostId == 0L) {
+            restorePostId = effectiveFocus ?: resumePostId.takeIf { it > 0L } ?: 0L
+            restoreOffset = if (restorePostId == resumePostId) resumeScrollOffset else 0
+        }
+        val target = restorePostId.takeIf { it > 0L }
+        if (target == null) {
+            restored = true
+            return@LaunchedEffect
+        }
+        val offset = restoreOffset
+        withFrameNanos { }
+        val index = posts.indexOfFirst { it.postId == target }
         if (index >= 0) {
-            withFrameNanos { }
             try {
-                listState.scrollToItem(index + 1, resumeScrollOffset)
-                appliedFocusId = focus
+                listState.scrollToItem(index + 1, offset)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 toast(context, e.message ?: "Không khôi phục được vị trí bài viết.")
             }
         }
+        restorePostId = target
+        restoreOffset = offset
+        restored = true
     }
 
-    LaunchedEffect(posts, pagination.perPage, threadId, screenActive, effectiveFocus, appliedFocusId) {
-        if (!screenActive || posts.isEmpty()) return@LaunchedEffect
-        if (effectiveFocus != null && appliedFocusId != effectiveFocus) return@LaunchedEffect
+    LaunchedEffect(posts, pagination.perPage, threadId, screenActive, restored) {
+        if (!screenActive || posts.isEmpty() || !restored) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo
-            val first = visible.firstOrNull { it.key is Long }
-            val postId = first?.key as? Long ?: return@snapshotFlow null
+            val last = visible.lastOrNull { it.key is Long }
+            val postId = last?.key as? Long ?: return@snapshotFlow null
             val post = posts.firstOrNull { it.postId == postId } ?: return@snapshotFlow null
             val perPage = pagination.perPage.takeIf { it > 0 } ?: 20
             val postPage = if (post.position >= 0) (post.position / perPage) + 1 else page
-            Triple(postPage, postId, -first.offset)
+            Triple(postPage, postId, 0)
         }
             .distinctUntilChanged()
             .collect { value ->
-                if (value != null) onReadingPosition(value.first, value.second, value.third)
+                if (value != null) {
+                    restorePostId = value.second
+                    onReadingPosition(value.first, value.second, value.third)
+                }
             }
     }
 

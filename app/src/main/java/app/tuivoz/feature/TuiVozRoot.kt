@@ -136,18 +136,22 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     }
     var shownEntry by remember { mutableStateOf(stack.last()) }
     var resumeHint by remember { mutableStateOf(initialResume?.takeIf { !it.auto }?.position) }
+    var resumeTarget by remember {
+        mutableStateOf(initialResume?.takeIf { it.auto }?.position)
+    }
+    var resumedThreadId by remember { mutableStateOf(initialResume?.takeIf { it.auto }?.position?.threadId ?: 0L) }
+
     var readyEntryId by remember { mutableStateOf(0L) }
     var readyGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
     val push: (Screen) -> Unit = { screen ->
         resumeHint = null
-        if (screen !is Screen.ThreadDetail) graph.readingPosition.clearAll()
         stack = stack + NavEntry(entryIds.getAndIncrement(), screen)
     }
     val pop: () -> Unit = {
         if (stack.size > 1) {
-            if (stack.last().screen is Screen.ThreadDetail) graph.readingPosition.clearAll()
+            if (stack.last().screen is Screen.ThreadDetail) resumeTarget = null
             val next = stack.dropLast(1)
             stack = next
             shownEntry = next.last()
@@ -708,33 +712,46 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                             onOpenUser = openUser,
                                             onOpenConversation = openConversation
                                         )
-                                        is Screen.ThreadDetail -> ThreadScreen(
-                                            threadId = screen.threadId,
-                                            initialPage = screen.page,
-                                            focusPostId = screen.focusPostId,
-                                            initialUnread = screen.unread,
-                                            resumeScrollOffset = screen.resumeScrollOffset,
-                                            onBack = pop,
-                                            onReadingPosition = { page, postId, scrollOffset ->
-                                                graph.readingPosition.update(screen.threadId, page, postId, scrollOffset)
-                                            },
-                                            onOpenPage = { page -> push(Screen.ThreadDetail(screen.threadId, page)) },
-                                            onOpenUser = openUser,
-                                            onOpenConversation = openConversation,
-                                            onOpenForum = openForumCrumb,
-                                            onOpenHome = { reset(Screen.Home) },
-                                            onForumInfo = { nodeId, title ->
-                                                if (nodeId > 0L && title.isNotBlank()) {
-                                                    val crumb = ForumCrumb(nodeId, title)
-                                                    if (threadForums[screen.threadId] != crumb) {
-                                                        val next = LinkedHashMap(threadForums)
-                                                        next[screen.threadId] = crumb
-                                                        while (next.size > 100) next.remove(next.keys.first())
-                                                        threadForums = next
+                                        is Screen.ThreadDetail -> {
+                                            val target = resumeTarget
+                                                ?: graph.readingPosition.current?.takeIf { it.threadId == screen.threadId }
+                                            ThreadScreen(
+                                                threadId = screen.threadId,
+                                                initialPage = screen.page,
+                                                focusPostId = screen.focusPostId,
+                                                initialUnread = screen.unread,
+                                                resumePostId = target
+                                                    ?.takeIf { it.page == screen.page }?.postId
+                                                    ?: screen.resumePostId.takeIf { it > 0L } ?: 0L,
+                                                resumeScrollOffset = target
+                                                    ?.takeIf { it.page == screen.page }?.scrollOffset
+                                                    ?: screen.resumeScrollOffset,
+                                                onBack = pop,
+                                                onReadingPosition = { page, postId, scrollOffset ->
+                                                    graph.readingPosition.update(screen.threadId, page, postId, scrollOffset)
+                                                    if (resumedThreadId == screen.threadId) resumedThreadId = 0L
+                                                },
+                                                onOpenPage = { page ->
+                                                    resumeTarget = null
+                                                    push(Screen.ThreadDetail(screen.threadId, page))
+                                                },
+                                                onOpenUser = openUser,
+                                                onOpenConversation = openConversation,
+                                                onOpenForum = openForumCrumb,
+                                                onOpenHome = { reset(Screen.Home) },
+                                                onForumInfo = { nodeId, title ->
+                                                    if (nodeId > 0L && title.isNotBlank()) {
+                                                        val crumb = ForumCrumb(nodeId, title)
+                                                        if (threadForums[screen.threadId] != crumb) {
+                                                            val next = LinkedHashMap(threadForums)
+                                                            next[screen.threadId] = crumb
+                                                            while (next.size > 100) next.remove(next.keys.first())
+                                                            threadForums = next
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        )
+                                            )
+                                        }
                                         is Screen.ComposeThread -> ComposeThreadScreen(
                                             nodeId = screen.nodeId,
                                             nodeTitle = screen.nodeTitle,
@@ -915,6 +932,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                     .border(1.dp, tv.border, RoundedCornerShape(6.dp))
                     .clickable {
                         resumeHint = null
+                        resumeTarget = hint
                         push(Screen.ThreadDetail(
                             hint.threadId,
                             hint.page,

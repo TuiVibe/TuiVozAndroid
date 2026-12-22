@@ -23,6 +23,7 @@ class ReadingPositionStore(private val prefs: Prefs) {
     var current: ReadingPosition? = null
         private set
 
+    private var launchSnapshot: ReadingPosition? = null
     private var lastPersisted: ReadingPosition? = null
     private var persistedOnce = false
     private var loaded = false
@@ -40,6 +41,7 @@ class ReadingPositionStore(private val prefs: Prefs) {
         if (cur != null && cur.threadId == threadId && cur.page == safePage && cur.postId == postId &&
             cur.scrollOffset == scrollOffset && cur.baseUrl == host) return
         current = ReadingPosition(threadId, safePage, postId, host, scrollOffset)
+        lastPersisted = null
     }
 
     fun clear(threadId: Long) {
@@ -52,14 +54,15 @@ class ReadingPositionStore(private val prefs: Prefs) {
 
     fun launchResume(auto: Boolean, hint: Boolean, baseUrl: String): LaunchResume? {
         if (!loaded) {
-            current = load()
-            lastPersisted = current
+            launchSnapshot = load()
+            current = launchSnapshot
+            lastPersisted = launchSnapshot
             persistedOnce = true
             loaded = true
         }
-        val pos = current ?: return null
-        if (pos.baseUrl != baseUrl || (!auto && !hint)) return null
-        return LaunchResume(pos, auto)
+        val snapshot = launchSnapshot ?: return null
+        if (snapshot.baseUrl != baseUrl || (!auto && !hint)) return null
+        return LaunchResume(snapshot, auto)
     }
 
     fun persist() {
