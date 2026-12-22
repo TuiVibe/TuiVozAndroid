@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -926,10 +927,10 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .padding(horizontal = 16.dp, vertical = 60.dp)
                     .fillMaxWidth()
-                    .background(tv.contentBg, RoundedCornerShape(6.dp))
-                    .border(1.dp, tv.border, RoundedCornerShape(6.dp))
+                    .background(tv.contentBg, RoundedCornerShape(8.dp))
+                    .border(1.dp, tv.border, RoundedCornerShape(8.dp))
                     .clickable {
                         resumeHint = null
                         resumeTarget = hint
@@ -944,23 +945,23 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        "Xem tiếp thread đã xem",
+                        text = "Xem tiếp thread đã xem",
                         color = tv.text,
                         fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        "✕",
+                        text = "✕",
                         color = tv.dimmed,
                         fontSize = 16.sp,
                         modifier = Modifier
-                            .clickable {
-                                resumeHint = null
-                            }
-                            .padding(start = 12.dp)
+                            .clickable { resumeHint = null }
+                            .padding(4.dp)
                     )
                 }
             }
