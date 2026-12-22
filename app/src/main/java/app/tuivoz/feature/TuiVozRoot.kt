@@ -52,6 +52,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -929,8 +930,10 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 60.dp)
                     .fillMaxWidth()
-                    .background(tv.contentBg, RoundedCornerShape(8.dp))
-                    .border(1.dp, tv.border, RoundedCornerShape(8.dp))
+                    .shadow(6.dp, RoundedCornerShape(10.dp), clip = false)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tv.surface)
+                    .border(1.dp, tv.link.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                     .clickable {
                         resumeHint = null
                         resumeTarget = hint
@@ -941,25 +944,29 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                             resumeScrollOffset = hint.scrollOffset
                         ))
                     }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = "Xem tiếp thread đã xem",
                         color = tv.text,
                         fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = "✕",
                         color = tv.dimmed,
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier
+                            .clip(RoundedCornerShape(50))
                             .clickable { resumeHint = null }
                             .padding(4.dp)
                     )
