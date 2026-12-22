@@ -276,7 +276,7 @@ fun SystemSettingsTab(graph: AppGraph) {
         SettingSwitch(
             label = "Hiển thị gợi ý xem tiếp",
             checked = settings.resumeThreadHint,
-            desc = "Hiện toast nhỏ ở dưới màn hình hỏi “Xem tiếp thread đã xem”. Toast tự ẩn sau 2 giây hoặc bấm ✕ để đóng."
+            desc = "Hiện toast nhỏ ở dưới màn hình hỏi “Xem tiếp thread đã xem”. Toast tự ẩn sau 3 giây hoặc bấm ✕ để đóng."
         ) { graph.settings.setResumeThreadHint(it) }
     }
 

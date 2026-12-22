@@ -182,7 +182,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
 
     LaunchedEffect(resumeHint) {
         val hint = resumeHint ?: return@LaunchedEffect
-        delay(2000)
+        delay(3000)
         if (resumeHint == hint) resumeHint = null
     }
 
@@ -928,8 +928,9 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 60.dp)
-                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 60.dp)
+                    .wrapContentWidth()
+                    .widthIn(max = 320.dp)
                     .shadow(6.dp, RoundedCornerShape(10.dp), clip = false)
                     .clip(RoundedCornerShape(10.dp))
                     .background(tv.surface)
@@ -947,9 +948,8 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Xem tiếp thread đã xem",
@@ -957,8 +957,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         text = "✕",
