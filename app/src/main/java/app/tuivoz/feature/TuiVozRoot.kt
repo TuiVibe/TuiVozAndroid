@@ -76,6 +76,7 @@ import app.tuivoz.core.AppGraph
 import app.tuivoz.core.User
 import app.tuivoz.settings.AppSettings
 import app.tuivoz.settings.NavShortcut
+import app.tuivoz.settings.rememberResumeThreadEnabled
 import app.tuivoz.ui.components.Avatar
 import app.tuivoz.ui.components.BreadcrumbItem
 import app.tuivoz.ui.components.BreadcrumbTrail
@@ -96,6 +97,7 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     val tv = tvColors()
     val context = LocalContext.current.applicationContext
     val settings by graph.settings.settings.collectAsState()
+    val resumeEnabled = rememberResumeThreadEnabled()
     val session by graph.appState.session.collectAsState()
     val dataSaving = rememberDataSavingState()
     var dataSavingWasAuto by remember { mutableStateOf(false) }
@@ -109,14 +111,11 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
     var threadForums by remember { mutableStateOf<Map<Long, ForumCrumb>>(emptyMap()) }
     var baseUrlConfigured by remember { mutableStateOf(graph.prefs.hasBaseUrl) }
     val initialResume = remember {
-        if (!graph.prefs.hasBaseUrl) null else {
-            val s = graph.settings.settings.value
-            graph.readingPosition.launchResume(
-                auto = s.resumeThreadMode == "on",
-                hint = s.resumeThreadMode == "off" && s.resumeThreadHint,
-                baseUrl = graph.prefs.baseUrl
-            )
-        }
+        val s = graph.settings.settings.value
+        val auto = s.resumeThreadMode == "on"
+        val hint = s.resumeThreadMode == "off" && s.resumeThreadHint
+        // launchResume returns null without reading disk when both resume options are off.
+        graph.readingPosition.launchResume(auto = auto, hint = hint, baseUrl = graph.prefs.baseUrl)
     }
     val entryIds = remember { AtomicLong(if (initialResume?.auto == true) 3L else 2L) }
     var stack by remember {
@@ -189,6 +188,10 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
 
     LaunchedEffect(settings.resumeThreadMode, settings.resumeThreadHint) {
         if (settings.resumeThreadMode == "on" || !settings.resumeThreadHint) resumeHint = null
+        graph.readingPosition.configure(
+            auto = settings.resumeThreadMode == "on",
+            hint = settings.resumeThreadMode == "off" && settings.resumeThreadHint
+        )
     }
 
     LaunchedEffect(deepLink.value, session.loaded, baseUrlConfigured) {
@@ -716,8 +719,10 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                             onOpenConversation = openConversation
                                         )
                                         is Screen.ThreadDetail -> {
-                                            val target = resumeTarget
-                                                ?: graph.readingPosition.current?.takeIf { it.threadId == screen.threadId }
+                                            val target = if (resumeEnabled) {
+                                                resumeTarget
+                                                    ?: graph.readingPosition.current?.takeIf { it.threadId == screen.threadId }
+                                            } else null
                                             ThreadScreen(
                                                 threadId = screen.threadId,
                                                 initialPage = screen.page,
@@ -725,13 +730,15 @@ fun TuiVozRoot(graph: AppGraph, oauthUri: MutableState<Uri?>, deepLink: MutableS
                                                 initialUnread = screen.unread,
                                                 resumePostId = target
                                                     ?.takeIf { it.page == screen.page }?.postId
-                                                    ?: screen.resumePostId.takeIf { it > 0L } ?: 0L,
+                                                    ?: (if (resumeEnabled) screen.resumePostId.takeIf { it > 0L } else null) ?: 0L,
                                                 resumeScrollOffset = target
                                                     ?.takeIf { it.page == screen.page }?.scrollOffset
-                                                    ?: screen.resumeScrollOffset,
+                                                    ?: (if (resumeEnabled) screen.resumeScrollOffset else 0),
                                                 onBack = pop,
                                                 onReadingPosition = { page, postId, scrollOffset ->
-                                                    graph.readingPosition.update(screen.threadId, page, postId, scrollOffset)
+                                                    if (resumeEnabled) {
+                                                        graph.readingPosition.update(screen.threadId, page, postId, scrollOffset)
+                                                    }
                                                     if (resumedThreadId == screen.threadId) resumedThreadId = 0L
                                                 },
                                                 onOpenPage = { page ->

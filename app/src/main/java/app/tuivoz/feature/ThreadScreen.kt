@@ -64,6 +64,7 @@ import app.tuivoz.settings.rememberAnonHideReply
 import app.tuivoz.settings.rememberFullNumbers
 import app.tuivoz.settings.rememberInfiniteScroll
 import app.tuivoz.settings.rememberReactorNames
+import app.tuivoz.settings.rememberResumeThreadEnabled
 import app.tuivoz.ui.components.screenContentPadding
 import app.tuivoz.ui.components.Block
 import app.tuivoz.ui.components.BreadcrumbItem
@@ -115,6 +116,7 @@ fun ThreadScreen(
     val infiniteScroll = rememberInfiniteScroll()
     val reactorNames = rememberReactorNames()
     val anonHideReply = rememberAnonHideReply()
+    val resumeEnabled = rememberResumeThreadEnabled()
     val screenActive = LocalScreenActive.current
 
     var thread by remember { mutableStateOf<Thread?>(null) }
@@ -358,7 +360,7 @@ fun ThreadScreen(
     LaunchedEffect(posts, listState) {
         if (restored || posts.isEmpty()) return@LaunchedEffect
         if (restorePostId == 0L) {
-            restorePostId = effectiveFocus ?: resumePostId.takeIf { it > 0L } ?: 0L
+            restorePostId = effectiveFocus ?: (if (resumeEnabled) resumePostId.takeIf { it > 0L } else null) ?: 0L
             restoreOffset = if (restorePostId == resumePostId) resumeScrollOffset else 0
         }
         val target = restorePostId.takeIf { it > 0L }
@@ -383,8 +385,8 @@ fun ThreadScreen(
         restored = true
     }
 
-    LaunchedEffect(posts, pagination.perPage, threadId, screenActive, restored) {
-        if (!screenActive || posts.isEmpty() || !restored) return@LaunchedEffect
+    LaunchedEffect(posts, pagination.perPage, threadId, screenActive, restored, resumeEnabled) {
+        if (!resumeEnabled || !screenActive || posts.isEmpty() || !restored) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo

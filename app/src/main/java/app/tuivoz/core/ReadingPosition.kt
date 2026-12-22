@@ -27,6 +27,8 @@ class ReadingPositionStore(private val prefs: Prefs) {
     private var lastPersisted: ReadingPosition? = null
     private var persistedOnce = false
     private var loaded = false
+    @Volatile
+    private var enabled = false
     private val writer by lazy {
         Executors.newSingleThreadExecutor { task ->
             java.lang.Thread(task, "reading-position").apply { isDaemon = true }
@@ -34,7 +36,7 @@ class ReadingPositionStore(private val prefs: Prefs) {
     }
 
     fun update(threadId: Long, page: Int, postId: Long, scrollOffset: Int = 0) {
-        if (threadId <= 0L || postId <= 0L) return
+        if (!enabled || threadId <= 0L || postId <= 0L) return
         val safePage = page.coerceAtLeast(1)
         val cur = current
         val host = prefs.baseUrl
@@ -53,6 +55,13 @@ class ReadingPositionStore(private val prefs: Prefs) {
     }
 
     fun launchResume(auto: Boolean, hint: Boolean, baseUrl: String): LaunchResume? {
+        enabled = auto || hint
+        if (!enabled) {
+            // Both resume options are off: do not touch disk and drop any stale snapshot.
+            current = null
+            launchSnapshot = null
+            return null
+        }
         if (!loaded) {
             launchSnapshot = load()
             current = launchSnapshot
@@ -61,11 +70,16 @@ class ReadingPositionStore(private val prefs: Prefs) {
             loaded = true
         }
         val snapshot = launchSnapshot ?: return null
-        if (snapshot.baseUrl != baseUrl || (!auto && !hint)) return null
+        if (snapshot.baseUrl != baseUrl) return null
         return LaunchResume(snapshot, auto)
     }
 
+    fun configure(auto: Boolean, hint: Boolean) {
+        enabled = auto || hint
+    }
+
     fun persist() {
+        if (!enabled) return
         val pos = current
         writer.execute {
             if (persistedOnce && pos == lastPersisted) return@execute

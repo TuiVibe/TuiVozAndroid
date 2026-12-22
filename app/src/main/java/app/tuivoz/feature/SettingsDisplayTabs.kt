@@ -261,7 +261,7 @@ fun SystemSettingsTab(graph: AppGraph) {
     }
 
     SectionTitle("Xem tiếp Thread đang xem")
-    HintText("Lưu vị trí bài viết đang đọc khi thoát ứng dụng và mở lại đúng chỗ đó ở lần sau. Vị trí chỉ được ghi xuống đĩa khi ứng dụng rời màn hình, không ghi liên tục khi cuộn.")
+    HintText("Lưu vị trí bài viết đang đọc khi thoát ứng dụng và mở lại đúng chỗ đó ở lần sau. Vị trí chỉ được ghi xuống đĩa khi ứng dụng rời màn hình, không ghi liên tục khi cuộn. Khi tắt cả hai tùy chọn bên dưới, tính năng này được tắt hoàn toàn: không đọc vị trí đã lưu khi khởi động và không theo dõi khi đọc.")
     SettingsDefaults.RESUME_THREAD_MODES.forEach { mode ->
         OptionRow(
             label = SettingsDefaults.RESUME_THREAD_LABELS[mode] ?: mode,

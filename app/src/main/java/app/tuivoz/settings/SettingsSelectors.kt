@@ -44,6 +44,13 @@ fun rememberInfiniteScroll(): String = selectSetting { it.infiniteScroll }
 @Composable
 fun rememberAnonHideReply(): Boolean = selectSetting { it.anonMode == "hide" && it.anonHideReply }
 
+/** Resume is only active when auto mode is on, or hint is on while auto mode is off. */
+fun AppSettings.resumeThreadEnabled(): Boolean =
+    resumeThreadMode == "on" || (resumeThreadMode == "off" && resumeThreadHint)
+
+@Composable
+fun rememberResumeThreadEnabled(): Boolean = selectSetting { it.resumeThreadEnabled() }
+
 @Composable
 fun rememberDataSavingMode(): String = selectSetting { it.dataSaving }
 
