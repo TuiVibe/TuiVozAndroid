@@ -1,4 +1,4 @@
-onOpenPage: NOT FOUND openThreadUnread: NOT FOUND openThreadPage: NOT FOUND openThread: applied /** Compose root: OAuth handling, chrome, navigation stack, screen routing. */
+/** Compose root: OAuth handling, chrome, navigation stack, screen routing. */
 package app.tuivoz.feature
 
 import android.net.Uri
