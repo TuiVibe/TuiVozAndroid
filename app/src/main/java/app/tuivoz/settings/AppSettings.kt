@@ -54,7 +54,7 @@ data class AppSettings(
     val anonMimic: AnonMimic? = null,
     val anonHideReply: Boolean = false,
     val resumeThreadMode: String = "off",
-    val resumeThreadHint: Boolean = true,
+    val resumeThreadHint: Boolean = false,
     val updateCheckEnabled: Boolean = true,
     val updateCheckIntervalHours: Int = 24
 )
