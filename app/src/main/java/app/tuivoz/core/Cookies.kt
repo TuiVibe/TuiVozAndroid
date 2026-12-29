@@ -18,6 +18,7 @@ object Cookies {
     fun header(cookies: Map<String, String>): String =
         cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
 
+    // voz_m (remember-me) is what Cloudflare wants beside xf_* on /t/* via the edge.
     fun forumHeader(raw: String?): String =
-        header(parse(raw).filterKeys { it.startsWith("xf_") })
+        header(parse(raw).filterKeys { it.startsWith("xf_") || it == "voz_m" })
 }

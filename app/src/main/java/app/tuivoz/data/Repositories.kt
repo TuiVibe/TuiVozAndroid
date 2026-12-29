@@ -232,6 +232,10 @@ class AuthRepository(
         if (expected.isNotBlank() && state != expected) return "State OAuth không khớp."
         if (verifier.isBlank()) return "Thiếu PKCE verifier — hãy bắt đầu đăng nhập lại."
         return try {
+            // /api/oauth2/token is Cloudflare-blocked; the login WebView already holds the
+            // forum session, so hand its cookies to the exchange for the scrape fallback.
+            val pendingCookie = webProfiles.pendingProfile()?.let { WebProfileStore.forumCookieFrom(it.cookies) }.orEmpty()
+            if (pendingCookie.isNotBlank()) prefs.forumCookie = pendingCookie
             val data = api.exchange(code, verifier)
             val userId = (data.obj("me")?.int("user_id") ?: 0).toLong()
             if (userId > 0) {

@@ -89,7 +89,7 @@ Thin OkHttp client for all `/api/v1/*` endpoints exposed by TuiVoz. Responsibili
 - Headers: `Accept: application/json`, Vietnamese `Accept-Language`, browser `User-Agent`.
 - Auth: `Authorization: Bearer <token>` when `auth = true`.
 - Token rotation: reads `X-Voz-Session` response header and updates secure token.
-- Forum proxy: adds `Cookie: xf_*...` when `forum = true`.
+- Forum cookie: sends `X-Forum-Cookie: xf_*…; voz_m=…` on every call (the TuiVoz edge scrapes voz with it when REST is blocked), plus `Cookie` on `forum = true`.
 - Envelope parsing: unwraps `{ ok: true, data: ... }`; converts errors to `ApiException(code, message, status, details)`.
 - GET query arrays use `key[]=...`; booleans use `1`/`0`.
 - Multipart helpers for attachments and pik.vn upload.
@@ -152,7 +152,7 @@ Domain models parsed from API JSON:
 Manual service locator shared by app and worker:
 
 - `prefs`, `secure`, `api`, `settings`, `filters`, `stickers`, `appState`, `auth`, `catalogs`.
-- `setForumCookies(map)` keeps only `xf_*` cookies joined as `k=v; k=v`.
+- `setForumCookies(map)` keeps `xf_*` + `voz_m` cookies joined as `k=v; k=v`.
 
 ---
 
@@ -277,7 +277,7 @@ Manual service locator shared by app and worker:
 
 ### Shared helpers (use these instead of re-implementing)
 
-- `core/Cookies.kt` — `parse`, `header`, `forumHeader` (xf_* only).
+- `core/Cookies.kt` — `parse`, `header`, `forumHeader` (`xf_*` + `voz_m`; voz_m is what Cloudflare wants on `/t/*`).
 - `core/Formatters.kt` — `Fmt` dates (`timeAgo`, `postDate`, `joinDate`, `shortDate`, `fullDate`), numbers (`num`, `groupedVi`), `fileSize`, image URLs (`imageSrc`, `postImageUrl`, `attachmentViewUrl`, `avatarUrl`), data-URL helpers (`isDataImage`, `dataImageBase64`, `dataImageSubtype`).
 - `stickers/ImageCodec.kt` — `decodeScaled`, `compressWebp`, `webpDataUrl`, `flattenOnWhite`.
 - `data/Lookup.kt` — `findUserByName`, `parseProfileInput`, `resolveMimicUser`, search/thread/conversation ID parsing.
@@ -609,6 +609,7 @@ Because local Gradle/kotlinc builds are intentionally not run here, the project 
 
 - Push notifications removed: no notification permission, no polling worker, no Android notifications.
 - Forum proxy features require logging in through the in-app WebView to capture `xf_*` cookies. Each account has its own WebView cookies + localStorage profile, so adding an account opens a fresh WebView session and signing out removes that account's WebView data.
+- Scrape mode (voz REST blocked): `AuthRepository.completeLogin` forwards the pending WebView cookies to `/api/v1/auth/exchange`, which falls back to the forum session and returns a token whose account carries `forumCookie`; `401 scrape_*` errors no longer trigger `onSessionExpired`. Replying, reacting and DM replies work through the edge scrape; mark-read, search, bookmarks/watched, users and attachments still answer `scrape_unsupported` (501) and other writes `503`.
 - Some web-only HTML proxy features (advanced search HTML, supporter `xfmg.php`, SAM telemetry UI) are only exposed as TuiVoz API calls/links, not full web pages.
 - Bundled fonts converted from TuiVoz web WOFF2 files; selection applies to Compose UI, inputs, editor, and post body.
 - API base URL is configurable; token/session state is tied to the current server.

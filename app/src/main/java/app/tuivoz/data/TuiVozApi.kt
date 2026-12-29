@@ -103,9 +103,12 @@ class TuiVozApi(
         builder.header("User-Agent", BROWSER_UA)
         val requestToken = token?.takeIf { it.isNotBlank() }
         if (auth && requestToken != null) builder.header("Authorization", "Bearer $requestToken")
-        if (forum) {
-            val cookie = prefs.forumCookie.trim()
-            if (cookie.isNotEmpty()) builder.header("Cookie", cookie)
+        // TuiVoz scrapes voz with these cookies; send them on every call, not only
+        // the forum-proxy ones, so the HTML fallback can read and write.
+        val forumCookie = prefs.forumCookie.trim()
+        if (forumCookie.isNotEmpty()) {
+            builder.header("X-Forum-Cookie", forumCookie)
+            if (forum) builder.header("Cookie", forumCookie)
         }
 
         when {
@@ -179,7 +182,10 @@ class TuiVozApi(
                     ?: payload.str("error").takeIf { it.isNotBlank() }
                     ?: "HTTP ${res.code}"
                 val status = err?.int("status")?.takeIf { it > 0 } ?: res.code
-                if (auth && !requestToken.isNullOrBlank() && (status == 401 || code == "account_expired")) {
+                // Scrape failures also answer 401 (scrape_login_required): that means a
+                // missing forum cookie, not that the app session died.
+                val scrapeOnly = code.startsWith("scrape_")
+                if (auth && !requestToken.isNullOrBlank() && !scrapeOnly && (status == 401 || code == "account_expired")) {
                     onSessionExpired?.invoke()
                 }
                 throw ApiException(code, message, status, err?.obj("details"))
